@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+build/
+dist/
+# Node
+node_modules/
+# OS / editors
+.DS_Store
+.ipynb_checkpoints/
+# Not distributed here: the MCNP manual and other third-party PDFs, and text extracted
+# from the manual (the suite finds your own copy; see the README)
+*.pdf
+gui/manual-index/
+# generated outputs
+bateman/examples/demo_output/

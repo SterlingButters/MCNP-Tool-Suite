@@ -1,0 +1,721 @@
+"""Materials, Modifiers / Responses, Source, Physics, Variance Reduction, Parameterization."""
+import re
+
+import pytest
+
+
+def rows(app, table):
+    return app.prop(table, "data") or []
+
+
+def cell(app, table, row, col):
+    # fixed columns (the tally table) leave hidden 'phantom' copies of every cell
+    return app.page.locator(f'#{table} td[data-dash-column="{col}"]:not(.phantom-cell)').nth(row)
+
+
+def edit_cell(app, table, row, col, value):
+    cell(app, table, row, col).click()
+    app.page.keyboard.type(str(value))             # typing on a selected cell replaces it
+    app.page.keyboard.press("Enter")
+    app.settle_editor()
+
+
+def block(app, tab, head):
+    """The card block whose head is exactly ``head``."""
+    return app.page.locator(f"#cards-{tab} .card-block").filter(
+        has=app.page.locator(".card-head", has_text=head).filter(
+            has=app.page.get_by_text(head, exact=True))).first
+
+
+# ------------------------------------------------------------------ Materials
+def test_material_library_into_deck(app):
+    app.tab("Materials")
+    assert len(rows(app, "lib-list")) > 100
+    assert app.page.locator("#lib-select").is_disabled()
+    f = app.page.locator('#lib-list th.dash-filter[data-dash-column="name"] input[type=text]')
+    f.fill("Concrete, Portland")
+    f.press("Enter")
+    app.page.wait_for_timeout(300)
+    cell(app, "lib-list", 0, "name").click()
+    app.wait_idle()
+    # what the button adds: the material picked on the left, named under the tables
+    assert "Concrete" in app.page.locator("#lib-picked").inner_text()
+    assert app.page.locator("#lib-select").inner_text() == "Add to the deck as M2"
+    assert not app.page.locator("#lib-select").is_disabled()
+    assert len(rows(app, "lib-comp")) > 3
+    # the action bar sits under both tables
+    assert app.box("#lib-select")["y"] > app.box("#lib-comp")["y"] + app.box("#lib-comp")["height"]
+    app.page.locator("#lib-select").click()
+    app.settle_editor()
+    text = app.editor_text()
+    assert re.search(r"^m2\s", text, re.M | re.I), text
+    assert "Added M2" in app.status()
+    # the deck's materials: a table; the new one is picked and its nuclides shown
+    assert [r["name"].split(" ")[0] for r in rows(app, "mat-list")] == ["M1", "M2"]
+    assert app.prop("mat-select", "data") == 2
+    # Cell assignments: the void cells, all of them, get M2 at the library's density
+    assert app.prop("ca-rho", "value") == pytest.approx(2.3, rel=0.05)
+    app.page.locator("#ca-section").evaluate("e => e.scrollIntoView({block: 'start'})")
+    app.pick("ca-mat", "void")
+    app.page.keyboard.press("Escape")
+    app.wait_idle()
+    shown = rows(app, "ca-table")
+    assert shown and all(r["material"] == "void" for r in shown)
+    live = [r["cell"] for r in shown if r["kind"] == "cell"]
+    app.page.locator("#ca-all").click()
+    app.wait_idle()
+    assert app.prop("ca-table", "selected_row_ids") == [r["id"] for r in shown]
+    app.page.locator("#ca-go").click()
+    app.settle_editor()
+    text = app.editor_text()
+    for c in live:
+        assert re.search(rf"^{c}\s+2\s+-2\.3", text, re.M), text
+    # the filter now shows no void cell; Make void on the M2 cells puts them back
+    assert rows(app, "ca-table") == []
+    app.page.locator("#ca-section").evaluate("e => e.scrollIntoView({block: 'start'})")
+    app.pick("ca-mat", "M2")
+    app.page.keyboard.press("Escape")
+    app.wait_idle()
+    assert sorted(r["cell"] for r in rows(app, "ca-table")) == sorted(live)
+    app.page.locator("#ca-all").click()
+    app.wait_idle()
+    app.page.locator("#ca-void").click()
+    app.settle_editor()
+    assert re.search(r"^2\s+0\s+1 -2", app.editor_text(), re.M), app.editor_text()
+    assert "→ void" in app.status()
+
+
+def test_material_composition_filter(app):
+    app.tab("Materials")
+    f = app.page.locator("#lib-filter")
+    f.fill("B-10 > 0.01 atom")
+    f.press("Enter")
+    app.wait_idle()
+    n = len(rows(app, "lib-list"))
+    assert 0 < n < 50, n
+    f.fill("nonsense >>")
+    f.press("Enter")
+    app.wait_idle()
+    assert "can't read" in app.page.locator("#lib-filter-msg").inner_text()
+
+
+def test_material_user_copy_edit(app):
+    app.tab("Materials")
+    k = next(i for i, r in enumerate(rows(app, "lib-list")) if r["user"] == "no")
+    first = rows(app, "lib-list")[k]           # (other tests may have made materials of yours)
+    # a built-in material can't be renamed: the table snaps back and says why
+    edit_cell(app, "lib-list", k, "name", "Renamed")
+    assert rows(app, "lib-list")[k]["name"] == first["name"]
+    assert "built in" in app.page.locator("#lib-msg").inner_text()
+    cell(app, "lib-list", k, "name").click()
+    app.wait_idle()
+    app.page.locator("#lib-dup").click()
+    app.wait_idle()
+    mine = next(r for r in rows(app, "lib-list") if r["user"] == "yes")
+    i = rows(app, "lib-list").index(mine)
+    # name and density are edited in the list itself
+    edit_cell(app, "lib-list", i, "name", "My test material")
+    assert any(r["name"] == "My test material" for r in rows(app, "lib-list"))
+    i = [r["name"] for r in rows(app, "lib-list")].index("My test material")
+    edit_cell(app, "lib-list", i, "rho", "2.5")
+    assert next(r for r in rows(app, "lib-list") if r["name"] == "My test material")["rho"] == 2.5
+    cell(app, "lib-list", i, "name").click()
+    app.wait_idle()
+    app.page.locator("#lib-del").click()
+    app.wait_idle()
+    assert not any(r["name"] == "My test material" for r in rows(app, "lib-list"))
+    # built-in rows are grey, yours italic
+    styles = app.prop("lib-list", "style_data_conditional")
+    assert any(st.get("background") and "user} = \"no\"" in st["if"].get("filter_query", "")
+               for st in styles)
+
+
+def test_deck_material_view(app):
+    app.tab("Materials")
+    assert app.prop("mat-select", "data") == 1
+    assert [r["id"] for r in rows(app, "mat-list")] == [1]
+    assert rows(app, "mat-list")[0]["used"] == "0.998207"
+    # the nuclide table has Weight % and filters; the explorer has its own heading
+    cols = [c["id"] for c in app.prop("iso-table", "columns")]
+    assert "wt_pct" in cols and app.prop("iso-table", "filter_action") == "native"
+    assert "Cross-section explorer" in app.page.locator("#xs-section h3").text_content()
+
+
+# ------------------------------------------------------------------ Modifiers / Responses
+def pick_row(app, table, name):
+    """Filter the name column of ``table`` to ``name`` and click that row."""
+    f = app.page.locator(f'#{table} th.dash-filter[data-dash-column="name"] input[type=text]')
+    f.fill(name)
+    f.press("Enter")
+    app.page.wait_for_timeout(300)
+    app.page.locator(f'#{table} td[data-dash-column="name"]').filter(has_text=name).first.click()
+    app.wait_idle()
+
+
+def test_modifiers_two_tables(app):
+    app.tab("Modifiers")
+    assert app.prop("mod-title", "children") == "Modifier library"
+    assert not app.visible("#e722-box")
+    names = [r["name"] for r in rows(app, "mod-list")]
+    assert "Energy decades 1e-9 to 20 MeV" in names and app.prop("mod-pick", "data") is None
+    assert rows(app, "mod-def") == []
+    pick_row(app, "mod-list", "Energy decades")
+    assert app.prop("mod-pick", "data") == "Energy decades 1e-9 to 20 MeV"
+    edges = rows(app, "mod-def")
+    assert len(edges) > 3 and edges[0]["i"] == 1
+    assert [r["x"] for r in edges] == sorted(r["x"] for r in edges)          # the bin edges
+    head = [c["name"] for c in app.prop("mod-def", "columns")]
+    assert head[1].startswith("Upper bound (MeV")
+    assert "energy" in app.page.locator("#mod-detail").inner_text().lower()
+    # the right half sits beside the list, not under it; the plot under both, full width
+    assert app.box("#mod-def")["x"] > app.box("#mod-list")["x"] + 100
+    plot, lst = app.box("#mod-plot"), app.box("#mod-list")
+    assert plot["y"] > lst["y"] + lst["height"] - 1 and abs(plot["x"] - lst["x"]) < 20
+    assert plot["width"] > 1.8 * lst["width"]
+    # multipliers (and special): one table, the whole width — a row holds the whole item
+    app.radio("mod-kind", "ultiplier")
+    assert app.prop("mod-pick", "data") is None
+    pick_row(app, "mod-list", "Rate total")
+    row = next(r for r in rows(app, "mod-list") if r["name"] == "Rate total (n)")
+    assert row["b"] == "N·σt(-1)" and row["c"] == "1/cm"
+    assert not app.visible("#mod-def-wrap")
+    assert app.box("#mod-detail")["y"] > app.box("#mod-list")["y"] + 50       # under it
+    assert app.box("#mod-list")["width"] > 1.8 * lst["width"]
+    assert app.page.locator("#mod-detail").inner_text().strip()
+
+
+def test_new_binning_saved_and_offered(app):
+    app.tab("Modifiers")
+    app.page.locator("#mod-new").click()
+    app.wait_idle()
+    assert app.visible("#ed-block")
+    app.page.locator("#ed-name").fill("GUI test bins")
+    app.page.locator("#ed-b-count").fill("7")
+    app.page.locator("#ed-b-count").press("Tab")
+    app.wait_idle()
+    app.page.locator("#ed-save").click()
+    app.wait_idle()
+    assert "Saved GUI test bins" in app.page.locator("#ed-message").inner_text()
+    assert not app.visible("#ed-block")
+    assert app.prop("mod-pick", "data") == "GUI test bins"                # selected once saved
+    assert len(rows(app, "mod-def")) == 8                                  # 7 bins: 8 edges
+    lib = app.server["dir"] / "lib" / "binning"
+    assert any("GUI test bins" in p.read_text() for p in lib.glob("*.json"))
+    # the Tallies tab's Binning table offers it
+    opts = app.prop("ta-binning", "dropdown_data")[0]["energy"]["options"]
+    assert any(o["value"] == "GUI test bins" for o in opts)
+
+
+def test_responses_tab(app):
+    app.tab("Responses")
+    assert app.side_title() == "Responses"
+    assert app.prop("mod-title", "children") == "Response library"
+    assert app.visible("#e722-box")
+    pick_row(app, "mod-list", "ICRP-116 E AP photons")
+    assert app.visible("#mod-plot")
+    assert "pSv" in app.page.locator("#mod-detail").inner_text()
+    pts = rows(app, "mod-def")
+    assert len(pts) > 20 and {"x", "y"} <= set(pts[0])                    # energy vs response
+    assert "pSv" in app.prop("mod-def", "columns")[2]["name"]
+
+
+def test_e722_import(app):
+    app.tab("Responses")
+    table = "Energy (MeV)  Kerma (MeV mb)\n" + "\n".join(
+        f"{10 ** (-10 + k * 0.5):.4e}  {95 * (k / 22) ** 2:.4e}" for k in range(23))
+    app.page.locator("#e722-box summary").click()
+    app.page.locator("#e722-text").fill(table)
+    app.page.locator("#e722-go").click()
+    app.wait_idle()
+    assert "Saved" in app.page.locator("#ed-message").inner_text()
+    app.page.locator("#e722-text").fill("not numbers")
+    app.page.locator("#e722-go").click()
+    app.wait_idle()
+    assert app.page.locator("#ed-message").inner_text().strip()
+
+
+# ------------------------------------------------------------------ Source
+def test_source_cards_and_distributions(app):
+    """Source cards, and a distribution written into the deck and removed again (the
+    Distributions section itself: test_distributions.py)."""
+    app.tab("Source")
+    assert app.page.locator("#cards-Sources .card-block").count() > 3
+    app.page.locator("#dl-new").click()
+    app.wait_idle()
+    app.page.locator("#dl-write").click()
+    app.settle_editor()
+    text = app.editor_text()
+    assert re.search(r"^SI1\s+H?\s*\S", text, re.M | re.I), text
+    assert re.search(r"^SP1\s", text, re.M | re.I), text
+    app.page.locator("#dl-close").click()
+    app.wait_idle()
+    row = app.page.locator('#dl-list td[data-dash-column="name"]').filter(
+        has=app.page.get_by_text("D1", exact=True))
+    row.click()
+    app.wait_idle()
+    app.page.locator("#dl-del").click()
+    app.settle_editor()
+    assert not re.search(r"^S[IP]1\s", app.editor_text(), re.M | re.I)
+
+
+def add_radionuclide(app, name):
+    """Filter the catalog table to ``name`` and click its row."""
+    f = app.page.locator('#dk-catalog th.dash-filter[data-dash-column="nuclide"] input[type=text]')
+    f.fill(name)
+    f.press("Enter")
+    app.page.wait_for_timeout(300)
+    app.page.locator('#dk-catalog td[data-dash-column="nuclide"]').filter(
+        has=app.page.get_by_text(name, exact=True)).first.click()
+    app.wait_idle()
+
+
+def test_decay_source(app):
+    app.tab("Source")
+    assert len(rows(app, "dk-catalog")) > 1000
+    co = next(r for r in rows(app, "dk-catalog") if r["nuclide"] == "Co-60")
+    assert "γ" in co["emits"] and "β⁻" in co["emits"] and co["hl"].endswith(" y")
+    add_radionuclide(app, "Co-60")
+    assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
+    add_radionuclide(app, "Co-60")                     # twice: still one row
+    assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
+    # the catalog is beside the source's table, not above it
+    assert app.box("#dk-nucs")["x"] > app.box("#dk-catalog")["x"] + 100
+    assert app.visible("#dk-plot")
+    summary = app.page.locator("#dk-summary").inner_text()
+    assert "1.17" in summary or "1.173" in summary or "photon" in summary.lower()
+    app.page.locator("#dk-write").click()          # the deck has an SDEF: asks first
+    app.page.wait_for_timeout(500)
+    app.wait_idle()
+    app.settle_editor()
+    assert app.dialogs and "SDEF" in app.dialogs[-1].upper()
+    text = app.editor_text()
+    assert "1.173" in text and "1.332" in text, text
+    assert re.search(r"^sdef\b.*erg\s*=\s*d\d+", text, re.M | re.I), text
+
+
+def test_decay_source_as_a_histogram(app):
+    app.tab("Source")
+    add_radionuclide(app, "Co-60")
+    assert not app.visible("#dk-bins-box")                  # lines: no bins to set
+    names = [t["name"] for t in app.prop("dk-plot", "figure")["data"]]
+    assert names == ["photons lines"]
+    app.radio("dk-spectrum", "Histogram")
+    assert app.visible("#dk-bins-box")
+    bins = app.page.locator("#dk-bins")
+    bins.fill("30")
+    bins.press("Enter")
+    app.wait_idle(600)
+    names = [t["name"] for t in app.prop("dk-plot", "figure")["data"]]
+    assert names == ["photons: 30 bins", "photons lines (binned)"]
+    app.radio("dk-spacing", "Linear")
+    app.page.locator("#dk-write").click()
+    app.page.wait_for_timeout(500)
+    app.wait_idle()
+    app.settle_editor()
+    text = app.editor_text()
+    assert "30-bin histogram (linear)" in text, text
+    si = re.search(r"^SI(\d+) H\b", text, re.M)
+    assert si and re.search(rf"^SDEF\b.*ERG=D{si.group(1)}", text, re.M | re.I), text
+
+
+def test_decay_source_cancel_keeps_deck(app):
+    app.tab("Source")
+    add_radionuclide(app, "Cs-137")
+    before = app.editor_text()
+    app.answer = False
+    app.page.locator("#dk-write").click()
+    app.page.wait_for_timeout(500)
+    app.wait_idle()
+    assert app.editor_text() == before
+
+
+def test_decay_from_cell(app):
+    app.set_editor(app.editor_text().replace("m1   1001 2  8016 1   $ light water",
+                                             "m1   27060 1"))
+    app.tab("Source")
+    app.radio("dk-mode", "Cell material")
+    assert app.visible("#dk-cell-box") and not app.visible("#dk-nuclides-box")
+    app.pick("dk-cell", "cell 1")
+    info = app.page.locator("#dk-cell-info").inner_text()
+    assert "Co-60" in info or "27060" in info, info
+    assert "1.17" in app.page.locator("#dk-summary").inner_text() \
+        or app.visible("#dk-plot")
+
+
+def test_source_card_field(app):
+    app.tab("Source")
+    on = app.page.locator('#cards-Sources .card-block[open]').first
+    assert on.count()
+    # NPS sits under Physics? the SDEF card is the open one here
+    assert "SDEF" in app.page.locator("#cards-Sources").inner_text()
+
+
+# ------------------------------------------------------------------ Physics / VR
+def test_physics_mode_table(app):
+    app.tab("Physics")
+    tbl = rows(app, "mode-table")
+    assert [r["symbol"] for r in tbl[:3]] == ["n", "p", "e"] and len(tbl) == 37
+    assert sorted(app.prop("mode-table", "selected_rows")) == [0, 1]       # MODE n p
+    app.page.locator("#mode-table td.dash-select-cell input").nth(2).check()
+    app.wait_idle()
+    app.settle_editor()
+    assert re.search(r"^MODE n p e\s*$", app.editor_text(), re.M | re.I), app.editor_text()
+    # positrons can't be on MODE: refused, and the ticks show the deck again
+    app.page.locator("#mode-table td.dash-select-cell input").nth(7).check()
+    app.wait_idle()
+    app.settle_editor()
+    assert "positrons" in app.status()
+    assert sorted(app.prop("mode-table", "selected_rows")) == [0, 1, 2]
+    # untick everything but n: MODE n
+    for i in (2, 1):
+        app.page.locator("#mode-table td.dash-select-cell input").nth(i).uncheck()
+        app.wait_idle()
+        app.settle_editor()
+    assert re.search(r"^MODE n\s*$", app.editor_text(), re.M | re.I), app.editor_text()
+
+
+def test_cell_parameter_hints(app):
+    app.tab("Variance Reduction")
+    tips = app.prop("cells-VR", "tooltip_header")
+    assert "importance" in tips["IMP:N"]["value"].lower() and "neutron" in tips["IMP:N"]["value"]
+    app.page.locator('#cells-VR th.dash-header[data-dash-column="IMP:N"]').first.hover()
+    tip = app.page.locator("#cells-VR .dash-table-tooltip")
+    tip.wait_for(state="visible", timeout=5000)
+    tb, panel = tip.bounding_box(), app.box("#panel-VR")
+    assert tb["x"] >= panel["x"] - 1                        # kept inside the panel
+    app.tab("Physics")
+    tips = app.prop("cells-Physics", "tooltip_header")
+    assert "MeV" in tips["TMP"]["value"]
+
+
+def test_physics_card_toggle(app):
+    app.tab("Physics")
+    blocks = app.page.locator("#cards-Physics .card-block")
+    assert blocks.count() > 3
+    # MODE is the particle table above: no second MODE (Particles) box in the card list
+    assert "MODE" not in app.page.locator("#cards-Physics .card-head").all_inner_texts()
+    assert app.visible("#mode-table")
+    phys = block(app, "Physics", "PHYS:P")
+    phys.locator("summary").click()
+    phys.locator(".card-on label").click()
+    app.settle_editor()
+    assert re.search(r"^PHYS:P\b", app.editor_text(), re.M | re.I), app.editor_text()
+    phys = block(app, "Physics", "PHYS:P")
+    if phys.get_attribute("open") is None:
+        phys.locator("summary").click()
+    phys.locator(".card-on label").click()
+    app.settle_editor()
+    assert not re.search(r"^PHYS:P\b", app.editor_text(), re.M | re.I)
+
+
+def test_physics_card_field_writes(app):
+    app.tab("Physics")
+    cut = block(app, "Physics", "CUT:P")
+    cut.locator("summary").click()
+    cut.locator(".card-on label").click()
+    app.settle_editor()
+    cut = block(app, "Physics", "CUT:P")
+    if cut.get_attribute("open") is None:
+        cut.locator("summary").click()
+    inp = cut.locator(".card-in input").nth(1)
+    inp.fill("0.005")
+    inp.press("Enter")
+    app.settle_editor()
+    assert re.search(r"^CUT:P\s+\S+\s+0\.005", app.editor_text(), re.M | re.I), app.editor_text()
+
+
+def test_vr_importances(app):
+    app.tab("Variance Reduction")
+    data = rows(app, "cells-VR")
+    assert [r["cell"] for r in data] == [1, 2, 3] or [str(r["cell"]) for r in data] == ["1", "2", "3"]
+    cols = [c["id"] for c in app.prop("cells-VR", "columns")]
+    imp = next(c for c in cols if c.lower().startswith("imp"))
+    edit_cell(app, "cells-VR", 1, imp, "4")
+    text = app.editor_text()
+    assert re.search(r"^2\s+0\s+1 -2\s+.*imp:n=4", text, re.M), text
+    assert re.search(r"^3\s+0\s+2\s+imp:n,p=0", text, re.M), text
+
+
+def test_ww_open_missing_file(app, tmp_path):
+    app.tab("Variance Reduction")
+    app.page.locator("#ww-path").fill(str(tmp_path / "nothing"))
+    app.page.locator("#ww-open").click()
+    app.wait_idle()
+    assert app.page.locator("#ww-note").inner_text().strip()
+
+
+# ------------------------------------------------------------------ Parameterization
+def test_parameterization(app):
+    app.set_editor(app.editor_text().replace("1  so  10", "1  so  {r}").replace(
+        "Skeleton deck", "Skeleton deck\nc @param r = 10"))
+    app.tab("Parameterization")
+    assert app.page.locator("#ph-table").count() or app.page.locator("#panel-Parameterization").inner_text()
+    txt = app.page.locator("#panel-Parameterization").inner_text()
+    assert "r" in txt
+
+
+# ------------------------------------------------------------------ Source › surface source
+def ss_input(app, id, value):
+    box = app.page.locator(f"#{id} input, input#{id}, textarea#{id}").first
+    box.fill(str(value))
+    box.press("Enter") if box.evaluate("e => e.tagName") == "INPUT" else box.blur()
+    app.wait_idle()
+
+
+def ss_eq(app, id, latex):
+    """An equation into one of the source's equation editors."""
+    app.page.evaluate(f"dash_clientside.set_props({id!r}, {{value: {latex!r}}})")
+    app.wait_idle()
+
+
+def _cell(app, table, column, row, value):
+    c = app.page.locator(f'#{table} td[data-dash-column="{column}"]').nth(row)
+    c.dblclick()
+    app.page.keyboard.press("Control+A")
+    app.page.keyboard.type(str(value))
+    app.page.keyboard.press("Enter")
+    app.wait_idle()
+
+
+def _pid(**k):
+    """A pattern-matching id as Dash writes it into the page."""
+    import json
+    return json.dumps(dict(sorted(k.items())), separators=(",", ":"))
+
+
+def ssv(app, k, f, value):
+    """A field of variable card k (an equation box, or a choice)."""
+    app.page.evaluate(f"dash_clientside.set_props({_pid(type='ssv', k=k, f=f)}, "
+                      f"{{value: {value!r}}})")
+    app.wait_idle()
+
+
+def ssv_choice(app, k, f, label):
+    app.page.locator(f"[id='{_pid(type='ssv', k=k, f=f)}'] label").filter(
+        has_text=re.compile(rf"^\s*{re.escape(label)}\s*$")).first.click()
+    app.wait_idle()
+
+
+def card_text(app, k):
+    return app.page.locator(f"[id='{_pid(type='ssv-card', k=k)}']").inner_text()
+
+
+def test_arbitrary_source_variables_write_and_link(app, tmp_path):
+    """The user's sphere: R, ς, ν of my own; x y z dependent on them, u v w = −x −y −z
+    (inward); written with Sobol' numbers and read by SSR."""
+    app.tab("Source")
+    app.page.locator("#ss-section").scroll_into_view_if_needed()
+    assert app.page.locator(".ssv-card").count() == 10
+    assert app.page.locator(".ssv-card.ssv-req").count() == 9          # marked, no ✕
+    assert app.page.locator(".ssv-card.ssv-req .ssv-del").count() == 0
+    app.page.wait_for_function("() => (document.querySelector('#ss-report') || {})"
+                               ".innerText.includes('Preview of 16,384 particles')",
+                               timeout=60000)
+    assert app.page.locator(f"[id='{_pid(type='ssv-spark', k='k5')}'] img").count() == 1
+    # three variables of my own
+    for _ in range(3):
+        app.page.locator("#ss-add").click()
+        app.wait_idle()
+    assert [r["key"] for r in app.prop("ss-vars", "data")][-3:] == ["k10", "k11", "k12"]
+    ssv_choice(app, "k10", "dist", "Discrete values")                    # R = 2
+    app.page.evaluate(f"dash_clientside.set_props({_pid(type='ssv-rows', k='k10')}, "
+                      "{data: [{value: 2, p: 1}]})")
+    app.wait_idle()
+    ssv(app, "k11", "name", r"\varsigma")
+    ssv(app, "k11", "hi", r"2\pi")
+    ssv(app, "k12", "name", r"\nu")
+    ssv(app, "k12", "pdf", r"\cos\left(\nu\right)")
+    ssv(app, "k12", "lo", r"-\frac{\pi}{2}")
+    ssv(app, "k12", "hi", r"\frac{\pi}{2}")
+    for k, latex in (("k0", r"R\cos\left(\nu\right)\cos\left(\varsigma\right)"),
+                     ("k1", r"R\cos\left(\nu\right)\sin\left(\varsigma\right)"),
+                     ("k2", r"R\sin\left(\nu\right)")):
+        ssv_choice(app, k, "kind", "Dependent")
+        ssv(app, k, "expr", latex)
+    assert app.visible(f"[id='{_pid(type='ssv-part', k='k0', p='dep')}']")
+    assert not app.visible(f"[id='{_pid(type='ssv-part', k='k0', p='indep')}']")
+    ssv(app, "k3", "expr", "-x")
+    ssv(app, "k4", "expr", "-y")
+    ssv_choice(app, "k5", "kind", "Dependent")
+    ssv(app, "k5", "expr", "-z")
+    # φ no longer used: removed
+    app.page.locator(f"[id='{_pid(type='ssv-del', k='k9')}']").click()
+    app.wait_idle()
+    assert app.page.locator(".ssv-card").count() == 12
+    report = app.page.locator("#ss-report").inner_text()
+    # (the sphere's extremes, to 4 digits: the sample's own, so -2 or -1.999)
+    assert "normalised" in report and re.search(r"z -(2|1\.99\d) … (2|1\.99\d) cm", report), report
+    assert "ν: PDF on -1.571 … 1.571" in card_text(app, "k12")
+    # a name nobody defined: said on its card
+    ssv(app, "k1", "expr", "q")
+    assert "uses q, which isn't defined" in card_text(app, "k1")
+    ssv(app, "k1", "expr", r"R\cos\left(\nu\right)\sin\left(\varsigma\right)")
+    assert "✕" not in card_text(app, "k1")
+    # Sobol' numbers, the file, and the deck reading it
+    app.pick("ss-rng", "Sobol' (scrambled)")
+    assert "Sobol'" in app.page.locator("#ss-report").inner_text()
+    ss_input(app, "ss-n", 2048)
+    ss_input(app, "ss-seed", 3)
+    out = tmp_path / "d.rssa"
+    ss_input(app, "ss-out", out)
+    app.page.locator("#ss-write").click()
+    app.wait_idle(500)
+    assert "Wrote d.rssa: 2,048 particles" in app.page.locator("#ss-msg").inner_text()
+    raw = out.read_bytes()
+    assert raw[4:12] == b"SF_00001"
+    app.page.locator("#ss-use").click()
+    app.page.wait_for_timeout(500)
+    app.settle_editor()
+    text = app.editor_text()
+    m = re.search(r"(?m)^SSR OLD=(\d+) TR=D(\d+)", text)
+    assert m and re.search(rf"(?m)^{m.group(1)}  so  1e-3", text), text
+    assert not re.search(r"(?im)^sdef", text)
+    assert "✓" in app.page.locator("#ss-use-status").inner_text()
+    assert not app.errors
+
+
+def test_arbitrary_source_joint_table(app, tmp_path):
+    """A joint table (E, μ) from an .npz holding the array and its axes' values: the axes
+    drawn from the file (values shown, kinds guessed from their counts); E taken from the
+    table, w = μ; the table's notes and a histogram per variable on its card."""
+    import numpy as np
+    np.savez(tmp_path / "em.npz", values=np.array([[1.0, 3.0], [2.0, 2.0], [0.0, 4.0]]),
+             axis0=[0.0, 1, 2, 4], axis1=[-1.0, 1])
+    app.tab("Source")
+    app.page.locator("#ss-section").scroll_into_view_if_needed()
+    app.page.locator("#ss-add-table").click()
+    app.wait_idle()
+    row = app.prop("ss-vars", "data")[-1]
+    k = row["key"]
+    assert row["kind"] == "joint" and "Give the table's .npz file" in card_text(app, k)
+    ssv(app, k, "file", str(tmp_path / "em.npz"))
+    text = card_text(app, k)
+    assert "em.npz: 3 × 2 (6 entries)" in text
+    assert "axis0: 4 values, 0 … 4" in text and "axis1: 2 values, -1 … 1" in text
+
+    def ax(i, f, value):
+        app.page.evaluate(f"dash_clientside.set_props({_pid(type='ssv-ax', k=k, i=i, f=f)}, "
+                          f"{{value: {value!r}}})")
+        app.wait_idle()
+
+    m = app.prop("ss-vars", "data")[-1]                                # kinds from counts
+    assert (m["a0.kind"], m["a1.kind"]) == ("histogram", "pdf")
+    ax(0, "name", "E")
+    ax(1, "name", r"\mu")
+    ssv_choice(app, "k5", "kind", "Dependent")                          # w = μ
+    ssv(app, "k5", "expr", r"\mu")
+    text = card_text(app, k)
+    assert "joint table 3 × 2" in text and "Rosenblatt" in text and "E → μ" in text, text
+    assert app.page.locator(f"[id='{_pid(type='ssv-spark', k=k)}'] img").count() == 2
+    assert "from the joint table" in card_text(app, "k6")              # E's own card
+    report = app.page.locator("#ss-report").inner_text()
+    assert "✕" not in report and "E, μ, w" in report, report          # w after μ
+    m = app.prop("ss-vars", "data")[-1]
+    assert (m["a0.name"], m["a1.kind"]) == ("E", "pdf")
+    ax(1, "kind", "histogram")                                          # 2 values: no bins
+    assert "takes 3 edges; the file has 2" in card_text(app, k)
+    assert not app.errors
+
+
+def test_arbitrary_source_errors(app):
+    app.tab("Source")
+    app.page.locator("#ss-section").scroll_into_view_if_needed()
+    ssv_choice(app, "k6", "dist", "PDF")                                  # E
+    ssv(app, "k6", "lo", "2")
+    assert "upper limit (1) must be above the lower (2)" in card_text(app, "k6")
+    ssv(app, "k6", "lo", "0.5")
+    assert "E: PDF on 0.5 … 1" in card_text(app, "k6")
+    ssv_choice(app, "k6", "kind", "Dependent")
+    ssv(app, "k6", "expr", "E")
+    assert "a loop: E → E" in card_text(app, "k6")
+    app.page.locator("#ss-reset").click()
+    app.wait_idle()
+    assert "✕" not in app.page.locator("#ss-report").inner_text()
+    app.pick("ss-rng", "Your function")
+    assert app.visible("#ss-rng-fn-row")
+    ss_input(app, "ss-rng-fn", "nothing")
+    assert "module:function" in app.page.locator("#ss-report").inner_text()
+    app.pick("ss-rng", "PCG64")
+    app.radio("ss-ver", "like a file")
+    assert app.visible("#ss-template-row")
+    app.page.locator("#ss-write").click()
+    app.wait_idle()
+    assert "give the file to copy the header from" in app.page.locator("#ss-msg").inner_text()
+
+
+def test_arbitrary_source_variable_chips(app):
+    """While a card's equation is edited it offers the variables it can use without a loop;
+    a click puts one at the cursor (and the card's model follows)."""
+    app.tab("Source")
+    app.page.locator("#ss-section").scroll_into_view_if_needed()
+
+    def offered(k):
+        return app.page.locator(f"[id='{_pid(type='ssv-chips', k=k)}'] .ssv-chip") \
+            .evaluate_all("cs => cs.map(c => c.getAttribute('data-latex'))")
+
+    # u = √(1−w²)cos φ: u offers the others, not itself; w offers itself and its limits first
+    assert "u" not in offered("k3") and {"w", r"\phi"} <= set(offered("k3"))
+    assert offered("k5")[:3] == ["w", "w_{min}", "w_{max}"]
+    chips = app.page.locator(f"[id='{_pid(type='ssv-chips', k='k5')}']")
+    assert not chips.is_visible()                               # shown while editing only
+    box = app.page.locator(f"[id='{_pid(type='ssv', k='k5', f='pdf')}'] .mq-editable-field")
+    box.click()
+    app.page.keyboard.press("End")                              # the cursor after the 1
+    assert chips.is_visible()
+    chips.locator(".ssv-chip[data-latex='x']").click()
+    app.wait_idle()
+    assert box.evaluate("e => MathQuill.getInterface(2)(e).latex()") == "1x"
+    # w now uses x: x (made dependent) can't use w, nor u / v, which use w
+    ssv_choice(app, "k0", "kind", "Dependent")
+    xs = offered("k0")
+    assert xs and not {"w", "u", "v", "x"} & set(xs) and r"\phi" in xs
+    assert not app.errors
+
+
+def test_shift_click_ticks_a_range(app):
+    """Shift-click a tick box: every row from the last one clicked to it, in the order
+    shown, takes the clicked box's new state."""
+    deck = "shift\n" + "".join(f"{c} 0 -{c} imp:n=1\n" for c in range(1, 8)) + \
+        "8 0 7 imp:n=0\n\n" + "".join(f"{c} so {c}\n" for c in range(1, 8)) + "\nnps 1\n"
+    app.set_editor(deck)
+    app.tab("Materials")
+    app.page.locator("#ca-section").evaluate("e => e.scrollIntoView({block: 'start'})")
+    app.wait_idle()
+    shown = rows(app, "ca-table")
+    assert len(shown) >= 6
+    box = app.page.locator("#ca-table td.dash-select-cell input")
+    box.nth(1).click()
+    app.wait_idle()
+    box.nth(4).click(modifiers=["Shift"])
+    app.wait_idle()
+    assert app.prop("ca-table", "selected_row_ids") == [r["id"] for r in shown[1:5]]
+    assert [box.nth(k).is_checked() for k in range(6)] == [False, True, True, True, True, False]
+    # and back: shift-click unticks the range from the last box clicked
+    box.nth(2).click(modifiers=["Shift"])
+    app.wait_idle()
+    assert app.prop("ca-table", "selected_row_ids") == [r["id"] for r in shown[1:2]]
+
+
+def test_uniform_in_a_cell(app):
+    """Distributions › Uniform in a cell: the starter's water sphere is a ball, sampled
+    with POS + RAD (r²); the energy and particle stay."""
+    app.tab("Source")
+    app.page.locator("#dl-cell-part").scroll_into_view_if_needed()
+    app.pick("dl-cell", "cell 1")
+    app.wait_idle(600)
+    plan = app.page.locator("#dl-cell-plan").inner_text()
+    assert "ball" in plan.lower() and "Volume 4188.79" in plan, plan
+    app.page.locator("#dl-cell-write").click()          # the SDEF has POS: asks first
+    app.page.wait_for_timeout(500)
+    app.wait_idle()
+    app.settle_editor()
+    assert app.dialogs and "POS" in app.dialogs[-1]
+    text = app.editor_text()
+    sdef = re.search(r"^SDEF\b.*$", text, re.M | re.I).group(0)
+    assert "RAD=D" in sdef and "POS=0 0 0" in sdef and "erg=0.662" in sdef.lower(), sdef
+    assert re.search(r"^SP\d+ -21 2$", text, re.M), text
+    # a cell inside the graveyard's complement that MCNP can't sample directly: CEL
+    app.pick("dl-cell", "cell 2")
+    app.wait_idle(600)
+    assert "CEL=2" in app.page.locator("#dl-cell-cards").inner_text() or \
+        "shell" in app.page.locator("#dl-cell-plan").inner_text().lower()

@@ -1,0 +1,190 @@
+// Lezer grammar for MCNP input decks.
+//
+// An MCNP deck is: an optional `message:` block, one title line, then three
+// blank-line-separated blocks (cells, surfaces, data). A restart deck has the
+// title `CONTINUE` and goes straight to data cards. Everything that depends on
+// line layout (which newline starts a new card, which continues one, where a
+// block ends, which lines are comment cards) is decided by the external
+// tokenizers in tokens.js, so the rules below stay a plain LR grammar over
+// cards. Word-level decisions that need the MCNP vocabulary (which category a
+// data card belongs to, whether a word is a surface type, a keyword, a library
+// id, a surface sense ...) are made there too, using the tables generated from
+// the TextMate grammar (catalog.generated.js).
+//
+// The grammar is deliberately forgiving: anything it does not understand is
+// kept as a `Stray` card, an `Other`/`Name` argument or (at worst) a local
+// error node, and parsing carries on with the next card. Nothing here can make
+// the parser give up on the rest of the document.
+
+// Every block may be empty or hold nothing but comment cards (a fresh deck
+// template is exactly that): a blank line always ends the block it is in, so
+// the cards after it are surface or data cards whatever the blocks before them
+// contain.
+@top Deck {
+  (Message blockBreak)?
+  (
+    Title? (newCard? CellBlock)?
+      (blockBreak SurfaceBlock?
+        (blockBreak DataBlock?
+          (tailBreak Post)?
+        )?
+      )? |
+    ContinueTitle (newCard? DataBlock)? (tailBreak Post)?
+  )
+}
+
+@skip { space | lineSkip | Comment | Continuation }
+
+@external tokens message  from "./tokens.js" { Message }
+@external tokens title    from "./tokens.js" { Title, ContinueTitle }
+@external tokens tail     from "./tokens.js" { Post }
+@external tokens lines    from "./tokens.js" { newCard, blockBreak, tailBreak, lineSkip }
+@external tokens comments from "./tokens.js" { Comment }
+@external tokens freetext from "./tokens.js" { FreeText }
+@external tokens cardnames from "./tokens.js" {
+  GeometryCard, TransformCard, MaterialCard, CompositionCard, PhysicsCard, SourceCard,
+  TallyCard, PerturbCard, MeshCard, VarianceCard, ControlCard, MiscCard, UnknownCard,
+  LabelCard, VerticalMark
+}
+@external tokens surfaces from "./tokens.js" { SurfaceType, MacrobodyType, UnknownSurface }
+@external tokens words    from "./tokens.js" {
+  CellKey, ParamName, Name, LibraryId, Shorthand, VoidMaterial, Like, But,
+  EnumValue, ParticleName, ParticleList, SenseNeg, SensePos, UnionOp, ComplementOp,
+  DistRef, FilePath, CardId, MaterialId, TallyId, DistId, TransformId, Placeholder
+}
+
+// ---- blocks ---------------------------------------------------------------
+
+CellBlock    { cellItem (newCard cellItem)* }
+SurfaceBlock { surfaceItem (newCard surfaceItem)* }
+DataBlock    { dataItem (newCard dataItem)* }
+
+cellItem    { CellCard | Stray }
+surfaceItem { SurfaceCard | Stray }
+dataItem    { DataCard | Composition | VerticalHeader | VerticalRow | Stray }
+
+// A card the grammar has no place for: kept, highlighted as plain text, and
+// never an error.
+Stray { strayStart arg* }
+strayStart { Name | Other | Group | "=" | ":" | LibraryId | EnumValue }
+
+// ---- cell cards:  j m d geom [params]  |  j 0 geom [params]  |  j LIKE n BUT [params]
+
+CellCard {
+  CellNumber (
+    VoidMaterial Geometry? CellParams? |
+    MaterialNumber (Density Geometry? CellParams?)? |
+    Like CellRef But CellParams?
+  )?
+}
+
+// A parameter study's placeholder ({name}, {name:format}, signed: -{rho}) stands for a
+// number wherever one goes; it is filled in for each case (tokens.js).
+num { number | Placeholder }
+
+CellNumber     { num }
+MaterialNumber { num }
+Density        { num }
+CellRef        { num }
+SurfaceId      { num }
+
+// Boolean combination of signed surfaces: blank = intersection (binds
+// tighter), ":" = union, "#" = complement.
+Geometry   { geomOr }
+geomOr     { geomAnd | Union { geomAnd (UnionOp geomAnd)+ } }
+geomAnd    { geomTerm | Intersection { geomTerm geomTerm+ } }
+geomTerm   { SurfaceRef | Complement | GeomGroup }
+SurfaceRef { (SenseNeg | SensePos)? SurfaceId }
+Complement { ComplementOp (CellRef | GeomGroup) }
+GeomGroup  { "(" geomOr? ")" }
+
+CellParams { CellAssign+ }
+// "=" is optional for the TMP and WWN forms that list their values directly.
+CellAssign { Prefix? CellKey Particles? "="? arg* }
+
+// ---- surface cards:  [*|+]j [n] mnemonic params
+
+SurfaceCard {
+  Prefix? SurfaceNumber TransformNumber?
+  ((SurfaceType | MacrobodyType | UnknownSurface) arg*)?
+}
+SurfaceNumber   { num }
+TransformNumber { num }
+
+// ---- data cards:  [*|+]name[id][:particles] values... [key=values...]
+
+DataCard {
+  Prefix? (
+    cardHead Particles? arg* Assign* |
+    LabelCard CardId? FreeText*
+  )
+}
+
+cardHead {
+  GeometryCard CardId? | TransformCard TransformId? | MaterialCard MaterialId? |
+  PhysicsCard CardId? | SourceCard DistId? | TallyCard TallyId? | PerturbCard CardId? |
+  MeshCard TallyId? | VarianceCard CardId? | ControlCard CardId? | MiscCard CardId? |
+  UnknownCard CardId?
+}
+
+Assign { Prefix? ParamName Particles? "=" arg* }
+
+// Material composition: Mn zaid fraction zaid fraction ... [nlib=80c ...]
+Composition {
+  Prefix? CompositionCard MaterialId?
+  (Zaid Fraction)* Zaid?
+  Assign*
+}
+Zaid       { LibraryId | ZaidNumber }
+ZaidNumber { num }
+Fraction   { FractionNumber | Shorthand }
+FractionNumber { num }
+
+// Vertical input format (manual 4.4.5.2): a '#' in columns 1-5 followed by card
+// names, then one row of values per line.
+VerticalHeader { VerticalMark (Prefix? cardHead Particles?)+ }
+VerticalRow    { (Number | Shorthand) arg* }
+
+// ---- shared pieces -----------------------------------------------------------
+
+Particles { ":" ParticleList }
+
+arg {
+  Number | Shorthand | LibraryId | EnumValue | ParticleName | DistRef | FilePath |
+  Range | Group | Name | Other | "#"
+}
+
+Group  { "(" arg* ")" }
+Range  { Number ":" Number }
+Number { num }
+Other  { other }
+
+@detectDelim
+
+@tokens {
+  // "+4" and "-4" are numbers; a lone "+" or "-" is a prefix / punctuation.
+  @precedence { number, Prefix, other }
+
+  // '*' (reflecting surface, degrees, ...) and '+' (white boundary, ...) before a card or keyword.
+  Prefix { $[*+] }
+
+  space { $[ \t\r]+ }
+
+  // '&' at the end of a line continues the card. It is skipped; the newline
+  // after it is handled in tokens.js.
+  Continuation { "&" }
+
+  // Fortran-style reals: 1, 1., .5, 1.5e-3, 2.0D+5
+  number {
+    $[+\-]? (@digit+ ("." @digit*)? | "." @digit+) ($[eEdD] $[+\-]? @digit+)?
+  }
+
+  // Any other character that no rule above wants. Letters, digits and '_'
+  // never get here (tokens.js reads whole words); '$' starts a comment and
+  // '&' a continuation.
+  other { ![ \t\r\n()=:#&$a-zA-Z0-9_] }
+
+  // Declared here so they become nodes: brackets pair up for bracket matching
+  // (@detectDelim), and "=" and ":" can be highlighted.
+  "(" ")" "=" ":" "#"
+}

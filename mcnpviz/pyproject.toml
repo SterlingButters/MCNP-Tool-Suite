@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcnpviz"
+version = "0.1.0"
+description = "3-D views (dash-vtk) of MCNP results: FMESH, EEOUT, PTRAC, CSG geometry"
+requires-python = ">=3.9"
+dependencies = ["mcnpcsg", "numpy", "h5py", "dash>=2.17", "dash-vtk", "plotly", "scikit-image"]
+
+[project.optional-dependencies]
+raytrace = ["numba"]          # ray-traced geometry (the viewer falls back to the mesh without it)
+test = ["pytest", "numba", "pillow"]
+
+[project.scripts]
+mcnpviz = "mcnpviz.app:main"
+
+[tool.setuptools]
+packages = ["mcnpviz"]

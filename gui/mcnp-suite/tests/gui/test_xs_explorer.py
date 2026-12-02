@@ -1,0 +1,95 @@
+"""The cross-section explorer: materials from the cells ticked in Cell assignments (at
+their densities), nuclides from its own picker (most of Σ first), line styles keyed under
+the reaction toggles, and no placeholder legend traces."""
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+DECK = """xs explorer
+1 1 -1.0 -1 imp:n,p=1   $ water
+2 1 -0.5 1 -2 imp:n,p=1   $ light water
+3 2 0.08 2 -3 imp:n,p=1   $ fuel
+4 0 3 imp:n,p=0
+
+1 so 1
+2 so 2
+3 so 3
+
+mode n p
+m1 1001 2 8016 1
+m2 92235 1 8016 2
+nps 10
+"""
+
+
+@pytest.fixture
+def xsdata(tmp_path):
+    spec = importlib.util.spec_from_file_location("unit_conftest", ROOT / "conftest.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.make_datadir(tmp_path)
+
+
+def tick(app, n):
+    app.page.locator("#ca-table td.dash-select-cell input").nth(n).click()
+    app.wait_idle()
+
+
+def figure(app, kind="n"):
+    return app.prop(f"xs-{kind}-plot", "figure")
+
+
+def test_explorer(app, xsdata):
+    if app.side_title() != "Materials":
+        app.tab("Materials")
+    box = app.page.locator("#xsdir-path")
+    box.fill(str(xsdata / "xsdir"))
+    box.press("Enter")
+    app.wait_idle()
+    app.set_editor(DECK)
+    assert "Tick cells in Cell assignments" in app.page.locator("#xs-hint").inner_text()
+    assert app.page.locator("#iso-table td.dash-select-cell").count() == 0   # no ticks there
+    assert app.page.locator("#xs-n-block .xs-key-item").count() >= 4          # the line key
+    tick(app, 0)                                       # cell 1: M1 at 1.0 g/cm³
+    tick(app, 2)                                       # cell 3: M2
+    picked = app.prop("xs-nuclides", "value")
+    opts = app.prop("xs-nuclides", "options")
+    assert picked and picked[0] == opts[0]["value"] and "% of Σ in" in opts[0]["label"]
+    fig = figure(app)
+    assert all(t["x"] and t["x"] != [None] for t in fig["data"])     # every trace a curve
+    legend = [t["name"] for t in fig["data"] if t.get("showlegend")]
+    assert "M1" in legend and "M2" in legend
+    micro = {t["meta"].split(" · ")[0] for t in fig["data"] if t.get("yaxis") != "y2"}
+    assert micro and micro <= {o["label"].split(" · ")[0] for o in opts}
+    # M1 at its second density too: two M1 curves, told apart by density
+    tick(app, 1)
+    names = [t["name"] for t in figure(app)["data"] if t.get("showlegend")]
+    assert {"M1 · 1 g/cm³", "M1 · 0.5 g/cm³", "M2"} <= set(names), names
+
+
+def test_thermal_scattering_card(app, xsdata):
+    """M1 is H + O: lwtr.20t is suggested; picking it writes MT1 right after M1, and the
+    material list shows it; clearing the pick removes the card."""
+    if app.side_title() != "Materials":
+        app.tab("Materials")
+    box = app.page.locator("#xsdir-path")
+    box.fill(str(xsdata / "xsdir"))
+    box.press("Enter")
+    app.wait_idle()
+    app.set_editor(DECK)
+    app.page.locator("#mat-list td").first.click()
+    app.wait_idle()
+    opts = app.prop("mat-mt", "options")
+    assert [o["value"] for o in opts] == ["lwtr.20t"] and "suggested" in opts[0]["label"]
+    assert "water" in app.page.locator("#mat-mt-note").inner_text()
+    app.pick("mat-mt", "lwtr.20t")
+    app.settle_editor()
+    lines = app.editor_text().splitlines()
+    assert lines[lines.index("m1 1001 2 8016 1") + 1] == "MT1 lwtr.20t"
+    assert app.prop("mat-list", "data")[0]["sab"] == "lwtr.20t"
+    app.page.locator("#mat-mt .dash-dropdown-clear, #mat-mt [aria-label='Clear all']").first.click()
+    app.wait_idle()
+    app.settle_editor()
+    assert "MT1" not in app.editor_text()

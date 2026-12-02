@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Water, Liquid",
+    "density": 0.998207,
+    "source": "PNNL-15870 Rev.1 — sample entry, replace with full compendium import",
+    "elements": [
+      {"Z": 1, "weight_fraction": 0.111894},
+      {"Z": 8, "weight_fraction": 0.888106}
+    ]
+  },
+  {
+    "name": "Air (dry, near sea level)",
+    "density": 0.001205,
+    "source": "PNNL-15870 Rev.1 — sample entry, replace with full compendium import",
+    "elements": [
+      {"Z": 6, "weight_fraction": 0.000124},
+      {"Z": 7, "weight_fraction": 0.755268},
+      {"Z": 8, "weight_fraction": 0.231781},
+      {"Z": 18, "weight_fraction": 0.012827}
+    ]
+  }
+]

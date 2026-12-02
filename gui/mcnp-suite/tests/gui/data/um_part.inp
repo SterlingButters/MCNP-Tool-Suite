@@ -1,0 +1,28 @@
+*Heading
+** two unit cubes side by side and a wedge on top, in two parts
+*Part, name=BLOCK
+*Node
+1, 0, 0, 0
+2, 1, 0, 0
+3, 1, 1, 0
+4, 0, 1, 0
+5, 0, 0, 1
+6, 1, 0, 1
+7, 1, 1, 1
+8, 0, 1, 1
+9, 2, 0, 0
+10, 2, 1, 0
+11, 2, 0, 1
+12, 2, 1, 1
+*Element, type=C3D8
+1, 1, 2, 3, 4, 5, 6, 7, 8
+2, 2, 9, 10, 3, 6, 11, 12, 7
+*Elset, elset=SET_STATISTIC_002
+2
+*Elset, elset=SET_STATISTIC_001
+1
+*End Part
+*Assembly, name=Assembly
+*Instance, name=BLOCK-1, part=BLOCK
+*End Instance
+*End Assembly

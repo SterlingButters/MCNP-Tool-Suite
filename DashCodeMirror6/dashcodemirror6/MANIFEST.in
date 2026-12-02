@@ -1,0 +1,11 @@
+include dashcodemirror6/dashcodemirror6.min.js
+include dashcodemirror6/dashcodemirror6.min.js.map
+include dashcodemirror6/async-*.js
+include dashcodemirror6/async-*.js.map
+include dashcodemirror6/*-shared.js
+include dashcodemirror6/*-shared.js.map
+include dashcodemirror6/metadata.json
+include dashcodemirror6/package-info.json
+include README.md
+include LICENSE
+include package.json

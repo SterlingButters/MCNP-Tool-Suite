@@ -1,0 +1,28 @@
+{
+ "format": "mcnph",
+ "version": 1,
+ "deck": "Unknown.i",
+ "head": "r2",
+ "revisions": [
+  {
+   "id": "r1",
+   "parent": null,
+   "time": 1795820365.892768,
+   "message": "History started",
+   "comment": "",
+   "sha": "9f5aab4fdeabca11909f8a12502d526593540e00",
+   "outputs": [],
+   "text": "Skeleton deck\n1  1 -0.998207  -1      imp:n,p=1   $ water sphere\n2  0             1 -2   imp:n,p=1\n3  0             2      imp:n,p=0\n\n1  so  10\n2  so  50\n\nmode n p\nsdef pos=0 0 0 erg=0.662 par=p\nm1   1001 2  8016 1   $ light water\nF4:p 1\nE0   0.01 0.1 0.5 1 2\nnps  1e6\n"
+  },
+  {
+   "id": "r2",
+   "parent": "r1",
+   "time": 1795820428.606369,
+   "message": "Rev2",
+   "comment": "",
+   "sha": "71416a4c19996abf975fa6edab93e81b35871409",
+   "outputs": [],
+   "text": "Skeleton deck\n1  1 -0.998207  -1      imp:n,p=1   $ water sphere\n2  0             1 -2   imp:n,p=1\n3  0             2      imp:n,p=0\n\n1  so  10\n2  so  50\n3  so  100\n\nmode n p\nsdef pos=0 0 0 erg=0.662 par=p\nm1   1001 2  8016 1   $ light water\nF4:p 1\nE0   0.01 0.1 0.5 1 2\nnps  1e6\n"
+  }
+ ]
+}

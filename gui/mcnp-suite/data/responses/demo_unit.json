@@ -1,0 +1,8 @@
+{
+  "name": "demo_unit",
+  "label": "Demo · unit response (placeholder until NIST import)",
+  "source": "none — flat multiplier so batch-assign can be exercised",
+  "units": "1",
+  "energy": [0.001, 0.01, 0.1, 1.0, 10.0, 20.0],
+  "values": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+}

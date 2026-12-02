@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bateman"
+version = "0.1.0"
+description = "Activation and decay: Bateman equations with reaction-rate terms, CRAM-48 solver, Plotly output"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["numpy", "scipy", "pandas", "plotly", "periodictable"]
+
+[project.optional-dependencies]
+# OpenMC is installed separately (conda-forge or from source); it is needed only for
+# ENDF decay files, HDF5 cross sections, NFY files and ICRP dose coefficients.
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["bateman"]

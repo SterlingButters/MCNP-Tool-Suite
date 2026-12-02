@@ -1,0 +1,131 @@
+{
+ "source": "MCNP 6.3.2 manual (LA-UR-26-23119 Rev. 1), Listing 5.29: Watt a (MeV), b (1/MeV), spontaneous-fission neutron yield (n/s/g), nubar",
+ "nuclides": {
+  "Th-232": {
+   "zaid": 90232,
+   "watt_a": 0.8,
+   "watt_b": 4.0,
+   "yield_n_s_g": 6e-08,
+   "nubar": 2.14
+  },
+  "U-232": {
+   "zaid": 92232,
+   "watt_a": 0.892204,
+   "watt_b": 3.72278,
+   "yield_n_s_g": 1.3,
+   "nubar": 1.71
+  },
+  "U-233": {
+   "zaid": 92233,
+   "watt_a": 0.854803,
+   "watt_b": 4.0321,
+   "yield_n_s_g": 0.00086,
+   "nubar": 1.76
+  },
+  "U-234": {
+   "zaid": 92234,
+   "watt_a": 0.771241,
+   "watt_b": 4.92449,
+   "yield_n_s_g": 0.00502,
+   "nubar": 1.81
+  },
+  "U-235": {
+   "zaid": 92235,
+   "watt_a": 0.774713,
+   "watt_b": 4.85231,
+   "yield_n_s_g": 0.000299,
+   "nubar": 1.86
+  },
+  "U-236": {
+   "zaid": 92236,
+   "watt_a": 0.735166,
+   "watt_b": 5.35746,
+   "yield_n_s_g": 0.00549,
+   "nubar": 1.91
+  },
+  "U-238": {
+   "zaid": 92238,
+   "watt_a": 0.648318,
+   "watt_b": 6.81057,
+   "yield_n_s_g": 0.0136,
+   "nubar": 1.99
+  },
+  "Np-237": {
+   "zaid": 93237,
+   "watt_a": 0.833438,
+   "watt_b": 4.24147,
+   "yield_n_s_g": 0.000114,
+   "nubar": 2.05
+  },
+  "Pu-238": {
+   "zaid": 94238,
+   "watt_a": 0.847833,
+   "watt_b": 4.16933,
+   "yield_n_s_g": 2590.0,
+   "nubar": 2.187
+  },
+  "Pu-239": {
+   "zaid": 94239,
+   "watt_a": 0.885247,
+   "watt_b": 3.80269,
+   "yield_n_s_g": 0.0218,
+   "nubar": 2.16
+  },
+  "Pu-240": {
+   "zaid": 94240,
+   "watt_a": 0.79493,
+   "watt_b": 4.68927,
+   "yield_n_s_g": 1020.0,
+   "nubar": 2.155
+  },
+  "Pu-241": {
+   "zaid": 94241,
+   "watt_a": 0.842472,
+   "watt_b": 4.1515,
+   "yield_n_s_g": 0.05,
+   "nubar": 2.25
+  },
+  "Pu-242": {
+   "zaid": 94242,
+   "watt_a": 0.81915,
+   "watt_b": 4.36668,
+   "yield_n_s_g": 1720.0,
+   "nubar": 2.149
+  },
+  "Am-241": {
+   "zaid": 95241,
+   "watt_a": 0.93302,
+   "watt_b": 3.46195,
+   "yield_n_s_g": 1.18,
+   "nubar": 3.22
+  },
+  "Cm-242": {
+   "zaid": 96242,
+   "watt_a": 0.887353,
+   "watt_b": 3.89176,
+   "yield_n_s_g": 21000000.0,
+   "nubar": 2.54
+  },
+  "Cm-244": {
+   "zaid": 96244,
+   "watt_a": 0.902523,
+   "watt_b": 3.72033,
+   "yield_n_s_g": 10800000.0,
+   "nubar": 2.72
+  },
+  "Bk-249": {
+   "zaid": 97249,
+   "watt_a": 0.891281,
+   "watt_b": 3.79405,
+   "yield_n_s_g": 100000.0,
+   "nubar": 3.4
+  },
+  "Cf-252": {
+   "zaid": 98252,
+   "watt_a": 1.18,
+   "watt_b": 1.03419,
+   "yield_n_s_g": 2340000000000.0,
+   "nubar": 3.757
+  }
+ }
+}

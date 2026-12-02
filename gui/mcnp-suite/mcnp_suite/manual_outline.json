@@ -1,0 +1,1986 @@
+{
+"manual": "MCNP 6.3 Theory & User Manual (LA-UR-26-23119)",
+"pages": 1147,
+"outline": [
+{
+"title": "Table of Contents",
+"page": 5
+},
+{
+"title": "List of Figures",
+"page": 14
+},
+{
+"title": "List of Tables",
+"page": 21
+},
+{
+"title": "Preface",
+"page": 24
+},
+{
+"title": "Acknowledgements",
+"page": 29
+},
+{
+"title": "Abbreviations",
+"page": 31
+},
+{
+"title": "I MCNP Theory Manual",
+"page": 35,
+"children": [
+{
+"title": "1 MCNP Code Overview",
+"page": 36,
+"children": [
+{
+"title": "1.1 The MCNP Code and the Monte Carlo Method",
+"page": 36,
+"children": [
+{
+"title": "1.1.1 Monte Carlo Methods vs. Deterministic Methods",
+"page": 37
+},
+{
+"title": "1.1.2 The Monte Carlo Method",
+"page": 37
+}
+]
+},
+{
+"title": "1.2 Introduction to Features of the MCNP Code",
+"page": 38,
+"children": [
+{
+"title": "1.2.1 Nuclear Data and Reactions",
+"page": 38
+},
+{
+"title": "1.2.2 Target Identifiers",
+"page": 39
+},
+{
+"title": "1.2.3 Table Identifiers",
+"page": 40
+},
+{
+"title": "1.2.4 Source Specification",
+"page": 41
+},
+{
+"title": "1.2.5 Tallies and Output",
+"page": 41
+},
+{
+"title": "1.2.6 Estimation of Monte Carlo Errors",
+"page": 42
+},
+{
+"title": "1.2.7 Variance Reduction",
+"page": 44
+}
+]
+},
+{
+"title": "1.3 MCNP Geometry",
+"page": 47,
+"children": [
+{
+"title": "1.3.1 Cells",
+"page": 48
+},
+{
+"title": "1.3.2 Surface Type Specification",
+"page": 52
+},
+{
+"title": "1.3.3 Surface Parameter Specification",
+"page": 52
+}
+]
+}
+]
+},
+{
+"title": "2 Geometry, Data, Physics, and Mathematics",
+"page": 54,
+"children": [
+{
+"title": "2.1 Introduction",
+"page": 54,
+"children": [
+{
+"title": "2.1.1 History of the Monte Carlo Method and the MCNP Code",
+"page": 54
+},
+{
+"title": "2.1.2 Structure of the MCNP Code",
+"page": 57
+}
+]
+},
+{
+"title": "2.2 Geometry",
+"page": 60,
+"children": [
+{
+"title": "2.2.1 Complement Operator",
+"page": 60
+},
+{
+"title": "2.2.2 Repeated Structure Geometry",
+"page": 62
+},
+{
+"title": "2.2.3 Surfaces",
+"page": 62
+}
+]
+},
+{
+"title": "2.3 Cross Sections",
+"page": 66,
+"children": [
+{
+"title": "2.3.1 Dataset Selection",
+"page": 67
+},
+{
+"title": "2.3.2 Neutron Interaction Data: Continuous-energy and Discrete-reaction",
+"page": 68
+},
+{
+"title": "2.3.3 Photon Interaction Data",
+"page": 71
+},
+{
+"title": "2.3.4 Electron Interaction Data",
+"page": 74
+},
+{
+"title": "2.3.5 Neutron Dosimetry Cross Sections",
+"page": 75
+},
+{
+"title": "2.3.6 Neutron Thermal S(,) Tables",
+"page": 75
+},
+{
+"title": "2.3.7 Multigroup Tables",
+"page": 76
+}
+]
+},
+{
+"title": "2.4 Physics",
+"page": 76,
+"children": [
+{
+"title": "2.4.1 Statistical Weight",
+"page": 76
+},
+{
+"title": "2.4.2 Particle Tracks",
+"page": 78
+},
+{
+"title": "2.4.3 Neutron Interactions",
+"page": 78
+},
+{
+"title": "2.4.4 Photon Interactions",
+"page": 104
+},
+{
+"title": "2.4.5 Electron Interactions",
+"page": 113
+}
+]
+},
+{
+"title": "2.5 Tallies",
+"page": 127,
+"children": [
+{
+"title": "2.5.1 Surface Current Tally",
+"page": 130
+},
+{
+"title": "2.5.2 Flux Tallies",
+"page": 131
+},
+{
+"title": "2.5.3 Energy Deposition Tally",
+"page": 132
+},
+{
+"title": "2.5.4 Track-length Fission Energy Deposition",
+"page": 135
+},
+{
+"title": "2.5.5 Pulse-height Tallies",
+"page": 136
+},
+{
+"title": "2.5.6 Flux at a Detector",
+"page": 137
+},
+{
+"title": "2.5.7 Additional Tally Features",
+"page": 150
+}
+]
+},
+{
+"title": "2.6 Estimation of the Monte Carlo Precision",
+"page": 153,
+"children": [
+{
+"title": "2.6.1 Monte Carlo Means, Variances, and Standard Deviations",
+"page": 154
+},
+{
+"title": "2.6.2 Precision and Accuracy",
+"page": 155
+},
+{
+"title": "2.6.3 Monte Carlo Confidence Intervals and the Central Limit Theorem",
+"page": 157
+},
+{
+"title": "2.6.4 Estimated Relative Errors in the MCNP Code",
+"page": 158
+},
+{
+"title": "2.6.5 MCNP Figure of Merit",
+"page": 160
+},
+{
+"title": "2.6.6 Separation of Relative Error into Two Components",
+"page": 162
+},
+{
+"title": "2.6.7 Variance of the Variance",
+"page": 163
+},
+{
+"title": "2.6.8 Empirical History-score Probability Density Function f(x)",
+"page": 166
+},
+{
+"title": "2.6.9 Forming Statistically Valid Confidence Intervals",
+"page": 174
+},
+{
+"title": "2.6.10 A Statistically Pathological Output Example",
+"page": 178
+},
+{
+"title": "2.6.11 Batch Statistics",
+"page": 179
+}
+]
+},
+{
+"title": "2.7 Variance Reduction",
+"page": 182,
+"children": [
+{
+"title": "2.7.1 General Considerations",
+"page": 182
+},
+{
+"title": "2.7.2 Variance-reduction Techniques",
+"page": 186
+}
+]
+},
+{
+"title": "2.8 Criticality Calculations",
+"page": 208,
+"children": [
+{
+"title": "2.8.1 Criticality Program Flow",
+"page": 208
+},
+{
+"title": "2.8.2 Estimation of keff Confidence Intervals and Prompt Neutron Lifetimes",
+"page": 211
+},
+{
+"title": "2.8.3 Recommendations for Making a Good Criticality Calculation",
+"page": 223
+}
+]
+},
+{
+"title": "2.9 Volumes and Areas",
+"page": 226,
+"children": [
+{
+"title": "2.9.1 Rotationally Symmetric Volumes and Areas",
+"page": 226
+},
+{
+"title": "2.9.2 Polyhedron Volumes and Areas",
+"page": 227
+},
+{
+"title": "2.9.3 Stochastic Volume and Area Calculation",
+"page": 227
+}
+]
+},
+{
+"title": "2.10 Plotter",
+"page": 232
+},
+{
+"title": "2.11 Random Numbers",
+"page": 234,
+"children": [
+{
+"title": "2.11.1 Linear Congruential Generators",
+"page": 234
+},
+{
+"title": "2.11.2 SFC64",
+"page": 235
+}
+]
+},
+{
+"title": "2.12 Perturbations",
+"page": 236,
+"children": [
+{
+"title": "2.12.1 Derivation of the Operator",
+"page": 236
+},
+{
+"title": "2.12.2 Limitations",
+"page": 240
+},
+{
+"title": "2.12.3 Accuracy",
+"page": 241
+}
+]
+}
+]
+}
+]
+},
+{
+"title": "II MCNP User Manual",
+"page": 242,
+"children": [
+{
+"title": "3 Introduction to MCNP Usage",
+"page": 243,
+"children": [
+{
+"title": "3.1 MCNP6 Versatility",
+"page": 243
+},
+{
+"title": "3.2 MCNP6 Input for Sample Problem",
+"page": 244,
+"children": [
+{
+"title": "3.2.1 Introduction to Geometry Specification",
+"page": 244
+},
+{
+"title": "3.2.2 The MCNP Input File",
+"page": 245
+},
+{
+"title": "3.2.3 Cell Cards",
+"page": 247
+},
+{
+"title": "3.2.4 Surface Cards",
+"page": 248
+},
+{
+"title": "3.2.5 Data Cards",
+"page": 248
+},
+{
+"title": "3.2.6 Sample Problem Input File",
+"page": 253
+},
+{
+"title": "3.2.7 Running the Sample Problem",
+"page": 253
+},
+{
+"title": "3.2.8 Checking for Geometry Errors and the VOID Card",
+"page": 254
+}
+]
+},
+{
+"title": "3.3 Executing MCNP6",
+"page": 254,
+"children": [
+{
+"title": "3.3.1 The MCNP6 Runtime Environment",
+"page": 254
+},
+{
+"title": "3.3.2 Execution Line",
+"page": 255
+},
+{
+"title": "3.3.3 Interrupts",
+"page": 260
+}
+]
+},
+{
+"title": "3.4 Tips for Correct and Efficient Problems",
+"page": 260,
+"children": [
+{
+"title": "3.4.1 Problem Setup",
+"page": 261
+},
+{
+"title": "3.4.2 Preproduction",
+"page": 261
+},
+{
+"title": "3.4.3 Production",
+"page": 262
+},
+{
+"title": "3.4.4 Criticality",
+"page": 262
+},
+{
+"title": "3.4.5 Warnings and Limitations",
+"page": 263
+}
+]
+}
+]
+},
+{
+"title": "4 Description of MCNP6 Input",
+"page": 265,
+"children": [
+{
+"title": "4.1 MCNP Units",
+"page": 265
+},
+{
+"title": "4.2 Initiate Calculation",
+"page": 266
+},
+{
+"title": "4.3 Restarted Calculations",
+"page": 267
+},
+{
+"title": "4.4 Card Format",
+"page": 269,
+"children": [
+{
+"title": "4.4.1 Message Block",
+"page": 269
+},
+{
+"title": "4.4.2 Problem Title Card",
+"page": 270
+},
+{
+"title": "4.4.3 Comment Cards",
+"page": 270
+},
+{
+"title": "4.4.4 Auxiliary Input File Capability",
+"page": 270
+},
+{
+"title": "4.4.5 Cell, Surface, and Data Cards",
+"page": 270
+},
+{
+"title": "4.4.6 Continuation Lines",
+"page": 273
+}
+]
+},
+{
+"title": "4.5 Particle Designators",
+"page": 274
+},
+{
+"title": "4.6 Default Values",
+"page": 274
+},
+{
+"title": "4.7 Input Error Messages",
+"page": 274
+},
+{
+"title": "4.8 Geometry Errors",
+"page": 276
+}
+]
+},
+{
+"title": "5 Input Cards",
+"page": 278,
+"children": [
+{
+"title": "5.1 Geometry Specification Card Introduction",
+"page": 278
+},
+{
+"title": "5.2 Cell Cards",
+"page": 279
+},
+{
+"title": "5.3 Surface Cards",
+"page": 281,
+"children": [
+{
+"title": "5.3.1 Surfaces Cards, Defined by Equations",
+"page": 281
+},
+{
+"title": "5.3.2 Axisymmetric Surfaces Defined by Points",
+"page": 285
+},
+{
+"title": "5.3.3 General Plane Defined by Three Points",
+"page": 289
+},
+{
+"title": "5.3.4 Surfaces Defined by Macrobodies",
+"page": 289
+}
+]
+},
+{
+"title": "5.4 Data Card Introduction",
+"page": 297
+},
+{
+"title": "5.5 Geometry-focused Data Cards",
+"page": 297,
+"children": [
+{
+"title": "5.5.1 VOL: Cell Volume",
+"page": 297
+},
+{
+"title": "5.5.2 AREA: Surface Area",
+"page": 299
+},
+{
+"title": "5.5.3 TR: Coordinate Transformation",
+"page": 300
+},
+{
+"title": "5.5.4 TRCL: Cell Coordinate Transformation",
+"page": 302
+},
+{
+"title": "5.5.5 Repeated Structures",
+"page": 304
+},
+{
+"title": "5.5.6 Hybrid Geometries: Structured and Unstructured Meshes",
+"page": 312
+}
+]
+},
+{
+"title": "5.6 Material-focused Data Cards",
+"page": 326,
+"children": [
+{
+"title": "5.6.1 M: Material Specification",
+"page": 327
+},
+{
+"title": "5.6.2 MT: S(,) Thermal Neutron Scattering",
+"page": 331
+},
+{
+"title": "5.6.3 MX: Material Card Nuclide Substitution",
+"page": 333
+},
+{
+"title": "5.6.4 MPN: Photonuclear Nuclide Selector",
+"page": 335
+},
+{
+"title": "5.6.5 OTFDB: On-the-fly Doppler Broadening",
+"page": 335
+},
+{
+"title": "5.6.6 TOTNU: Total Fission",
+"page": 336
+},
+{
+"title": "5.6.7 NONU: Disable Fission",
+"page": 337
+},
+{
+"title": "5.6.8 AWTAB: Atomic Weight",
+"page": 338
+},
+{
+"title": "5.6.9 XS: Cross-Section File",
+"page": 338
+},
+{
+"title": "5.6.10 VOID: Material Void",
+"page": 338
+},
+{
+"title": "5.6.11 MGOPT: Multigroup Adjoint Transport Option",
+"page": 339
+},
+{
+"title": "5.6.12 DRXS: Discrete-Reaction Cross Section",
+"page": 340
+}
+]
+},
+{
+"title": "5.7 Physics-focused Data Cards",
+"page": 341,
+"children": [
+{
+"title": "5.7.1 MODE: Problem Type",
+"page": 341
+},
+{
+"title": "5.7.2 PHYS: Particle Physics Options",
+"page": 342
+},
+{
+"title": "5.7.3 ACT: Activation Control Card",
+"page": 357
+},
+{
+"title": "5.7.4 Physics Cutoffs",
+"page": 360
+},
+{
+"title": "5.7.5 TMP: Free-Gas Thermal Temperature",
+"page": 363
+},
+{
+"title": "5.7.6 THTME: Thermal Times",
+"page": 365
+},
+{
+"title": "5.7.7 DBRC: Doppler Broadening Resonance Correction",
+"page": 366
+},
+{
+"title": "5.7.8 Model Physics and Physics Models",
+"page": 367
+},
+{
+"title": "5.7.9 FMULT: Fission Multiplicity Constants and Physics Models",
+"page": 378
+},
+{
+"title": "5.7.10 TROPT: Transport Options",
+"page": 383
+},
+{
+"title": "5.7.11 UNC: Uncollided Secondaries",
+"page": 389
+},
+{
+"title": "5.7.12 Magnetic Field Tracking",
+"page": 389
+},
+{
+"title": "5.7.13 FIELD: Gravitational Field",
+"page": 394
+}
+]
+},
+{
+"title": "5.8 Source Specification-focused Data Cards",
+"page": 395,
+"children": [
+{
+"title": "5.8.1 SDEF: General Source Definition",
+"page": 396
+},
+{
+"title": "5.8.2 SI: Source Information",
+"page": 414
+},
+{
+"title": "5.8.3 SP: Source Probability",
+"page": 416
+},
+{
+"title": "5.8.4 SB: Source Bias",
+"page": 419
+},
+{
+"title": "5.8.5 DS: Dependent Source Distribution",
+"page": 420
+},
+{
+"title": "5.8.6 Examples of the General Source Card and Distribution Cards",
+"page": 421
+},
+{
+"title": "5.8.7 SC: Source Comment",
+"page": 431
+},
+{
+"title": "5.8.8 SSW: Surface Source Write",
+"page": 431
+},
+{
+"title": "5.8.9 SSR: Surface Source Read",
+"page": 433
+},
+{
+"title": "5.8.10 KCODE: Criticality Source",
+"page": 439
+},
+{
+"title": "5.8.11 KSRC: Criticality Source Points",
+"page": 440
+},
+{
+"title": "5.8.12 KOPTS: Criticality Calculations Options",
+"page": 440
+},
+{
+"title": "5.8.13 HSRC: Mesh for Shannon Entropy of Fission Source Distribution",
+"page": 444
+},
+{
+"title": "5.8.14 BURN: Depletion/Burnup (KCODE Problems Only)",
+"page": 445
+},
+{
+"title": "5.8.15 Subroutines SOURCE and SRCDX",
+"page": 455
+}
+]
+},
+{
+"title": "5.9 Tally Specification-focused Data Cards",
+"page": 456,
+"children": [
+{
+"title": "5.9.1 F: Standard Tallies",
+"page": 457
+},
+{
+"title": "5.9.2 FC: Tally Comment",
+"page": 475
+},
+{
+"title": "5.9.3 E: Tally Energy Bins",
+"page": 476
+},
+{
+"title": "5.9.4 T: Tally Time Bins",
+"page": 477
+},
+{
+"title": "5.9.5 C: Tally Cosine Bins (Tally Type 1 and 2)",
+"page": 478
+},
+{
+"title": "5.9.6 FQ: Print Hierarchy",
+"page": 480
+},
+{
+"title": "5.9.7 FM: Tally Multiplier",
+"page": 481
+},
+{
+"title": "5.9.8 DE and DF: Dose Energy and Dose Function",
+"page": 488
+},
+{
+"title": "5.9.9 EM: Energy Multiplier",
+"page": 490
+},
+{
+"title": "5.9.10 TM: Time Multiplier",
+"page": 491
+},
+{
+"title": "5.9.11 CM: Cosine Multiplier (tally types 1 and 2 only)",
+"page": 491
+},
+{
+"title": "5.9.12 CF: Cell Flagging (Tally Types 1, 2, 4, 6, 7)",
+"page": 492
+},
+{
+"title": "5.9.13 SF: Surface Flagging (Tally Types 1, 2, 4, 6, 7)",
+"page": 492
+},
+{
+"title": "5.9.14 FS: Tally Segment (Tally Types 1, 2, 4, 6, 7)",
+"page": 493
+},
+{
+"title": "5.9.15 SD: Segment Divisor (Tally Types 1, 2, 4, 6, 7)",
+"page": 495
+},
+{
+"title": "5.9.16 FU: Special Tally or TALLYX Input",
+"page": 496
+},
+{
+"title": "5.9.17 TALLYX: User-supplied Tally Subroutine",
+"page": 498
+},
+{
+"title": "5.9.18 FT: Special Treatments for Tallies",
+"page": 499
+},
+{
+"title": "5.9.19 TF: Tally Fluctuation",
+"page": 521
+},
+{
+"title": "5.9.20 NOTRN: Direct-only Neutral-particle Point Detector Contributions",
+"page": 523
+}
+]
+},
+{
+"title": "5.10 Tally Perturbations and Reactivity Sensitivities",
+"page": 523,
+"children": [
+{
+"title": "5.10.1 PERT: Tally Perturbations via Differential Operator",
+"page": 523
+},
+{
+"title": "5.10.2 KPERT: Reactivity Perturbations via Adjoint Weighting",
+"page": 529
+},
+{
+"title": "5.10.3 KSEN: keff Sensitivity Coefficients via Adjoint Weighting",
+"page": 531
+}
+]
+},
+{
+"title": "5.11 Superimposed Mesh Tallies",
+"page": 539,
+"children": [
+{
+"title": "5.11.1 TMESH: Superimposed Mesh Tally A",
+"page": 539
+},
+{
+"title": "5.11.2 FMESH: Superimposed Mesh Tally B",
+"page": 547
+},
+{
+"title": "5.11.3 SPDTL: Lattice Tally Speed Enhancement",
+"page": 555
+}
+]
+},
+{
+"title": "5.12 Variance Reduction-focused Data Cards",
+"page": 556,
+"children": [
+{
+"title": "5.12.1 IMP: Cell Importance",
+"page": 556
+},
+{
+"title": "5.12.2 VAR: Variance Reduction Control",
+"page": 558
+},
+{
+"title": "5.12.3 Weight-window Cards",
+"page": 559
+},
+{
+"title": "5.12.4 Stochastic Weight-window Generator Cards",
+"page": 564
+},
+{
+"title": "5.12.5 ESPLT: Energy Splitting and Roulette",
+"page": 571
+},
+{
+"title": "5.12.6 TSPLT: Time Splitting and Roulette",
+"page": 574
+},
+{
+"title": "5.12.7 EXT: Exponential Transform",
+"page": 576
+},
+{
+"title": "5.12.8 VECT: Vector Input",
+"page": 578
+},
+{
+"title": "5.12.9 FCL: Forced Collision",
+"page": 578
+},
+{
+"title": "5.12.10 DXT: DXTRAN Sphere",
+"page": 579
+},
+{
+"title": "5.12.11 DD: Detector Diagnostics",
+"page": 582
+},
+{
+"title": "5.12.12 PD: Detector Contribution",
+"page": 584
+},
+{
+"title": "5.12.13 DXC: DXTRAN Contribution",
+"page": 585
+},
+{
+"title": "5.12.14 BBREM: Bremsstrahlung Biasing",
+"page": 585
+},
+{
+"title": "5.12.15 PIKMT: Photon-production Biasing",
+"page": 586
+},
+{
+"title": "5.12.16 SPABI: Secondary Particle Biasing",
+"page": 587
+},
+{
+"title": "5.12.17 PWT: Photon Weight Control",
+"page": 588
+}
+]
+},
+{
+"title": "5.13 Problem Termination, Output Control, and Miscellaneous Cards",
+"page": 589,
+"children": [
+{
+"title": "5.13.1 Problem Termination",
+"page": 590
+},
+{
+"title": "5.13.2 RAND: Random Number Generation",
+"page": 592
+},
+{
+"title": "5.13.3 PRINT: Printed Output Tables",
+"page": 594
+},
+{
+"title": "5.13.4 TALNP: Negate Printing of Tallies",
+"page": 602
+},
+{
+"title": "5.13.5 PRDMP: Print and Dump Cycle",
+"page": 603
+},
+{
+"title": "5.13.6 PTRAC: Particle Track Output",
+"page": 605
+},
+{
+"title": "5.13.7 MPLOT: Plot Tally While Problem is Running",
+"page": 612
+},
+{
+"title": "5.13.8 HISTP: Create LAHET-compatible Files",
+"page": 612
+},
+{
+"title": "5.13.9 PIO: Enable Parallel IO",
+"page": 613
+},
+{
+"title": "5.13.10 READ: Auxiliary Input File and Encryption",
+"page": 614
+},
+{
+"title": "5.13.11 DBCN: Debug Information",
+"page": 615
+},
+{
+"title": "5.13.12 LOST: Lost Particle Control",
+"page": 624
+},
+{
+"title": "5.13.13 IDUM: Integer Array",
+"page": 625
+},
+{
+"title": "5.13.14 RDUM: Floating-Point Array",
+"page": 625
+},
+{
+"title": "5.13.15 ZA, ZB, ZC, and ZD: Developers Card Placeholders",
+"page": 625
+},
+{
+"title": "5.13.16 FILES: File Creation",
+"page": 626
+},
+{
+"title": "5.13.17 DISABLE: Disable MCNP Features",
+"page": 627
+}
+]
+}
+]
+},
+{
+"title": "6 MCNP Geometry and Tally Plotting",
+"page": 628,
+"children": [
+{
+"title": "6.1 System Graphics Information",
+"page": 628
+},
+{
+"title": "6.2 The Geometry Plotter, PLOT",
+"page": 629,
+"children": [
+{
+"title": "6.2.1 PLOT Input and Execute Line Options",
+"page": 629
+},
+{
+"title": "6.2.2 Geometry Plotting Basic Concepts",
+"page": 630
+},
+{
+"title": "6.2.3 Interactive Geometry Plotting in Point-and-click Mode",
+"page": 631
+},
+{
+"title": "6.2.4 Interactive Geometry Plotting in Command-prompt Mode",
+"page": 637
+},
+{
+"title": "6.2.5 Plotting Embedded-mesh Geometries",
+"page": 646
+},
+{
+"title": "6.2.6 Geometry Debugging",
+"page": 646
+},
+{
+"title": "6.2.7 Geometry Plotting in Batch Mode",
+"page": 649
+}
+]
+},
+{
+"title": "6.3 The Tally and Cross-Section Plotter, MCPLOT",
+"page": 649,
+"children": [
+{
+"title": "6.3.1 Execution Line Options Related to MCPLOT Initiation",
+"page": 650
+},
+{
+"title": "6.3.2 Plot Types Available in MCNP6",
+"page": 652
+},
+{
+"title": "6.3.3 Tally Plot Commands Grouped by Function",
+"page": 653
+},
+{
+"title": "6.3.4 MCTAL Files",
+"page": 663
+}
+]
+},
+{
+"title": "6.4 Tally Plotting Examples",
+"page": 669,
+"children": [
+{
+"title": "6.4.1 Example of Use of COPLOT",
+"page": 669
+},
+{
+"title": "6.4.2 Radiography Tally Contour Plot Example",
+"page": 670
+},
+{
+"title": "6.4.3 TMESH Mesh Tally Plot Examples",
+"page": 673
+},
+{
+"title": "6.4.4 MCPLOT FREE Command Examples",
+"page": 677
+},
+{
+"title": "6.4.5 Photonuclear and Photoatomic Cross-section Plots",
+"page": 683
+},
+{
+"title": "6.4.6 Weight-Window-generator Superimposed Mesh Plots",
+"page": 684
+}
+]
+},
+{
+"title": "6.5 Normalization of Energy-dependent Tally Plots",
+"page": 691,
+"children": [
+{
+"title": "6.5.1 MCNP6 Tally Values and Energy-normalized Tallies",
+"page": 694
+},
+{
+"title": "6.5.2 Definition of Neutron Lethargy",
+"page": 694
+},
+{
+"title": "6.5.3 Lethargy-normalized Tallies for a Logarithmic Energy Abscissa",
+"page": 695
+},
+{
+"title": "6.5.4 Relation of Tally Lethargy Normalizing to Tally Energy Normalizing",
+"page": 695
+},
+{
+"title": "6.5.5 Average Energy for a Lethargy-normalized Tally",
+"page": 696
+},
+{
+"title": "6.5.6 MCNP6 LETHARGY Command for Lethargy Normalization",
+"page": 696
+},
+{
+"title": "6.5.7 Requirements for Producing a Visually Accurate Area (VAA) Tally Plot",
+"page": 696
+},
+{
+"title": "6.5.8 Comparisons of Energy and Lethargy Tally Normalizations for a Log in Energy Abscissa",
+"page": 698
+},
+{
+"title": "6.5.9 Summary of Energy-normalized and Lethargy-normalized MCNP6 Tally Plots",
+"page": 704
+}
+]
+}
+]
+},
+{
+"title": "7 Technology Preview: Qt Based MCNP Geometry and Tally Plotting",
+"page": 712,
+"children": [
+{
+"title": "7.1 Viewing Geometry",
+"page": 712,
+"children": [
+{
+"title": "7.1.1 Geometry Specification",
+"page": 713
+},
+{
+"title": "7.1.2 Launching The Plotter",
+"page": 714
+},
+{
+"title": "7.1.3 Saving the View",
+"page": 717
+},
+{
+"title": "7.1.4 Plotting Embedded-mesh Geometries",
+"page": 717
+},
+{
+"title": "7.1.5 Geometry Debugging",
+"page": 717
+},
+{
+"title": "7.1.6 Keyboard Commands In Geometry View",
+"page": 718
+}
+]
+},
+{
+"title": "7.2 Viewing Tally Results",
+"page": 720,
+"children": [
+{
+"title": "7.2.1 Plotting Standard (F) Tally Results",
+"page": 721
+},
+{
+"title": "7.2.2 Viewing FMESH And TMESH Superimposed Mesh Tallies",
+"page": 721
+}
+]
+},
+{
+"title": "7.3 Navigating the Plotter",
+"page": 723,
+"children": [
+{
+"title": "7.3.1 Viewport Pane",
+"page": 723
+},
+{
+"title": "7.3.2 Control Pane",
+"page": 725
+},
+{
+"title": "7.3.3 Information Pane",
+"page": 728
+},
+{
+"title": "7.3.4 Input Pane",
+"page": 730
+}
+]
+},
+{
+"title": "7.4 Program Listings for Generating Images",
+"page": 730
+}
+]
+},
+{
+"title": "8 Unstructured Mesh",
+"page": 733,
+"children": [
+{
+"title": "8.1 Introduction",
+"page": 733
+},
+{
+"title": "8.2 Terminology",
+"page": 733
+},
+{
+"title": "8.3 Constructing an Unstructured Mesh Geometry",
+"page": 735,
+"children": [
+{
+"title": "8.3.1 Naming Elsets and Materials",
+"page": 735
+},
+{
+"title": "8.3.2 Pseudo-Cell Creation",
+"page": 737
+},
+{
+"title": "8.3.3 Mesh Universe",
+"page": 738
+},
+{
+"title": "8.3.4 Overlaps",
+"page": 738
+}
+]
+},
+{
+"title": "8.4 Output: Elemental Edits",
+"page": 739
+},
+{
+"title": "8.5 MCNP Geometry Plotter",
+"page": 740
+},
+{
+"title": "8.6 Limitations and Restrictions",
+"page": 740
+},
+{
+"title": "8.7 Abaqus-formatted Mesh Input File",
+"page": 744,
+"children": [
+{
+"title": "8.7.1 Creating an Abaqus Input File",
+"page": 744
+},
+{
+"title": "8.7.2 Abaqus Input File Format",
+"page": 744
+}
+]
+},
+{
+"title": "8.8 HDF5-based Mesh Input and Output Files",
+"page": 750
+},
+{
+"title": "8.9 Other Files",
+"page": 751,
+"children": [
+{
+"title": "8.9.1 GMV File",
+"page": 751
+},
+{
+"title": "8.9.2 MCNPUM File",
+"page": 751
+}
+]
+}
+]
+}
+]
+},
+{
+"title": "III MCNP Primers",
+"page": 753,
+"children": [
+{
+"title": "9 Introduction",
+"page": 754
+},
+{
+"title": "10 Examples",
+"page": 755,
+"children": [
+{
+"title": "10.1 Geometry Examples",
+"page": 755,
+"children": [
+{
+"title": "10.1.1 Geometry Specification",
+"page": 755
+},
+{
+"title": "10.1.2 Coordinate Transformations",
+"page": 771
+},
+{
+"title": "10.1.3 Repeated Structure and Lattice Examples",
+"page": 775
+},
+{
+"title": "10.1.4 Embedded Meshes: Structured and Unstructured",
+"page": 792
+}
+]
+},
+{
+"title": "10.2 Tally Examples",
+"page": 795,
+"children": [
+{
+"title": "10.2.1 FM Card Examples (Simple Form)",
+"page": 795
+},
+{
+"title": "10.2.2 FM Examples (General Form)",
+"page": 798
+},
+{
+"title": "10.2.3 FMESH Isotopic Reaction Rate Tally Examples",
+"page": 799
+},
+{
+"title": "10.2.4 FS Card Examples",
+"page": 801
+},
+{
+"title": "10.2.5 FT Examples",
+"page": 804
+},
+{
+"title": "10.2.6 Repeated Structure/Lattice Tally Example",
+"page": 820
+},
+{
+"title": "10.2.7 Miscellaneous Tally Examples",
+"page": 823
+},
+{
+"title": "10.2.8 TALLYX Subroutine Examples",
+"page": 825
+}
+]
+},
+{
+"title": "10.3 Source Examples",
+"page": 829,
+"children": [
+{
+"title": "10.3.1 General Source",
+"page": 830
+},
+{
+"title": "10.3.2 Beam Sources",
+"page": 834
+},
+{
+"title": "10.3.3 Burning Multiple Materials In a Repeated Structure with Specified Abundance Changes",
+"page": 837
+},
+{
+"title": "10.3.4 Source Subroutine",
+"page": 840
+},
+{
+"title": "10.3.5 SRCDX Subroutine",
+"page": 843
+}
+]
+},
+{
+"title": "10.4 Material Examples",
+"page": 848,
+"children": [
+{
+"title": "10.4.1 Table Data/Model Physics Mix and Match",
+"page": 848
+}
+]
+},
+{
+"title": "10.5 Physics Models",
+"page": 849,
+"children": [
+{
+"title": "10.5.1 Neutron Production from a Spallation Target",
+"page": 849
+}
+]
+},
+{
+"title": "10.6 Variance Reduction Examples",
+"page": 862,
+"children": [
+{
+"title": "10.6.1 Pathological Concrete Shell Example",
+"page": 862
+}
+]
+}
+]
+}
+]
+},
+{
+"title": "IV Appendices",
+"page": 865,
+"children": [
+{
+"title": "A Mesh-Based WWINP, WWOUT, and WWONE File Format",
+"page": 866,
+"children": [
+{
+"title": "A.1 Example Mesh Description and Files",
+"page": 868
+}
+]
+},
+{
+"title": "B XSDIR Data Directory File",
+"page": 870
+},
+{
+"title": "C Transportable Heavy Ions",
+"page": 873
+},
+{
+"title": "D File Formats",
+"page": 886,
+"children": [
+{
+"title": "D.1 Overview of HDF5 in the MCNP Code",
+"page": 886
+},
+{
+"title": "D.2 Restart File Format",
+"page": 886,
+"children": [
+{
+"title": "D.2.1 Main Layout",
+"page": 887
+},
+{
+"title": "D.2.2 Configuration Control",
+"page": 887
+},
+{
+"title": "D.2.3 Fixed Data",
+"page": 887
+},
+{
+"title": "D.2.4 Header",
+"page": 904
+},
+{
+"title": "D.2.5 Problem Information",
+"page": 905
+},
+{
+"title": "D.2.6 Restart",
+"page": 905
+},
+{
+"title": "D.2.7 Simulation Results",
+"page": 906
+},
+{
+"title": "D.2.8 Variable Data",
+"page": 907
+}
+]
+},
+{
+"title": "D.3 Particle Track Output File Format",
+"page": 921,
+"children": [
+{
+"title": "D.3.1 Main Layout",
+"page": 921
+},
+{
+"title": "D.3.2 Configuration Control",
+"page": 921
+},
+{
+"title": "D.3.3 Problem Information",
+"page": 921
+},
+{
+"title": "D.3.4 RecordLog",
+"page": 921
+},
+{
+"title": "D.3.5 Bank",
+"page": 925
+},
+{
+"title": "D.3.6 Collision",
+"page": 927
+},
+{
+"title": "D.3.7 Source",
+"page": 928
+},
+{
+"title": "D.3.8 SurfaceCrossing",
+"page": 929
+},
+{
+"title": "D.3.9 Termination",
+"page": 930
+}
+]
+},
+{
+"title": "D.4 Mesh Tally XDMF Output Format",
+"page": 932,
+"children": [
+{
+"title": "D.4.1 File Organization",
+"page": 932
+},
+{
+"title": "D.4.2 HDF5",
+"page": 932
+},
+{
+"title": "D.4.3 XDMF",
+"page": 940
+}
+]
+},
+{
+"title": "D.5 Fission Matrix Format",
+"page": 945
+},
+{
+"title": "D.6 Unstructured Mesh File Format: HDF5",
+"page": 947,
+"children": [
+{
+"title": "D.6.1 Introduction",
+"page": 947
+},
+{
+"title": "D.6.2 Cell Group",
+"page": 948
+},
+{
+"title": "D.6.3 Datatype and Array Dimension in HDF5 EEOUT Files",
+"page": 952
+}
+]
+},
+{
+"title": "D.7 Unstructured Mesh File Format: Legacy EEOUT",
+"page": 953,
+"children": [
+{
+"title": "D.7.1 Introduction",
+"page": 953
+},
+{
+"title": "D.7.2 EEOUT File",
+"page": 953
+},
+{
+"title": "D.7.3 Self-Describing File",
+"page": 953
+},
+{
+"title": "D.7.4 The EEOUT File Description",
+"page": 954
+},
+{
+"title": "D.7.5 Example EEOUT File",
+"page": 960
+}
+]
+},
+{
+"title": "D.8 Script to Generate HDF5 File Layouts",
+"page": 968
+},
+{
+"title": "D.9 inxc File Structure",
+"page": 969
+}
+]
+},
+{
+"title": "E Utilities",
+"page": 973,
+"children": [
+{
+"title": "E.1 Doppler Broadening Resonance Correction Library Generation (dbrc_make_lib)",
+"page": 974,
+"children": [
+{
+"title": "E.1.1 User Interface",
+"page": 974
+}
+]
+},
+{
+"title": "E.2 Event Log Analyzer (ela.pl)",
+"page": 975,
+"children": [
+{
+"title": "E.2.1 User Interface and Example",
+"page": 975
+},
+{
+"title": "E.2.2 Change Log",
+"page": 983
+}
+]
+},
+{
+"title": "E.3 On-the-fly Doppler Broadened Data Fitting (fit_otf)",
+"page": 984,
+"children": [
+{
+"title": "E.3.1 User Interface",
+"page": 984
+},
+{
+"title": "E.3.2 Examples",
+"page": 985
+}
+]
+},
+{
+"title": "E.4 Gridconv (gridconv)",
+"page": 987,
+"children": [
+{
+"title": "E.4.1 User Interface",
+"page": 987
+}
+]
+},
+{
+"title": "E.5 Cross Section Library Manipulation Tool (makxsf)",
+"page": 988,
+"children": [
+{
+"title": "E.5.1 User Interface",
+"page": 988
+},
+{
+"title": "E.5.2 Known Issues and Alternative Solutions",
+"page": 988
+}
+]
+},
+{
+"title": "E.6 Merge ASCII Tally Files (merge_mctal.pl)",
+"page": 989,
+"children": [
+{
+"title": "E.6.1 User Interface",
+"page": 989
+},
+{
+"title": "E.6.2 Example",
+"page": 989
+},
+{
+"title": "E.6.3 Change Log",
+"page": 990
+}
+]
+},
+{
+"title": "E.7 Merge Mesh Tally Files (merge_meshtal.pl)",
+"page": 991,
+"children": [
+{
+"title": "E.7.1 User Interface",
+"page": 991
+},
+{
+"title": "E.7.2 Example",
+"page": 991
+},
+{
+"title": "E.7.3 Change Log",
+"page": 992
+}
+]
+},
+{
+"title": "E.8 Parameter Study and Uncertainty Analysis Tool (mcnp_pstudy.pl)",
+"page": 994,
+"children": [
+{
+"title": "E.8.1 User Interface",
+"page": 994
+},
+{
+"title": "E.8.2 Examples",
+"page": 998
+},
+{
+"title": "E.8.3 Changelog",
+"page": 1001
+}
+]
+},
+{
+"title": "E.9 Simple ACE File Generation Tools (simple_ace.pl and simple_ace_mg.pl)",
+"page": 1003,
+"children": [
+{
+"title": "E.9.1 Continuous-energy Cross Sections with simple_ace.pl",
+"page": 1003
+},
+{
+"title": "E.9.2 Multigroup Cross Sections with simple_ace_mg.pl",
+"page": 1005
+}
+]
+},
+{
+"title": "E.10 Unstructured Mesh Format Converter (um_convert)",
+"page": 1008,
+"children": [
+{
+"title": "E.10.1 Command Line Options",
+"page": 1008
+},
+{
+"title": "E.10.2 Program Execution and Example",
+"page": 1009
+}
+]
+},
+{
+"title": "E.11 Unstructured Mesh Post-processing (um_post_op)",
+"page": 1011,
+"children": [
+{
+"title": "E.11.1 Command Line Options",
+"page": 1011
+},
+{
+"title": "E.11.2 Examples",
+"page": 1012
+}
+]
+},
+{
+"title": "E.12 Unstructured Mesh Pre-processing (um_pre_op)",
+"page": 1023,
+"children": [
+{
+"title": "E.12.1 Command Line Options",
+"page": 1023
+},
+{
+"title": "E.12.2 Examples",
+"page": 1024
+}
+]
+}
+]
+},
+{
+"title": "F Response Functions",
+"page": 1032,
+"children": [
+{
+"title": "F.1 Biological Conversion Factors",
+"page": 1032,
+"children": [
+{
+"title": "F.1.1 Incident Neutron",
+"page": 1033
+},
+{
+"title": "F.1.2 Incident Photon",
+"page": 1079
+}
+]
+},
+{
+"title": "F.2 Silicon Displacement Factors",
+"page": 1106
+}
+]
+}
+]
+},
+{
+"title": "References",
+"page": 1107
+},
+{
+"title": "Contributors",
+"page": 1134
+},
+{
+"title": "Index",
+"page": 1137,
+"children": [
+{
+"title": "A",
+"page": 1137
+},
+{
+"title": "B",
+"page": 1137
+},
+{
+"title": "C",
+"page": 1137
+},
+{
+"title": "D",
+"page": 1140
+},
+{
+"title": "E",
+"page": 1140
+},
+{
+"title": "F",
+"page": 1141
+},
+{
+"title": "G",
+"page": 1141
+},
+{
+"title": "H",
+"page": 1141
+},
+{
+"title": "I",
+"page": 1141
+},
+{
+"title": "J",
+"page": 1142
+},
+{
+"title": "K",
+"page": 1142
+},
+{
+"title": "L",
+"page": 1142
+},
+{
+"title": "M",
+"page": 1142
+},
+{
+"title": "N",
+"page": 1142
+},
+{
+"title": "O",
+"page": 1142
+},
+{
+"title": "P",
+"page": 1143
+},
+{
+"title": "Q",
+"page": 1143
+},
+{
+"title": "R",
+"page": 1143
+},
+{
+"title": "S",
+"page": 1143
+},
+{
+"title": "T",
+"page": 1144
+},
+{
+"title": "U",
+"page": 1145
+},
+{
+"title": "V",
+"page": 1145
+},
+{
+"title": "W",
+"page": 1146
+},
+{
+"title": "X",
+"page": 1146
+},
+{
+"title": "Z",
+"page": 1146
+}
+]
+}
+]
+}

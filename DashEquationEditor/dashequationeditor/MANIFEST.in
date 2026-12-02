@@ -1,0 +1,17 @@
+include dashequationeditor/dashequationeditor.min.js
+include dashequationeditor/dashequationeditor.min.js.map
+include dashequationeditor/async-*.js
+include dashequationeditor/async-*.js.map
+include dashequationeditor/*-shared.js
+include dashequationeditor/*-shared.js.map
+include dashequationeditor/metadata.json
+include dashequationeditor/package-info.json
+include dashequationeditor/*.otf
+include dashequationeditor/*.ttf
+include dashequationeditor/*.woff
+include dashequationeditor/*.woff2
+include dashequationeditor/*.eot
+include dashequationeditor/*.svg
+include README.md
+include LICENSE
+include package.json

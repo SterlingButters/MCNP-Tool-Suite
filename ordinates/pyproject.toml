@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ordinates"
+version = "0.1.0"
+description = "Discrete ordinates (S_N) transport, forward and adjoint, on regular grids and tet meshes; CADIS weight windows and source biasing for MCNP"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy>=1.15", "numba"]
+
+[project.optional-dependencies]
+plots = ["plotly"]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["ordinates*"]
