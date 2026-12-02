@@ -126,7 +126,78 @@ def panel():
                     html.Button("Cancel", id="geo-cv-cancel", style=HIDE),
                 ], className="row top-gap"),
             ], id="geo-parts-block", style=HIDE),
-            html.Div(id="geo-convert-report", className="detail")),
+            html.Div(id="geo-convert-report", className="detail"),
+            html.Details([html.Summary("Export the deck's cells as STEP"), html.Div([
+                html.Button("Export STEP", id="geo-export",
+                            title="the deck's cells as solids, one per cell, named by their $ comment"),
+                dcc.Checklist(id="geo-export-void", options=[{"label": "void cells too",
+                                                              "value": "void"}],
+                              value=[], className="chips left"),
+            ], className="row top-gap")], className="fill"),
+            html.Details([html.Summary("Unstructured mesh (tetforge)"), html.Div([
+                html.Div(id="geo-mesh-what", className="hint"),
+                html.Div("All parts", className="subhead"),
+                html.Div(opts, className="row wrap"),
+                html.Details([html.Summary("More options"), html.Div([
+                    *adv,
+                    html.Div([
+                        html.Span("Mesh", className="muted"),
+                        dcc.RadioItems(id="geo-mesh-src",
+                                       options=[{"label": "the CAD parts", "value": "cad"},
+                                                {"label": "the deck's cells", "value": "deck"}],
+                                       value="cad", inline=True, className="segmented"),
+                    ], className="row", title="meshing the deck's cells (each cell built as a "
+                                              "solid first) is for decks without a CAD file"),
+                ], className="row wrap")], className="fill"),
+                html.Div([
+                    html.Div("Per part", className="subhead"),
+                    html.Div("A part's own settings; blank = the value for all parts above. "
+                             "Mesh = no leaves a part out.", className="hint"),
+                    table("geo-mesh-parts", MESH_PART_COLUMNS, fit=True, editable=True,
+                          filter_action="native", sort_action="native", page_action="none",
+                          filter_options={"case": "insensitive"},
+                          dropdown={"mesh": {"options": [{"label": "yes", "value": "yes"},
+                                                         {"label": "no", "value": "no"}],
+                                             "clearable": False}},
+                          style_cell_conditional=[{"if": {"column_id": "name"}, "width": "30%"},
+                                                  {"if": {"column_id": "mesh"}, "width": "12%"}]),
+                    html.Div([
+                        html.Span("Set", className="muted"),
+                        dcc.Dropdown(id="geo-mp-col", clearable=False, searchable=False,
+                                     value="size", className="mp-col",
+                                     options=[{"label": "Mesh", "value": "mesh"}]
+                                     + [{"label": label, "value": key}
+                                        for key, label, _u in MESH_PART_FIELDS]),
+                        dcc.Input(id="geo-mp-val", placeholder="value (blank = all-parts value)",
+                                  className="grow"),
+                        html.Button("for the shown parts", id="geo-mp-apply",
+                                    title="every part the table shows (narrow them with the "
+                                          "header filter first)"),
+                    ], className="row top-gap"),
+                ], id="geo-mesh-parts-block", style=HIDE),
+                html.Div([
+                    html.Button("Mesh in the Run tab →", id="geo-mesh-go", className="primary",
+                                title="Meshing runs from the Run tab, here or on a cluster, "
+                                      "with the settings above"),
+                ], className="row top-gap"),
+                html.Pre(id="geo-mesh-log", className="log", style=HIDE),
+                html.Div(id="geo-mesh-report", className="detail"),
+                # a finished mesh goes into the deck from here, like a CAD file's geometry
+                html.Div([
+                    html.Div("Use the mesh in the deck", className="subhead"),
+                    html.Div([
+                        html.Span("Put it", className="muted"),
+                        dcc.Dropdown(id="geo-mesh-where", clearable=False, searchable=False,
+                                     value="replace", className="grow",
+                                     options=[{"label": "as the whole geometry", "value": "replace"}]),
+                        html.Button("Replace geometry…", id="geo-mesh-replace", className="primary"),
+                    ], className="row"),
+                    html.Div(id="geo-mesh-where-hint", className="hint"),
+                    html.Div(id="geo-mesh-place-msg", className="muted status-line"),
+                ], id="geo-mesh-use", style=HIDE, className="top-gap"),
+                html.P("Too many tets? Raise Min edge, or set Cells across to 1: sharp edges with an "
+                       "angle under 90° count as thin walls.", className="hint"),
+            ], className="top-gap")], className="fill")),
         dcc.ConfirmDialog(id="geo-confirm", message=""),
         dcc.Store(id="geo-pending"),
         geometry_lattices.section(),
@@ -135,77 +206,6 @@ def panel():
         geometry_bounds.section(),
         geometry_refs.section(),
         geometry_check.section(),
-        html.Details([html.Summary("Export the deck's cells as STEP"), html.Div([
-            html.Button("Export STEP", id="geo-export",
-                        title="the deck's cells as solids, one per cell, named by their $ comment"),
-            dcc.Checklist(id="geo-export-void", options=[{"label": "void cells too",
-                                                          "value": "void"}],
-                          value=[], className="chips left"),
-        ], className="row top-gap")], className="fill"),
-        html.Details([html.Summary("Unstructured mesh (tetforge)"), html.Div([
-            html.Div(id="geo-mesh-what", className="hint"),
-            html.Div("All parts", className="subhead"),
-            html.Div(opts, className="row wrap"),
-            html.Details([html.Summary("More options"), html.Div([
-                *adv,
-                html.Div([
-                    html.Span("Mesh", className="muted"),
-                    dcc.RadioItems(id="geo-mesh-src",
-                                   options=[{"label": "the CAD parts", "value": "cad"},
-                                            {"label": "the deck's cells", "value": "deck"}],
-                                   value="cad", inline=True, className="segmented"),
-                ], className="row", title="meshing the deck's cells (each cell built as a "
-                                          "solid first) is for decks without a CAD file"),
-            ], className="row wrap")], className="fill"),
-            html.Div([
-                html.Div("Per part", className="subhead"),
-                html.Div("A part's own settings; blank = the value for all parts above. "
-                         "Mesh = no leaves a part out.", className="hint"),
-                table("geo-mesh-parts", MESH_PART_COLUMNS, fit=True, editable=True,
-                      filter_action="native", sort_action="native", page_action="none",
-                      filter_options={"case": "insensitive"},
-                      dropdown={"mesh": {"options": [{"label": "yes", "value": "yes"},
-                                                     {"label": "no", "value": "no"}],
-                                         "clearable": False}},
-                      style_cell_conditional=[{"if": {"column_id": "name"}, "width": "30%"},
-                                              {"if": {"column_id": "mesh"}, "width": "12%"}]),
-                html.Div([
-                    html.Span("Set", className="muted"),
-                    dcc.Dropdown(id="geo-mp-col", clearable=False, searchable=False,
-                                 value="size", className="mp-col",
-                                 options=[{"label": "Mesh", "value": "mesh"}]
-                                 + [{"label": label, "value": key}
-                                    for key, label, _u in MESH_PART_FIELDS]),
-                    dcc.Input(id="geo-mp-val", placeholder="value (blank = all-parts value)",
-                              className="grow"),
-                    html.Button("for the shown parts", id="geo-mp-apply",
-                                title="every part the table shows (narrow them with the "
-                                      "header filter first)"),
-                ], className="row top-gap"),
-            ], id="geo-mesh-parts-block", style=HIDE),
-            html.Div([
-                html.Button("Mesh in the Run tab →", id="geo-mesh-go", className="primary",
-                            title="Meshing runs from the Run tab, here or on a cluster, "
-                                  "with the settings above"),
-            ], className="row top-gap"),
-            html.Pre(id="geo-mesh-log", className="log", style=HIDE),
-            html.Div(id="geo-mesh-report", className="detail"),
-            # a finished mesh goes into the deck from here, like a CAD file's geometry
-            html.Div([
-                html.Div("Use the mesh in the deck", className="subhead"),
-                html.Div([
-                    html.Span("Put it", className="muted"),
-                    dcc.Dropdown(id="geo-mesh-where", clearable=False, searchable=False,
-                                 value="replace", className="grow",
-                                 options=[{"label": "as the whole geometry", "value": "replace"}]),
-                    html.Button("Replace geometry…", id="geo-mesh-replace", className="primary"),
-                ], className="row"),
-                html.Div(id="geo-mesh-where-hint", className="hint"),
-                html.Div(id="geo-mesh-place-msg", className="muted status-line"),
-            ], id="geo-mesh-use", style=HIDE, className="top-gap"),
-            html.P("Too many tets? Raise Min edge, or set Cells across to 1: sharp edges with an "
-                   "angle under 90° count as thin walls.", className="hint"),
-        ], className="top-gap")], className="fill"),
         dcc.Store(id="geo-jobs", data={}), dcc.Store(id="geo-edit"),
         dcc.Store(id="geo-cad"), dcc.Store(id="geo-deckgeo"),
         dcc.Store(id="geo-deckray"), dcc.Store(id="geo-deckslice"),
