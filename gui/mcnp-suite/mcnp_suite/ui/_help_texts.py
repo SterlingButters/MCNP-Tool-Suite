@@ -117,9 +117,9 @@ SECTIONS = {
         "The particles and energies of radioactive decay: the photons (and β, neutrons from "
         "spontaneous fission) a set of radionuclides emits per second, written as the "
         "SDEF's PAR and ERG with discrete lines and spectra. Where particles start is the "
-        "SDEF's own (its fields, or Distributions › Uniform in a cell). The total rate goes "
-        "into a comment, or into WGT so tallies come out per second. Pick the cell the "
-        "emitters sit in to see whether their mass fits its volume.",
+        "SDEF's own (its fields, or a Within a cell distribution). The total rate goes into "
+        "a comment, or into WGT so tallies come out per second. The sample's mass is shown "
+        "whatever emits.",
     "ss-section":
         "An arbitrary source file (RSSA) that MCNP reads with SSR (§5.8.9), sampled from "
         "variables you define — for sources SDEF can't express. Each variable is "
@@ -703,9 +703,8 @@ TIPS.update({
 # ---------------------------------------------------------------- Source tab
 TIPS.update({
     "dl-cell": "A cell of the problem (not inside a universe) to spread the source's "
-               "starting positions over, uniformly in its volume.",
-    "dl-cell-write": "Set the SDEF's position keywords (POS, RAD, EXT, AXS, X, Y, Z, CEL) "
-                     "to sample the cell; its energy, particle and the rest stay.",
+               "starting positions over, uniformly in its volume. Writing sets the SDEF's "
+               "position keywords (POS, RAD, EXT, AXS, X, Y, Z, CEL); the rest stays.",
     "dl-new": "Start a new distribution recipe (SI values, SP probabilities, SB bias).",
     "dl-edit": "Open the picked distribution in the editor below.",
     "dl-add": "Write the picked library distribution into the deck as the next free Dn.",
@@ -758,11 +757,13 @@ TIPS.update({
                "density); or a library material (e.g. one you decayed).",
     "dk-libmat": "A library material with radionuclides (greyed: < 1 Bq/g, no activity to "
                  "speak of).",
-    "dk-mat-mass": "Mass of the library material (g): its nuclides' share of it emits.",
-    "dk-cell": "Cell mode: the cell whose material emits (its density × volume gives the "
-               "atoms). Other modes: where the emitters sit (optional) — their mass over "
-               "the cell's volume is shown beside the cell material's density.",
-    "dk-vol": "The cell's volume (cm³): from VOL, else estimated. Atoms = ρ × V × N_A / A.",
+    "man-page": "The page in view; type a page number and press Enter to go there.",
+    "man-zoom": "Zoom in per cent (100 % = the page's printed size). Ctrl/⌘ + wheel or a "
+                "trackpad pinch zooms about the pointer; Ctrl/⌘ 0 fits one page.",
+    "dk-mass": "The sample's mass (g). Library material: type it. Nuclides: their masses "
+               "summed (activities converted by the half-lives). Cell material: the cell's "
+               "density × its VOL (estimate VOL in Geometry › Volumes and areas).",
+    "dk-cell": "The cell whose material emits: its density × its VOL gives the atoms.",
     "dk-wgt": "Ticked: SDEF WGT = the total emission rate (particles/s), so every tally comes "
               "out per second of this source. Unticked: tallies are per source particle.",
     "dk-particles": "Which emissions to include as source particles: photons, β⁻ / β⁺, "

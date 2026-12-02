@@ -1,7 +1,6 @@
 """The Manual tab: the MCNP manual inside the app. The panel is the manual's table of
-contents (its PDF bookmarks, foldable, with a filter); the plotter's area shows the PDF in
-the browser's own viewer, opened at the picked section (assets/manual.js: a click on an
-entry sets the frame's address).
+contents (its PDF bookmarks, foldable, with a filter); the plotter's area shows the PDF,
+drawn by pdf.js (assets/manual.js, static/pdfjs), scrolled to the picked section.
 
 The PDF is not shipped (it is LANL's): the app serves the first of $MCNP_MANUAL, a
 ``*MCNP*Manual*.pdf`` in the settings folder or the suite folder (the folder holding
@@ -18,7 +17,7 @@ from pathlib import Path
 
 from html import escape
 
-from dash import Input, Output, State, callback, clientside_callback, dcc, html
+from dash import Input, Output, callback, dcc, html
 
 from ..ui.widgets import HIDE, section
 
@@ -128,19 +127,26 @@ def panel():
 
 
 def stage():
-    """The PDF in the plotter's area. It is loaded the first time the tab opens, not with
-    the page (a thousand-page PDF in a hidden frame slowed everything else)."""
-    return html.Div([html.Iframe(id="man-pdf", className="man-pdf", title="MCNP manual"),
-                     dcc.Store(id="man-url", data=f"{URL}#page=1" if pdf_path() else None)],
+    """The PDF in the plotter's area, drawn by pdf.js (assets/manual.js). It is loaded the
+    first time the tab opens, not with the page."""
+    tool = html.Div([
+        html.Span("Page", className="muted"),
+        dcc.Input(id="man-page", type="text", value="1", debounce=True,
+                  className="man-num", autoComplete="off"),
+        html.Span(id="man-total", className="muted"),
+        html.Span(className="grow"),
+        html.Button("−", **{"data-man": "out"}, title="Zoom out (Ctrl/⌘ −)",
+                    className="man-btn"),
+        dcc.Input(id="man-zoom", type="text", value="100 %", debounce=True,
+                  className="man-num wide", autoComplete="off"),
+        html.Button("+", **{"data-man": "in"}, title="Zoom in (Ctrl/⌘ +, or pinch)",
+                    className="man-btn"),
+        html.Button("Fit page", **{"data-man": "page"}, title="One whole page (Ctrl/⌘ 0)"),
+        html.Button("Fit width", **{"data-man": "width"}, title="The page's width"),
+        html.Span(id="man-status", className="muted"),
+    ], className="row man-tools")
+    return html.Div([tool, html.Div(id="man-view", className="man-view")],
                     id="stage-manual", className="stage-view", style=HIDE)
-
-
-clientside_callback(
-    """function (tab, src, url) {
-        if (tab !== "Manual" || src || !url) { return dash_clientside.no_update; }
-        return url;
-    }""", Output("man-pdf", "src"), Input("panel-tabs", "data"),
-    State("man-pdf", "src"), State("man-url", "data"), prevent_initial_call=True)
 
 
 @callback(Output("man-hits", "children"), Input("man-filter", "value"), prevent_initial_call=True)

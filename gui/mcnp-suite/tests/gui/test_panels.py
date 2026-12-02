@@ -334,10 +334,22 @@ def test_decay_from_cell(app):
                                              "m1   27060 1"))
     app.tab("Source")
     app.radio("dk-mode", "Cell material")
-    assert app.visible("#dk-cell-box") and not app.visible("#dk-nuclides-box")
+    assert app.visible("#dk-cell-field") and not app.visible("#dk-nuclides-box")
     app.pick("dk-cell", "cell 1")
     info = app.page.locator("#dk-cell-info").inner_text()
     assert "Co-60" in info or "27060" in info, info
+    # no VOL yet: the Geometry tab estimates it
+    assert "Volumes and areas" in app.page.locator("#dk-mass-note").inner_text()
+    # with VOL: the mass is the density × VOL, and read-only
+    text = app.editor_text()
+    text = re.sub(r"^(1\s+1\s+\S+\s+-1\s+)", r"\1vol=4188.79 ", text, count=1, flags=re.M)
+    app.set_editor(text)
+    app.pick("dk-cell", "cell 1")
+    app.wait_idle(600)
+    mass = float(app.page.locator("#dk-mass").input_value())
+    rho = float(re.search(r"^1\s+1\s+(\S+)", text, re.M).group(1))
+    assert mass == pytest.approx(abs(rho) * 4188.79, rel=1e-3)
+    assert app.page.locator("#dk-mass").evaluate("e => e.readOnly")
     assert "1.17" in app.page.locator("#dk-summary").inner_text() \
         or app.visible("#dk-plot")
 
@@ -696,26 +708,27 @@ def test_shift_click_ticks_a_range(app):
     assert app.prop("ca-table", "selected_row_ids") == [r["id"] for r in shown[1:2]]
 
 
-def test_uniform_in_a_cell(app):
-    """Distributions › Uniform in a cell: the starter's water sphere is a ball, sampled
-    with POS + RAD (r²); the energy and particle stay."""
+def test_within_a_cell_distribution(app):
+    """Distributions › New, kind "within a cell": the starter's water sphere is a ball,
+    sampled with POS + RAD (r²); the energy and particle stay."""
     app.tab("Source")
-    app.page.locator("#dl-cell-part").scroll_into_view_if_needed()
+    app.page.locator("#dl-new").click()
+    app.wait_idle()
+    app.radio("dl-kind", "within a cell")
+    assert app.visible("#dl-cell-block") and not app.visible("#dl-indep-block")
+    assert app.page.locator("#dl-save").is_disabled()
+    app.page.locator("#dl-name").fill("source sphere")
+    app.page.locator("#dl-name").press("Enter")
     app.pick("dl-cell", "cell 1")
     app.wait_idle(600)
     plan = app.page.locator("#dl-cell-plan").inner_text()
     assert "ball" in plan.lower() and "Volume 4188.79" in plan, plan
-    app.page.locator("#dl-cell-write").click()          # the SDEF has POS: asks first
-    app.page.wait_for_timeout(500)
-    app.wait_idle()
+    app.page.locator("#dl-write").click()
     app.settle_editor()
-    assert app.dialogs and "POS" in app.dialogs[-1]
     text = app.editor_text()
     sdef = re.search(r"^SDEF\b.*$", text, re.M | re.I).group(0)
     assert "RAD=D" in sdef and "POS=0 0 0" in sdef and "erg=0.662" in sdef.lower(), sdef
     assert re.search(r"^SP\d+ -21 2$", text, re.M), text
-    # a cell inside the graveyard's complement that MCNP can't sample directly: CEL
-    app.pick("dl-cell", "cell 2")
-    app.wait_idle(600)
-    assert "CEL=2" in app.page.locator("#dl-cell-cards").inner_text() or \
-        "shell" in app.page.locator("#dl-cell-plan").inner_text().lower()
+    assert re.search(r"^SC\d+ source sphere: radius$", text, re.M), text
+    # it is a distribution like the others: in the list
+    assert any("source sphere" in str(r.get("name")) for r in rows(app, "dl-list"))

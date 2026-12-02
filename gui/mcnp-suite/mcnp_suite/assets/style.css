@@ -276,7 +276,7 @@ input.mono, .mono input, textarea.mono, .mono textarea { font-family: var(--mono
 .field { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 12px; margin-top: 10px; }
 .field > .dash-dropdown, .field > div:not(.segmented) { align-self: stretch; }
 .field-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-.field .num { width: 120px; height: 32px; }
+.field .num { width: 120px; }
 .list { width: 100%; min-height: 70px; margin-top: 10px; border: 1px solid var(--line);
         border-radius: 6px; padding: 8px 10px; font: 12px var(--mono); }
 .chips.left { justify-content: flex-start; margin-top: 10px; }
@@ -296,6 +296,7 @@ input.mono, .mono input, textarea.mono, .mono textarea { font-family: var(--mono
 .fill summary { cursor: pointer; color: var(--muted); }
 .full { width: 100%; height: 34px; margin-top: 10px; }
 .row.bottom { align-items: flex-end; }
+.row.top { align-items: flex-start; }
 .pattern { width: 260px; height: 34px; }
 
 /* geometry ---------------------------------------------------------------- */
@@ -312,6 +313,8 @@ input.mono, .mono input, textarea.mono, .mono textarea { font-family: var(--mono
 .row .slider { padding-top: 22px; }
 .row .eq { min-width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
 .row .unit { width: 84px; }
+/* a dropdown beside the 36 px text boxes of a row sits level with them */
+.row .dash-dropdown { min-height: 36px; }
 #panel-Geometry .field .num { width: 96px; }
 #panel-Geometry .row.wrap { column-gap: 14px; }
 .log { margin: 10px 0 0; padding: 8px 10px; background: var(--code-bg); border-radius: 6px;
@@ -906,13 +909,39 @@ summary.section-head:hover h3 { color: var(--text); }
             cursor: pointer; font: inherit; text-decoration: none; }
 .man-link:hover { color: var(--accent); text-decoration: underline; }
 #stage-manual { flex: 1; min-height: 0; overflow: hidden; }
-.man-pdf { flex: 1; width: 100%; height: 100%; border: none; background: #525659; }
+.man-tools { padding: 4px 8px; gap: 6px; border-bottom: 1px solid var(--border);
+             align-items: center; flex: none; }
+.man-tools .grow { flex: 1; }
+.man-num { width: 48px; text-align: center; }
+.man-num.wide { width: 64px; }
+.man-btn { min-width: 30px; }
+.man-view { position: relative; flex: 1; min-height: 0; overflow: auto; background: #525659;
+            display: flex; flex-direction: column; align-items: safe center; overscroll-behavior: contain; }
+.man-page { position: relative; flex: none; margin: 12px auto 0; background: white;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, .45); overflow: hidden;
+            --scale-round-x: 1px; --scale-round-y: 1px; }
+.man-page:last-child { margin-bottom: 12px; }
+.man-page canvas { position: absolute; inset: 0; display: block; }
+/* pdf.js text layer (from pdfjs-dist web/pdf_viewer.css): transparent text over the canvas,
+   for selecting and finding */
+.textLayer { position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1;
+             line-height: 1; -webkit-text-size-adjust: none; text-size-adjust: none;
+             forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 0; }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text;
+                           transform-origin: 0% 0%; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; }
+.textLayer span.markedContent { top: 0; height: 0; }
+.textLayer ::selection { background: rgba(0, 0, 255, .25); }
+.textLayer br::selection { background: transparent; }
 
 /* number boxes: no ± steppers (Dash 4 adds them to boxes 100 px wide or more, so some
    boxes had them and others not, and they squeezed the number); a box in a row without a
    width of its own gets one instead of the whole row */
 .dash-input-stepper { display: none !important; }
 .row > .dash-input-container.num:not([style*="width"]) { flex: 0 0 120px; width: 120px; }
+/* a number box is as tall as its 36 px input (Dash 4 gives the container its own height, so
+   the input stuck out of it and sat off level with a dropdown beside it) */
+.row > .dash-input-container { height: auto; min-height: 36px; }
 /* a box that must hold numbers but doesn't: marked at once (the deck isn't changed) */
 input:invalid:not(:placeholder-shown), input.invalid { border-color: var(--error) !important;
   box-shadow: 0 0 0 1px var(--error) inset; }

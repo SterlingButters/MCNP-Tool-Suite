@@ -1,21 +1,20 @@
 """Sources › Decay source: the particles and energies of radionuclide decay, as the SDEF's
 PAR and ERG (and, if asked, WGT). Where the particles start is the SDEF's own business
-(its POS / CEL / … fields, or Distributions › Uniform in a cell); this section leaves it
+(its POS / CEL / … fields, or a "within a cell" distribution); this section leaves it
 alone. The physics and the cards are ``decay.py``; this is layout and callbacks.
 
 * Nuclides: any of the 1913 radionuclides with emission data, each with an amount (Bq, Ci,
   g or atoms).
 * Cell material: the cell's material (its M card and density, natural elements expanded)
-  times the cell's volume (VOL from the deck, else estimated; editable).
+  times the cell's VOL (Geometry › Volumes and areas estimates it).
 * Library material: one of the library's (e.g. made from nuclides and decayed in the
   Materials tab), a mass of it.
 * Optional ageing (decay with daughter ingrowth, Bateman/CRAM-48) before the emissions
   are counted; the selected particles' lines, continua and spontaneous-fission spectra
   become PAR / ERG with SI/SP/DS cards. WGT = the total emission rate (particles/s) makes
   the tallies per second.
-* A cell picked in Nuclides or Library material mode is where the emitters are said to
-  sit: their mass over its volume is shown beside the cell material's density, so an
-  amount that couldn't fit is seen.
+* The sample's mass is shown in every mode: typed for a library material, worked out
+  for nuclides (the amounts' masses) and a cell (density × VOL).
 
 Written through ``card-edit`` (so ``dispatch`` stays the editor's only writer).
 """
@@ -60,6 +59,9 @@ def section():
                 {"name": "Half-life", "id": "hl", "editable": False}]
     return widgets.section(
         "Decay source",
+        dcc.Checklist(id="dk-wgt", value=[], className="chips left",
+                      options=[{"label": "WGT = emission rate (tallies per second)",
+                                "value": "on"}]),
         html.Div([html.Span("Emitter", className="muted"),
                   dcc.RadioItems(id="dk-mode", value="nuclides", inline=True,
                                  className="segmented",
@@ -90,27 +92,19 @@ def section():
             ], className="lib-right"),
         ], id="dk-nuclides-box", className="lib-split lib-align"),
         html.Div([
-            # a material from the library (yours: made from nuclides and decayed in the
-            # Materials tab): a mass of it
-            dcc.Dropdown(id="dk-libmat", options=[], placeholder="a library material (greyed: "
-                         "no activity to speak of)", searchable=True, className="grow"),
-            html.Span([html.Span("mass", className="muted"), num("dk-mat-mass", 1.0, "g", "90px"),
-                       html.Span("g", className="muted")], className="row tight"),
-            html.Div(id="dk-mat-info", className="muted"),
-        ], id="dk-mat-box", className="dk-box row wrap", style=HIDE),
-        html.Div([
-            # the cell and its volume on one line, what the cell holds and where the volume
-            # came from under them. Cell mode: the source is its material; otherwise where
-            # the emitters sit, for the density check
-            html.Div([
-                field("Cell", dcc.Dropdown(id="dk-cell", options=[], placeholder="pick a cell",
-                                           searchable=True),
-                      style={"flex": "1 1 260px", "minWidth": 0}, id="dk-cell-field"),
-                field("Volume (cm³)", num("dk-vol", None, "VOL", "96px")),
-            ], className="row wrap bottom"),
-            html.Div([html.Div(id="dk-cell-info"), html.Div(id="dk-vol-note")],
-                     className="muted"),
-        ], id="dk-cell-box", className="dk-box"),
+            # what emits, when it isn't the nuclides table: a library material or a cell;
+            # then the sample's mass, typed for a library material, worked out otherwise
+            field("Library material", dcc.Dropdown(
+                id="dk-libmat", options=[], searchable=True,
+                placeholder="a library material (greyed: no activity to speak of)"),
+                  style={"flex": "0 1 380px", "minWidth": 0}, id="dk-libmat-field"),
+            field("Cell", dcc.Dropdown(id="dk-cell", options=[], placeholder="pick a cell",
+                                       searchable=True),
+                  style={"flex": "0 1 380px", "minWidth": 0}, id="dk-cell-field"),
+            field("Mass (g)", num("dk-mass", None, "g", "120px")),
+        ], className="row wrap bottom dk-what"),
+        html.Div([html.Div(id="dk-mass-note"), html.Div(id="dk-mat-info"),
+                  html.Div(id="dk-cell-info")], className="muted"),
         html.Div([
             field("Age (decay before emission)", html.Div([
                 num("dk-age", 0, "0", "90px"),
@@ -119,10 +113,11 @@ def section():
                 className="row"),
                   "decay with daughter ingrowth (ICRP-107 chains, CRAM-48) before the "
                   "emissions are counted; 0 = as given"),
-            field("Drop lines below", num("dk-cut", 1e-6, "1e-6", "90px"),
+            field("Drop lines below", html.Div(num("dk-cut", 1e-6, "1e-6", "90px"),
+                                               className="row"),
                   "fraction of the particle's line emission rate (MCNP's 1 keV cut-off "
                   "always applies)"),
-        ], className="row wrap bottom"),
+        ], className="row wrap top"),
         html.Div([
             field("Energy spectrum", dcc.RadioItems(
                 id="dk-spectrum", value="lines", inline=True, className="segmented",
@@ -148,11 +143,8 @@ def section():
         ], className="row wrap"),
         dcc.Checklist(id="dk-particles", options=PARTICLE_OPTS, value=["p"], inline=True,
                       className="chips left"),
-        dcc.Checklist(id="dk-wgt", value=[], className="chips left",
-                      options=[{"label": "WGT = emission rate (tallies per second)",
-                                "value": "on"}]),
         html.Div(id="dk-summary", className="detail"),
-        dcc.Store(id="dk-matsel"),
+        dcc.Store(id="dk-matsel"), dcc.Store(id="dk-libmass", data=1.0),
         dcc.Graph(id="dk-plot", config=GRAPH_CONFIG, style=HIDE),
         # what "Write source to the deck" writes
         html.Div(id="dk-cards"),
@@ -166,7 +158,7 @@ def section():
                "(e.g. Cs-137) differ — the summary shows the computed and tabulated mean "
                "energies. Only PAR and ERG (and WGT if ticked) are written: where the particles "
                "start stays as the SDEF has it — set it in the SDEF's fields or with "
-               "Distributions › Uniform in a cell. Without WGT, tallies are per source "
+               "a Distributions entry of the kind “within a cell”. Without WGT, tallies are per source "
                "particle (the total rate is in the comment above SDEF). MCNP's own "
                "PAR=SD/SP/SF sample a cell's material without ingrowth.", className="hint"),
         id="dk-section")
@@ -213,8 +205,11 @@ def _atoms(mode, rows, text, cell, volume, mat=None):
         raise ValueError("pick a cell")
     if not c.get("mat"):
         raise ValueError(f"cell {cell} is void")
+    if not volume:
+        volume = decay.cell_volume(text or "", int(cell))
     if not volume or float(volume) <= 0:
-        raise ValueError("give the cell's volume")
+        raise ValueError(f"cell {cell} has no VOL: estimate the volumes in Geometry › "
+                         "Volumes and areas and write them (VOL ← estimate)")
     atoms = decay.material_atoms(text, c["mat"], c.get("rho"), float(volume))
     unit = "g/cm3" if (c.get("rho") or 0) < 0 else "atoms/b-cm"
     return atoms, f"cell {cell}: M{c['mat']} at {c.get('rho')} {unit}, {float(volume):.6g} cm3"
@@ -330,42 +325,7 @@ def _themed() -> dict:
             "font": c["font"]}
 
 
-def density_check(mode, atoms, text, cell, volume):
-    """Where the emitters sit (Nuclides / Library material with a cell picked): their mass
-    over the cell's volume, beside the density of what the cell holds. None otherwise."""
-    if mode == "cell" or cell is None or not volume:
-        return None
-    try:
-        v = float(volume)
-    except (TypeError, ValueError):
-        return None
-    if not v > 0:
-        return None
-    g = decay.emitter_mass(atoms)
-    rho = g / v
-    c = next((x for x in deckmod.parse(text or "").get("cells", []) if x["id"] == cell), {})
-    own = None
-    if c.get("mat"):
-        try:
-            own = decay.emitter_mass(decay.material_atoms(text, c["mat"], c.get("rho"), 1.0))
-        except ValueError:
-            own = None
-    msg = (f"{g:.4g} g of emitters in cell {cell} ({v:.5g} cm³): {rho:.4g} g/cm³"
-           + (f" — the cell's own material (M{c['mat']}) is {own:.4g} g/cm³" if own else
-              " — the cell is void"))
-    cls = "muted"
-    if rho > 22.6:
-        msg += ". Denser than any element (osmium 22.6 g/cm³): this much can't fit there."
-        cls = "err"
-    elif own and rho > own:
-        msg += ". More than the cell's material itself: check the amount or the cell."
-        cls = "warn"
-    elif own and rho > 0.1 * own:
-        msg += f" ({100 * rho / own:.2g} % of it by mass)."
-    return html.Div(msg, className=cls)
-
-
-def summary(atoms, em, note, t, check=None) -> list:
+def summary(atoms, em, note, t) -> list:
     """The emissions' summary: rates per particle and where they come from."""
     rows = []
     for p, e in em.items():
@@ -377,8 +337,6 @@ def summary(atoms, em, note, t, check=None) -> list:
     total = sum(acts.values())
     top = sorted(acts.items(), key=lambda kv: -kv[1])[:6]
     head = [html.Div(f"{note}" if note else "", className="muted")] if note else []
-    if check is not None:
-        head.append(check)
     head.append(html.Div(f"Activity {total:.4g} Bq ({total / 3.7e10:.4g} Ci)"
                          + (f" after {t / 86400:.4g} d" if t else "") + ": "
                          + ", ".join(f"{n} {a:.3g}" for n, a in top)))
@@ -422,17 +380,45 @@ def catalog(_mode):
     return catalog_rows()
 
 
-@callback(Output("dk-nuclides-box", "style"), Output("dk-mat-box", "style"),
-          Output("dk-cell-info", "style"), Output("dk-cell", "placeholder"),
-          Input("dk-mode", "value"))
+@callback(Output("dk-nuclides-box", "style"), Output("dk-libmat-field", "style"),
+          Output("dk-cell-field", "style"), Output("dk-mat-info", "style"),
+          Output("dk-cell-info", "style"), Input("dk-mode", "value"))
 def mode_boxes(mode):
-    """What each mode asks for: the nuclides table, the library material and its mass; the
-    cell is the source in Cell mode, otherwise only where the emitters sit."""
+    """What each mode asks for: the nuclides table, a library material or a cell."""
+    pick = {"flex": "0 1 380px", "minWidth": 0}
     return ({"display": "grid"} if mode == "nuclides" else HIDE,
-            {"display": "flex"} if mode == "material" else HIDE,
-            None if mode == "cell" else HIDE,
-            "pick the cell" if mode == "cell" else
-            "where they sit (optional: checks the density)")
+            pick if mode == "material" else HIDE, pick if mode == "cell" else HIDE,
+            None if mode == "material" else HIDE, None if mode == "cell" else HIDE)
+
+
+@callback(Output("dk-mass", "value"), Output("dk-mass", "readOnly"),
+          Output("dk-mass", "className"), Output("dk-mass-note", "children"),
+          Input("dk-mode", "value"), Input("dk-nucs", "data"), Input("dk-cell", "value"),
+          Input(VIEW, "data"), State("dk-libmass", "data"), State("editor", "value"))
+def sample_mass(mode, rows, cell, _view, libmass, text):
+    """The sample's mass: typed for a library material; the nuclides' own (amounts in
+    activity converted by their half-lives) or the cell's density × VOL otherwise."""
+    if mode == "material":
+        return libmass, False, "", "typed: the mass of the library material"
+    try:
+        atoms, _ = _atoms(mode, rows, text, cell, None)
+    except (ValueError, TypeError) as err:
+        return None, True, "readonly", str(err)
+    if not atoms:
+        return None, True, "readonly", "add a nuclide with an amount"
+    g = decay.emitter_mass(atoms)
+    how = ("the nuclides' masses summed (activities and atoms converted)" if mode == "nuclides"
+           else f"the cell's density × its VOL ({decay.cell_volume(text or '', int(cell)):.6g} cm³)")
+    return float(f"{g:.6g}"), True, "readonly", how
+
+
+@callback(Output("dk-libmass", "data"), Input("dk-mass", "value"), State("dk-mode", "value"),
+          prevent_initial_call=True)
+def keep_libmass(mass, mode):
+    """The mass typed for a library material (kept while another mode shows its own)."""
+    if mode != "material":
+        raise PreventUpdate
+    return mass
 
 
 @callback(Output("dk-libmat", "options"), Input("dk-mode", "value"),
@@ -452,7 +438,7 @@ def libmat_options(mode, _v):
 
 
 @callback(Output("dk-matsel", "data"), Output("dk-mat-info", "children"),
-          Input("dk-libmat", "value"), Input("dk-mat-mass", "value"))
+          Input("dk-libmat", "value"), Input("dk-libmass", "data"))
 def matsel(mid, mass):
     """The picked library material and its mass."""
     from ..materials import matdb
@@ -503,38 +489,30 @@ def cell_options(text_, preview_, _view):
     return out
 
 
-@callback(Output("dk-vol", "value"), Output("dk-vol-note", "children"),
-          Output("dk-cell-info", "children"),
+@callback(Output("dk-cell-info", "children"),
           Input("dk-cell", "value"), State("editor", "value"), prevent_initial_call=True)
 def cell_info(cell, text):
-    """The picked cell's volume (VOL, else estimated from the geometry)."""
+    """What the picked cell's material holds."""
     if cell is None:
         raise PreventUpdate
-    vol = decay.cell_volume(text or "", int(cell))
-    geo = decay.cell_geometry(text or "", int(cell))
-    note = "VOL from the deck" if vol else ""
-    if vol is None and geo:
-        vol, note = round(geo[1], 4), "estimated from the geometry (grid; check it)"
-    elif geo and vol:
-        note += f" · geometry estimate {geo[1]:.5g}"
     c = next((x for x in deckmod.parse(text or "").get("cells", []) if x["id"] == cell), {})
+    if not c.get("mat"):
+        return f"cell {cell} is void: nothing to emit"
     try:
         atoms = decay.material_atoms(text, c.get("mat"), c.get("rho"), 1.0)
-        radio = [n for n in atoms if decay.decay_constant(n) > 0]
-        info = (f"M{c.get('mat')}: {len(atoms)} nuclides"
-                + (f", radioactive: {', '.join(radio[:8])}" if radio else ", none radioactive "
-                   "(ageing can't create any: activation is not modelled)"))
     except ValueError as err:
-        info = f"✕ {err}" if c.get("mat") else "void"
-    return (vol, note or "no VOL in the deck and the geometry couldn't be drawn: type it",
-            info)
+        return f"✕ {err}"
+    radio = [n for n in atoms if decay.decay_constant(n) > 0]
+    return (f"M{c.get('mat')}: {len(atoms)} nuclides"
+            + (f", radioactive: {', '.join(radio[:8])}" if radio else ", none radioactive "
+               "(ageing can't create any: activation is not modelled)"))
 
 inputs = [Input("dk-mode", "value"), Input("dk-nucs", "data"), Input("dk-matsel", "data"),
           Input("dk-cell", "value"),
-          Input("dk-vol", "value"), Input("dk-age", "value"), Input("dk-age-unit", "value"),
+          Input("dk-age", "value"), Input("dk-age-unit", "value"),
           Input("dk-particles", "value"), Input("dk-cut", "value"),
           Input("dk-spectrum", "value"), Input("dk-bins", "value"),
-          Input("dk-spacing", "value")]
+          Input("dk-spacing", "value"), Input(VIEW, "data")]
 
 
 @callback(Output("dk-bins-box", "style"), Input("dk-spectrum", "value"), prevent_initial_call=True)
@@ -545,23 +523,22 @@ def bins_box(spectrum):
 
 @callback(Output("dk-summary", "children"), Output("dk-plot", "figure"),
           Output("dk-plot", "style"), *inputs, State("editor", "value"))
-def preview(mode, rows, mat, cell, vol, age, age_unit, particles, cut, spectrum, bins,
-            spacing, text):
+def preview(mode, rows, mat, cell, age, age_unit, particles, cut, spectrum, bins,
+            spacing, _view, text):
     """The emissions' summary and spectrum."""
     try:
-        atoms, em, note, t = compute(mode, rows, text, cell, vol, age, age_unit, particles,
+        atoms, em, note, t = compute(mode, rows, text, cell, None, age, age_unit, particles,
                                      cut, mat)
     except ValueError as err:
         return html.Div(str(err), className="muted"), no_update, HIDE
-    check = density_check(mode, atoms, text, cell, vol)
     if not em:
-        return summary(atoms, em, note, t, check), no_update, HIDE
-    return (summary(atoms, em, note, t, check), figure(em, spectrum, _bins(bins), spacing),
+        return summary(atoms, em, note, t), no_update, HIDE
+    return (summary(atoms, em, note, t), figure(em, spectrum, _bins(bins), spacing),
             {"display": "block"})
 
 states = [State("dk-mode", "value"), State("dk-nucs", "data"), State("dk-matsel", "data"),
           State("editor", "value"),
-          State("dk-cell", "value"), State("dk-vol", "value"), State("dk-age", "value"),
+          State("dk-cell", "value"), State("dk-age", "value"),
           State("dk-age-unit", "value"), State("dk-particles", "value"),
           State("dk-cut", "value"), State("dk-wgt", "value"),
           State("dk-spectrum", "value"), State("dk-bins", "value"),
@@ -571,11 +548,11 @@ states = [State("dk-mode", "value"), State("dk-nucs", "data"), State("dk-matsel"
 @callback(Output("dk-cards", "children"),
           *[Input(st.component_id, st.component_property) for st in states
             if st.component_id != "editor"], State("editor", "value"), prevent_initial_call=True)
-def cards_preview(mode, rows, mat, cell, vol, age, age_unit, particles, cut, wgt, spectrum,
+def cards_preview(mode, rows, mat, cell, age, age_unit, particles, cut, wgt, spectrum,
                   bins, spacing, text):
     """The source cards it writes: our comment block, the SDEF and the distributions."""
     try:
-        new = _write(mode, rows, text, cell, vol, age, age_unit, particles, cut, wgt,
+        new = _write(mode, rows, text, cell, None, age, age_unit, particles, cut, wgt,
                      spectrum, bins, spacing, mat)
     except (ValueError, TypeError):
         return None
@@ -588,11 +565,11 @@ def cards_preview(mode, rows, mat, cell, vol, age, age_unit, particles, cut, wgt
           Output("dk-msg", "children"),
           Input("dk-write", "n_clicks"), Input("dk-confirm", "submit_n_clicks"),
           *states, prevent_initial_call=True)
-def write(_go, _ok, mode, rows, mat, text, cell, vol, age, age_unit, particles, cut, wgt,
+def write(_go, _ok, mode, rows, mat, text, cell, age, age_unit, particles, cut, wgt,
           spectrum, bins, spacing):
     """Write PAR / ERG (and WGT) to the SDEF, after confirming over a deck's own."""
     try:
-        new = _write(mode, rows, text, cell, vol, age, age_unit, particles, cut, wgt,
+        new = _write(mode, rows, text, cell, None, age, age_unit, particles, cut, wgt,
                      spectrum, bins, spacing, mat)
     except ValueError as err:
         return no_update, False, no_update, f"✕ {err}"

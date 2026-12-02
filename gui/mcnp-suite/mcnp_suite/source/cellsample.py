@@ -251,8 +251,20 @@ def _box(text: str, cell: int, resolution: int = 64):
     return out
 
 
-def write(text: str, cell: int) -> Tuple[str, Plan]:
-    """The deck with the SDEF's position keywords set to sample ``cell`` uniformly."""
+_PART = {"RAD": "radius", "EXT": "along the axis", "X": "x", "Y": "y", "Z": "z"}
+
+
+def numbers(text: str) -> List[int]:
+    """The distributions the SDEF's position keywords use."""
+    import re
+    from . import sdefedit
+    return [int(n) for k, v in sdefedit.pairs(text) if k in KEYS
+            for n in re.findall(r"(?i)\bD(\d+)\b", v)]
+
+
+def write(text: str, cell: int, name: str = "") -> Tuple[str, Plan]:
+    """The deck with the SDEF's position keywords set to sample ``cell`` uniformly; the
+    distributions named ``name`` (SC cards: "name: radius", …)."""
     from . import sdefedit
     p = plan(text, cell)
     base = sdefedit.set_keywords(text, KEYS, [], tag=TAG)
@@ -265,6 +277,9 @@ def write(text: str, cell: int) -> Tuple[str, Plan]:
             n = nums[k]
             k += 1
             kws.append((key, f"D{n}"))
+            if name:
+                cards.append(f"SC{n} {name}: {_PART.get(key, key.lower())}"
+                             .encode("ascii", "replace").decode())
             cards += syntax.wrap(f"SI{n}", si) + syntax.wrap(f"SP{n}", sp)
         else:
             kws.append((key, val))

@@ -171,6 +171,20 @@ def server(workdir):
     env.update(MCNP_SUITE_SSH=str(workdir / "ssh"), MCNP_SUITE_SCP=str(workdir / "scp"),
                FAKE_HOME=str(workdir / "cluster-home"), FAKE_PATH=str(fbin))
     py = os.environ.get("MCNP_SUITE_PYTHON", sys.executable)
+    # a stand-in manual (the real one is LANL's, not in the repository): 60 letter pages,
+    # named like the 6.3 manual so the shipped contents are used
+    pdf = workdir / "LA-UR-26-23119-test-manual.pdf"
+    if not pdf.exists():
+        subprocess.run([py, "-c",
+                        "import sys, matplotlib; matplotlib.use('Agg');"
+                        "import matplotlib.pyplot as plt;"
+                        "from matplotlib.backends.backend_pdf import PdfPages\n"
+                        "with PdfPages(sys.argv[1]) as pp:\n"
+                        "  for i in range(1, 61):\n"
+                        "    f = plt.figure(figsize=(8.5, 11)); f.text(0.5, 0.5, f'Page {i}',"
+                        " ha='center', fontsize=48); pp.savefig(f); plt.close(f)",
+                        str(pdf)], check=True)
+    env["MCNP_MANUAL"] = str(pdf)
     log = open(workdir / "server.log", "w")
     proc = subprocess.Popen(
         [py, "-c", f"from mcnp_suite.app import app; app.run(port={port}, debug=True, "

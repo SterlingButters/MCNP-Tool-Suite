@@ -68,11 +68,6 @@ def test_decay_source_from_a_library_material(lib):
                               mat={"mid": mid, "mass": 0.5})
     sdef = next(ln for ln in new.splitlines() if ln.upper().startswith("SDEF"))
     assert "POS=1 2 3" in sdef.upper() and "PAR=P" in sdef.upper() and "WGT=" in sdef.upper()
-    # its density in cell 1 (100 cm³), beside the cell's own 1 g/cm³
-    chk = source_decay.density_check("material", atoms, deck, 1, 100.0)
-    assert "0.5 g of emitters in cell 1" in chk.children and "0.005 g/cm³" in chk.children
-    heavy = {"Cs-137": atoms["Cs-137"] * 1e4}                       # 5 kg in 100 cm³
-    assert source_decay.density_check("material", heavy, deck, 1, 100.0).className == "err"
     with pytest.raises(ValueError, match="mass"):
         source_decay.compute("material", [], deck, 1, 100.0, 0, "d", ["p"], 0,
                             {"mid": mid, "mass": 0})

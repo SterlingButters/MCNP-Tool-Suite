@@ -120,7 +120,21 @@ def section():
                                    placeholder="e.g. Watt U-235 thermal")),
             _row("Kind", segmented("dl-kind", "indep", [("independent (SI / SP / SB)", "indep"),
                                                    ("depends on another variable (DS)",
-                                                    "ds")])),
+                                                    "ds"),
+                                                   ("within a cell", "cell")])),
+            html.Div([
+                html.Div("Positions spread uniformly over a cell's volume, sampled the way "
+                         "MCNP samples that shape exactly (a ball or shell: POS + RAD with "
+                         "p(r) ∝ r²; a cylinder or annulus: POS + AXS + RAD + EXT with "
+                         "p(r) ∝ r; a box: X, Y, Z), or for any other cell uniformly in a "
+                         "box around it with CEL keeping what falls inside. Writing sets "
+                         "the SDEF's position keywords to these distributions.",
+                         className="hint"),
+                _row("Cell", dcc.Dropdown(id="dl-cell", options=[], searchable=True,
+                                          placeholder="pick a cell", className="grow")),
+                html.Div(id="dl-cell-plan", className="muted"),
+                html.Div(id="dl-cell-cards"),
+            ], id="dl-cell-block", style=HIDE),
             _ds_block(),
             html.Div([
             html.Div("Variable values (SI)", className="dl-part"),
@@ -163,27 +177,6 @@ def section():
         dcc.Graph(id="dl-plot", config=GRAPH_CONFIG, style=HIDE,
                   className="wide-plot"),
         html.Div(id="dl-card"),
-        # ------------------------------------------------------------- uniform in a cell
-        html.Div([
-            html.Div("Uniform in a cell", className="subhead"),
-            html.Div("Where particles start: positions spread uniformly over a cell's "
-                     "volume, sampled the way MCNP samples that shape exactly (a ball or "
-                     "shell: POS + RAD with p(r) ∝ r²; a cylinder or annulus: POS + AXS + "
-                     "RAD + EXT with p(r) ∝ r; a box: X, Y, Z), or for any other cell "
-                     "uniformly in a box around it with CEL keeping what falls inside. Only "
-                     "the SDEF's position keywords are written.", className="hint"),
-            html.Div([
-                widgets.field("Cell", dcc.Dropdown(id="dl-cell", options=[], searchable=True,
-                                                   placeholder="pick a cell"),
-                              style={"flex": "1 1 260px", "minWidth": 0}),
-                html.Button("Write position sampling to the SDEF", id="dl-cell-write",
-                            className="primary", disabled=True),
-            ], className="row wrap bottom"),
-            html.Div(id="dl-cell-plan", className="muted"),
-            html.Div(id="dl-cell-cards"),
-            html.Div(id="dl-cell-msg", className="status-line"),
-            dcc.ConfirmDialog(id="dl-cell-confirm", message=""),
-        ], id="dl-cell-part", className="top-gap"),
         html.Datalist(id="dl-names"),          # SDEF fields offer these
         dcc.Store(id="dl-sel"), dcc.Store(id="dl-recipe"), dcc.Store(id="dl-editing"),
         dcc.Store(id="dl-lib", data=0),
@@ -401,12 +394,14 @@ def open_editor(_new, _edit, _close, sel, text):
 
 # ---- DS: a distribution that depends on another variable
 @callback(Output("dl-ds-block", "style"), Output("dl-indep-block", "style"),
-          Output("dl-save", "disabled"), Input("dl-kind", "value"))
+          Output("dl-cell-block", "style"), Output("dl-save", "disabled"),
+          Input("dl-kind", "value"))
 def ds_kind(kind):
-    """Independent (SI / SP / SB) or dependent (DS) fields; a DS names the deck's other
-    distributions, so it isn't saved to the library."""
-    ds = kind == "ds"
-    return (None if ds else HIDE), (HIDE if ds else None), ds
+    """Independent (SI / SP / SB), dependent (DS) or within a cell; a DS names the deck's
+    other distributions and a cell's sampling is the deck's cell, so neither is saved to
+    the library."""
+    return (None if kind == "ds" else HIDE), (None if kind == "indep" else HIDE), \
+        (None if kind == "cell" else HIDE), kind in ("ds", "cell")
 
 
 @callback(Output("dl-ds-rows", "columns"), Output("dl-ds-rows", "dropdown"),
@@ -607,10 +602,13 @@ def recipe(si_from, si_opt, lo, hi, count, spacing, shortcut, sp_from, sp_eq, sp
           Output("dl-paste-hint", "style"),
           Input("dl-sel", "data"), Input("dl-recipe", "data"), State("editor", "value"),
           State("dl-editing", "data"), State("dl-name", "value"), Input(VIEW, "data"),
-          Input("dl-ds-recipe", "data"), State("dl-kind", "value"), prevent_initial_call=True)
+          Input("dl-ds-recipe", "data"), Input("dl-kind", "value"), prevent_initial_call=True)
 def view(sel, rec, text, editing, name, _view, ds, kind):
     """The picked distribution (or the recipe being edited): its values, curve and cards
-    (a DS: its cards and what it does)."""
+    (a DS: its cards and what it does; within a cell: its own block says)."""
+    if editing and kind == "cell":
+        return ([], _value_columns(None, False), "", no_update, HIDE, None, None,
+                "Write to the deck", HIDE)
     if editing and kind == "ds" and ds:
         n = _target_n(editing, sel, text)
         return ([], _value_columns(None, False), dependent.describe(ds), no_update, HIDE,
@@ -674,8 +672,8 @@ def _target_n(editing, sel, text):
           State("dl-recipe", "data"), State("dl-editing", "data"),
           State("dl-name", "value"), State("dl-sel", "data"), State("editor", "value"),
           State("dl-lib", "data"), State("dl-ds-recipe", "data"), State("dl-kind", "value"),
-          prevent_initial_call=True)
-def act(_w, _s, _a, _d, rec, editing, name, sel, text, lib, ds_rec, kind):
+          State("dl-cell", "value"), prevent_initial_call=True)
+def act(_w, _s, _a, _d, rec, editing, name, sel, text, lib, ds_rec, kind, cell):
     """Write the distribution to the deck, save it to the library, add the picked one, or
     delete it."""
     trig = ctx.triggered_id
@@ -702,6 +700,16 @@ def act(_w, _s, _a, _d, rec, editing, name, sel, text, lib, ds_rec, kind):
             new = distributions.write(text, n, distributions.cards(distributions.build(r), n, nm))
             return {"text": new, "message": f"{nm} → D{n}"}, f"Added as D{n}", no_update, \
                 no_update
+        if kind == "cell" and trig == "dl-write" and editing:
+            from ..source import cellsample
+            if cell is None:
+                raise ValueError("pick a cell")
+            new, p = cellsample.write(text, int(cell), name or f"cell {cell}")
+            nums = cellsample.numbers(new)
+            return ({"text": new, "message": f"Positions uniform in cell {cell} ({p.shape}): "
+                     + ", ".join(f"D{n}" for n in nums)},
+                    "Written as " + ", ".join(f"D{n}" for n in nums), no_update,
+                    {**editing, "kind": "deck", "key": str(nums[0])} if nums else no_update)
         if ds_rec and kind == "ds" and trig == "dl-write":
             n = _target_n(editing, sel, text)
             probs = dependent.check(ds_rec, text, n)
@@ -754,8 +762,8 @@ def _card(lines):
 
 # ============================================================================ uniform in a cell
 @callback(Output("dl-cell", "options"), State("editor", "value"), Input(VIEW, "data"),
-          prevent_initial_call=True)
-def cell_options(text, _view):
+          Input("dl-kind", "value"), prevent_initial_call=True)
+def cell_options(text, _view, _kind):
     """The deck's real-world cells (a cell inside a universe has its universe's
     coordinates), the graveyard (importance 0) left out."""
     from .. import deck
@@ -771,17 +779,17 @@ def cell_options(text, _view):
 
 
 @callback(Output("dl-cell-plan", "children"), Output("dl-cell-cards", "children"),
-          Output("dl-cell-write", "disabled"),
-          Input("dl-cell", "value"), State("editor", "value"), prevent_initial_call=True)
-def cell_plan(cell, text):
+          Input("dl-cell", "value"), Input("dl-name", "value"), State("editor", "value"),
+          prevent_initial_call=True)
+def cell_plan(cell, name, text):
     """How the picked cell is sampled, and the cards."""
     from ..source import cellsample
     if cell is None:
-        return "", None, True
+        return "", None
     try:
-        new, p = cellsample.write(text or "", int(cell))
+        new, p = cellsample.write(text or "", int(cell), name or f"cell {cell}")
     except ValueError as err:
-        return html.Span(f"✕ {err}", className="err"), None, True
+        return html.Span(f"✕ {err}", className="err"), None
     lines = [ln for ln in _written(new, cellsample.TAG)]
     info = [html.Div(p.note[:1].upper() + p.note[1:] + ".")]
     if p.volume:
@@ -789,7 +797,7 @@ def cell_plan(cell, text):
                              + ("" if p.shape != "cell" else " (estimated from the geometry)")
                              + (f" · {100 * p.efficiency:.3g} % of the sampled box is the "
                                 "cell" if p.shape == "cell" and p.efficiency else "")))
-    return info, card_preview(lines, limit=10, keep_end=2, title="What it writes"), False
+    return info, card_preview(lines, limit=10, keep_end=2, title="What it writes")
 
 
 def _written(text, tag):
@@ -801,31 +809,7 @@ def _written(text, tag):
     j = k + 1
     while j < len(lines) and (re.match(r"(?i)^ {0,4}c   ", lines[j])
                               or re.match(r"(?i)^ {0,4}sdef\b", lines[j])
-                              or re.match(r"(?i)^ {0,4}(si|sp|sb|ds)\d+\b", lines[j])
+                              or re.match(r"(?i)^ {0,4}(si|sp|sb|ds|sc)\d+\b", lines[j])
                               or re.match(r"^ {5}", lines[j])):
         j += 1
     return lines[k:j]
-
-
-@callback(Output("card-edit", "data", allow_duplicate=True),
-          Output("dl-cell-confirm", "displayed"), Output("dl-cell-confirm", "message"),
-          Output("dl-cell-msg", "children"),
-          Input("dl-cell-write", "n_clicks"), Input("dl-cell-confirm", "submit_n_clicks"),
-          State("dl-cell", "value"), State("editor", "value"), prevent_initial_call=True)
-def cell_write(_go, _ok, cell, text):
-    """Write the position sampling (after confirming over position keywords typed by
-    hand)."""
-    from ..source import cellsample, sdefedit
-    if cell is None:
-        raise PreventUpdate
-    try:
-        new, p = cellsample.write(text or "", int(cell))
-    except ValueError as err:
-        return no_update, False, no_update, html.Span(f"✕ {err}", className="err")
-    have = sorted({k for k, _ in sdefedit.pairs(text or "") if k in cellsample.KEYS})
-    if ctx.triggered_id == "dl-cell-write" and have and cellsample.TAG not in (text or ""):
-        return (no_update, True, "Replace the SDEF's " + ", ".join(have) + " (and the "
-                "distributions only they use) with uniform sampling in cell "
-                f"{cell}? Its energy, particle and the rest stay.", "")
-    return ({"text": new, "message": f"Positions: uniform in cell {cell} ({p.shape})"},
-            False, no_update, "")

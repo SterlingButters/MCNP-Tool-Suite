@@ -190,44 +190,45 @@ Folding the panel keeps what is shown.
   card, then write it (it replaces the deck's KSRC).
 - **Sources › Decay source**: the particles and energies of radioactive decay, written as
   the SDEF's **PAR** and **ERG** (and **WGT** if asked); where particles start is left as
-  the SDEF has it (its fields, or Distributions › *Uniform in a cell*). What emits:
-  *Nuclides*: a table of all 1913 radionuclides with emission data (UKAEA decay_2012
-  lines: half-life, and what each emits — γ, x, β⁻, β⁺/EC, e⁻, α, n, SF n); filter and
-  click one to add it to the source's table beside it, where each gets an amount in Bq,
-  Ci, g or atoms. *Cell material*: the cell's M card and density (natural elements
-  expanded, weight or atom fractions) × the cell's volume (VOL from the deck, else
-  estimated from the geometry; editable) give each nuclide's atoms. *Library material*:
+  the SDEF has it (its fields, or a Distributions entry of the kind *within a cell*).
+  **WGT = emission rate** (at the top) makes every tally per second of this source;
+  otherwise tallies stay per source particle and the total rate is in the comment above
+  SDEF. What emits: *Nuclides*: a table of all 1913 radionuclides with emission data
+  (UKAEA decay_2012 lines: half-life, and what each emits — γ, x, β⁻, β⁺/EC, e⁻, α, n,
+  SF n); filter and click one to add it to the source's table beside it, where each gets
+  an amount in Bq, Ci, g or atoms. *Cell material*: the cell's M card and density (natural
+  elements expanded, weight or atom fractions) × the cell's VOL (Geometry › Volumes and
+  areas estimates and writes it; without one the section says so). *Library material*:
   your materials (e.g. made in Materials › New material and decayed there) with their
-  activity in Bq/g, a mass of one (those below 1 Bq/g are greyed out). In the Nuclides
-  and Library modes a **cell** can be picked as where the emitters sit: their mass over
-  its volume is shown beside the density of the cell's own material, with a warning when
-  it is more than that and a refusal to believe it above osmium's 22.6 g/cm³. An optional
-  **age** decays the inventory with daughter ingrowth (ICRP-107 chains, CRAM-48 as in
-  OpenMC; a library material's age adds to the decay it was made with) — e.g. natural
-  uranium grows Pa-234m's 1001 keV line, Cs-137 its Ba-137m 662 keV line. Particles:
-  photons (γ, x-rays, 511 keV annihilation unless positrons are started too), neutrons
-  (spontaneous fission with MCNP's own Listing 5.29 data — the nuclides and Watt spectra
-  of `PAR=SF` — plus delayed-neutron lines), electrons (β⁻ continua computed with the
-  allowed shape, CE and Auger lines), positrons, alphas. **Energy spectrum**: *Emission
-  lines* writes every line at its energy (SI L; continua as their own histograms);
-  *Histogram* bins each particle's lines and continua together into the number of **Bins**
-  you give (log = equal lethargy, or linear spacing) — one SI H per particle, nothing lost.
-  A Plotly preview shows what will be written. **WGT = emission rate** makes every tally
-  per second of this source; otherwise tallies stay per source particle and the total
-  rate is in the comment above SDEF. **Write** replaces only the SDEF's PAR / ERG (and
-  WGT), the distributions only they used and its own earlier comment block, after a
+  activity in Bq/g (below 1 Bq/g greyed out). The sample's **mass** is shown beside what
+  emits in every mode: typed for a library material, the nuclides' masses summed
+  (activities converted by their half-lives) or the cell's density × VOL otherwise (read
+  only). An optional **age** decays the inventory with daughter ingrowth (ICRP-107
+  chains, CRAM-48 as in OpenMC) — e.g. natural uranium grows Pa-234m's 1001 keV line,
+  Cs-137 its Ba-137m 662 keV line. Particles: photons (γ, x-rays, 511 keV annihilation
+  unless positrons are started too), neutrons (spontaneous fission with MCNP's own Listing
+  5.29 data — the nuclides and Watt spectra of `PAR=SF` — plus delayed-neutron lines),
+  electrons (β⁻ continua computed with the allowed shape, CE and Auger lines), positrons,
+  alphas. **Energy spectrum**: *Emission lines* writes every line at its energy (SI L;
+  continua as their own histograms); *Histogram* bins each particle's lines and continua
+  together into the number of **Bins** you give — one SI H per particle, nothing lost. A
+  Plotly preview shows what will be written. **Write** replaces only the SDEF's PAR / ERG
+  (and WGT), the distributions only they used and its own earlier comment block, after a
   confirmation when the deck had its own (`PAR=Dn ERG=FPAR=Dm`, one SI/SP pair per
   component). Data and terms: `data/decay/README.md` (ICRP-107 chains are licensed for
   educational, research and not-for-profit use).
-- **Sources › Distributions › Uniform in a cell**: positions spread uniformly over a
-  cell, sampled the way MCNP samples the shape exactly when it is one: a ball or a
-  spherical shell (`POS` + `RAD`, SP −21 2: p(r) ∝ r²), a cylinder or an annulus (RCC, or a
-  CX / CY / CZ / C/X … between two planes across its axis, optionally outside a coaxial
+- **Sources › Distributions › New, kind *within a cell***: positions spread uniformly over
+  a cell, sampled the way MCNP samples the shape exactly when it is one: a ball or a
+  spherical shell (`POS` + `RAD`, SP −21 2: p(r) ∝ r²), a cylinder or an annulus (RCC, or
+  a CX / CY / CZ / C/X … between two planes across its axis, optionally outside a coaxial
   one: `POS` + `AXS` + `RAD` with SP −21 1 and a uniform `EXT`), a box (RPP or six PX / PY
   / PZ planes: uniform `X`, `Y`, `Z`). Any other cell is sampled in a box hugging it with
   `CEL` keeping the points inside, and the share of the box it fills is shown against
-  MCNP's EFF (1 %). Only the SDEF's position keywords are written (POS RAD EXT AXS X Y Z
-  CEL); cells inside universes are refused, since their coordinates are the universe's.
+  MCNP's EFF (1 %). Its SI / SP are filled in from the cell, named by SC cards (the
+  name you give, then "radius", "along the axis", "x" …) and listed with the deck's other
+  distributions; writing also sets the SDEF's position keywords (POS RAD EXT AXS X Y Z
+  CEL), nothing else. Cells inside universes are refused (their coordinates are the
+  universe's).
 - **Sources › Arbitrary source (RSSA)**: a source SDEF can't express — any density in
   position, direction, energy and time, each able to depend on the others — written
   as an MCNP surface-source file that the deck reads with SSR. No deck surface is needed.
@@ -832,14 +833,17 @@ folds. `tests/test_help.py` fails if a control, column, section or card field ha
 ## The MCNP manual
 
 The **MCNP Manual** tab (the book at the bottom of the rail) shows the 6.3 manual's PDF in
-the browser's own viewer, in the whole left half (the editor steps aside while it is
-open). The panel is its table of contents (the PDF's 455 bookmarks, folding by part,
-chapter and section) and a search over the section titles; a title opens the PDF at its
-page (`assets/manual.js`: the contents are one HTML block, so the page loads fast). The PDF isn't shipped: the first of `$MCNP_MANUAL`, or a `*MCNP*Manual*.pdf` in
-`~/.mcnp-suite` or the suite folder, is served at `/_suite/manual.pdf`. It is loaded the
-first time the tab opens, and keeps its size while a splitter is dragged (the viewer
-re-lays out its 1100 pages once, on release). Code: `tabs/manual.py`,
-`manual_outline.json`.
+the whole left half (the editor steps aside while it is open), drawn in the page by pdf.js
+(`static/pdfjs`, pdf.js 4.10, Apache-2.0; `assets/manual.js`). It opens fitting one page to
+the view; only the pages on screen are drawn (a canvas and a text layer each, so text can
+be selected and found), and pages far off screen are freed. Zoom with − / + or the zoom
+box, Fit page / Fit width, Ctrl/⌘ + wheel or a trackpad pinch (about the pointer), Ctrl/⌘
++ = / − / 0 over the page; a zoom stretches what is drawn at once and redraws it sharp
+when the zooming pauses. The panel is the table of contents (the PDF's 455 bookmarks,
+folding by part, chapter and section) and a search over the section titles; a title
+scrolls to its page (the document is loaded once). The PDF isn't shipped: the first of
+`$MCNP_MANUAL`, or a `*MCNP*Manual*.pdf` in `~/.mcnp-suite` or the suite folder, is
+served at `/_suite/manual.pdf`. Code: `tabs/manual.py`, `manual_outline.json`.
 
 ## Numbers in boxes
 

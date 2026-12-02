@@ -167,17 +167,18 @@ microscopic and macroscopic cross sections from your ACE tables.
 
 - **SDEF** cards with a distribution editor: typed values, spaced bins, equations
   (`\exp(-E/a)\sinh\sqrt{bE}`) integrated per bin, MCNP's built-in functions, biasing.
-  **Uniform in a cell** writes the position sampling for a cell the way MCNP samples its
-  shape exactly (a ball or shell with `POS` + `RAD`, a cylinder or annulus with `AXS` +
-  `RAD` + `EXT`, a box with `X Y Z`), or a box hugging any other cell with `CEL`.
+  A distribution of the kind **within a cell** fills in the position sampling for a cell
+  the way MCNP samples its shape exactly (a ball or shell with `POS` + `RAD`, a cylinder
+  or annulus with `AXS` + `RAD` + `EXT`, a box with `X Y Z`), or a box hugging any other
+  cell with `CEL`.
 - **Decay sources**: the particles and energies of decaying nuclides, a cell's material
   or a library material, aged with `bateman` (photon lines, β spectra,
   spontaneous-fission neutrons), written as the SDEF's `PAR` and `ERG`, optionally with
-  `WGT` set to the emission rate so tallies come out per second. Pick the cell the
-  emitters sit in and their density is shown beside the cell's own, so an impossible
-  amount is caught.
+  `WGT` set to the emission rate so tallies come out per second. The sample's mass is
+  shown whatever emits (typed for a library material, worked out for nuclides and for a
+  cell's material).
 
-  ![The decay source: Co-60 and Cs-137, their lines, and their density in the cell](docs/screenshots/decay.png)
+  ![The decay source: Co-60 and Cs-137 and their lines](docs/screenshots/decay.png)
 - **Arbitrary sources**: any joint distribution written as variables (independent PDFs or
   discrete values, dependent equations, joint tables from `.npz`), sampled by inverse
   transform with your choice of random or quasi-random numbers, and written as an MCNP

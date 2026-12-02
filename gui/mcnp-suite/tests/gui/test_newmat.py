@@ -78,8 +78,15 @@ def test_decay_source_from_a_library_material(app):
         test_new_material_from_the_chart_decayed(app)
     app.tab("Source")
     app.radio("dk-mode", "Library material")
-    assert app.visible("#dk-mat-box") and app.visible("#dk-cell-box")
+    assert app.visible("#dk-libmat-field") and not app.visible("#dk-cell-field")
     assert not app.visible("#dk-nuclides-box") and not app.visible("#dk-cell-info")
+    # left-aligned, the mass beside the material, level with it; WGT above everything
+    lib, mass = app.box("#dk-libmat-field .Select, #dk-libmat"), app.box("#dk-mass")
+    sec = app.box("#dk-section")
+    assert lib["x"] - sec["x"] < 40 and mass["x"] > lib["x"] + lib["width"] - 2
+    assert abs((mass["y"] + mass["height"] / 2) - (lib["y"] + lib["height"] / 2)) < 4
+    assert app.box("#dk-wgt")["y"] < app.box("#dk-mode")["y"]
+    assert not app.page.locator("#dk-mass").evaluate("e => e.readOnly")
     opts = app.prop("dk-libmat", "options")
     ours = [o for o in opts if o["label"].startswith("slurry 10days")]
     assert ours and not ours[0]["disabled"] and "Bq/g" in ours[0]["label"]
@@ -88,13 +95,20 @@ def test_decay_source_from_a_library_material(app):
     assert opts.index(ours[0]) < opts.index(water[0])          # the active ones first
     app.pick("dk-libmat", "slurry 10days")
     assert "Bq/g" in app.page.locator("#dk-mat-info").inner_text()
-    # a mass of it, sitting in cell 1: its density beside the cell's
-    _fill(app, "dk-mat-mass", "2")
-    app.pick("dk-cell", "cell 1")
+    # a mass of it (typed)
+    _fill(app, "dk-mass", "2")
     app.wait_idle(600)
     summary = app.page.locator("#dk-summary").inner_text()
     assert "slurry 10days, 2 g" in summary, summary
-    assert "g of emitters in cell 1" in summary and "g/cm³" in summary, summary
+    # Nuclides: the mass is worked out (and can't be typed); back here it's what was typed
+    app.radio("dk-mode", "Nuclides")
+    assert app.page.locator("#dk-mass").evaluate("e => e.readOnly")
+    app.radio("dk-mode", "Library material")
+    assert app.page.locator("#dk-mass").input_value() == "2"
+    # the age and line-cut boxes sit level
+    a, u, c = app.box("#dk-age"), app.box("#dk-age-unit"), app.box("#dk-cut")
+    mid = lambda b: b["y"] + b["height"] / 2                 # noqa: E731
+    assert abs(mid(a) - mid(u)) < 0.6 and abs(mid(a) - mid(c)) < 0.6 and abs(a["height"] - u["height"]) < 0.6, (a, u, c)
     app.page.locator("#dk-wgt label").first.click()
     app.wait_idle(600)
     app.page.locator("#dk-write").click()

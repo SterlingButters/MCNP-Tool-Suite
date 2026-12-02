@@ -973,6 +973,37 @@ dim and take no clicks while they redraw.
   isotropic). Checked: the deck's point source written as variables gives the SDEF
   answer within the point-source treatment (first-collision vs voxel).
 
+## Feedback 2026-12-02 (2): the manual in pdf.js; within a cell; the decay source's mass
+
+- **The manual is drawn by pdf.js** in the page (pdfjs-dist 4.10.38, `static/pdfjs`,
+  served as JavaScript modules by `/_suite/pdfjs/…`), not the browser's viewer in a frame:
+  that one lagged on zoom, opened at ~10 pages per screen, re-laid out every page on each
+  resize, and swallowed the pointer so the pane handles stopped answering after using the
+  contents. Now: placeholders the size of a page, only those on screen drawn (canvas +
+  text layer), far ones freed; opens at Fit page; pinch / Ctrl-wheel zoom about the
+  pointer (WebKit's gesture events too), stretched at once and redrawn sharp when the
+  zooming pauses; a contents click scrolls (no reload). Tested with a stand-in PDF the GUI
+  tests make (the manual isn't in the repository).
+- **Within a cell is a kind of distribution** (user: New → Kind → within a cell, prefilling
+  SI / SP, then a distribution like any other): the cell's SI / SP are written with SC
+  names and listed with the deck's distributions; the separate "Uniform in a cell" part
+  is gone. Not saved to the library (it is the deck's cell).
+- **Decay source**: WGT first; no cell picker for where emitters sit and no density check
+  (user: state the sample's mass instead). One Mass field: typed for a library material,
+  read-only and worked out otherwise (nuclides: their masses summed, activities converted
+  by half-lives; a cell: density × VOL — the cell's VOL only, the section's own volume
+  estimate is gone: Geometry › Volumes and areas makes it). The library material / cell
+  picker and the mass sit on one left-aligned row.
+- **Number boxes level with dropdowns**: Dash 4 gave a number box's container its own
+  height (32–34 px) while the input is 36 px, so the input stuck out and sat 1–2 px off a
+  dropdown beside it; containers in rows now take the input's height, and dropdowns in
+  rows are 36 px.
+- **RSSA size** (asked): 96 bytes per particle (11 float64 + record markers), so 10¹⁰
+  particles is ~960 GB; the writer holds the whole sample in memory (≈0.6 s and 96 MB per
+  10⁶ particles for a simple source here), so 10¹⁰ isn't possible as it stands. MCNP
+  reuses a file's particles when NPS exceeds them (weights scaled), so 10⁶–10⁷ is usually
+  plenty.
+
 ## Feedback 2026-12-02: Nebula plotter, shift-click, convergence, decay source
 
 - **The plotter kept the theme it was first drawn in** (user: stuck in Nebula after
@@ -1003,7 +1034,8 @@ dim and take no clicks while they redraw.
   in Nuclides or Library mode is where the emitters sit: their mass over its volume is
   shown beside the cell material's density (warns above it, refuses as unphysical above
   osmium's 22.6 g/cm³).
-- **Uniform in a cell** moved to Distributions (`source/cellsample.py`): the cell's
+- **Uniform in a cell** moved to Distributions (later the same day: a kind of
+  distribution, above) (`source/cellsample.py`): the cell's
   shape is read from its surfaces and sampled the way MCNP samples it exactly — ball or
   shell: POS + RAD, SP −21 2; cylinder or annulus (RCC, or C/Z-type between two planes
   across its axis): POS + AXS + RAD (SP −21 1) + EXT (uniform); box (RPP or six planes):

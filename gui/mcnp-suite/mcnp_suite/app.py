@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 
 from dash import ALL, Dash, Input, Output, State, callback, clientside_callback, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
@@ -162,6 +163,17 @@ def manual_pdf():
     if p is None:
         abort(404)
     return send_file(p, mimetype="application/pdf", conditional=True)
+
+
+@app.server.route("/_suite/pdfjs/<name>")
+def pdfjs(name):
+    """pdf.js (static/pdfjs) for the Manual tab's viewer, as JavaScript modules whatever the
+    system's MIME table says about .mjs."""
+    from flask import abort, send_from_directory
+    if name not in ("pdf.min.mjs", "pdf.worker.min.mjs"):
+        abort(404)
+    return send_from_directory(Path(__file__).parent / "static" / "pdfjs", name,
+                               mimetype="text/javascript", max_age=86400)
 
 
 @app.server.route("/_suite/help.json")
