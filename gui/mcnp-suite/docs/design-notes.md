@@ -973,6 +973,54 @@ dim and take no clicks while they redraw.
   isotropic). Checked: the deck's point source written as variables gives the SDEF
   answer within the point-source treatment (first-collision vs voxel).
 
+## Feedback 2026-12-02 (3): materials, menu filters, the decay source's binning, RSSA size
+
+- **Material names**: `mcnpcsg.MCNPModel.material_names` — the M card's `$` comment, else
+  the comment line right above it (the rule `deck.syntax.card_label` has) — and
+  `material_label(m)` (the name, else "m3"). The 3-D legend (CSGGeometry, the solids
+  view's `part_colors`, the traced view), the slices' legend and their read-out use it.
+  Editing a name in Materials in the deck writes that `$` comment
+  (`deck.set_card_comment(text, "materials", n, name)`).
+- **Ticks vs. a click**: in the material library a click shows a material (composition,
+  M card preview) and ticks choose what Duplicate / Delete / Add to Deck act on — showing
+  and choosing are different tasks, so not two ways to one. Materials in the deck picks
+  with a single-row square (radio) only; a click on a row no longer picks (one way).
+  Ticks stay on the same rows when the list changes (`keep_ticks`: selected_rows rebuilt
+  from selected_row_ids). The decay source's catalog: the ticks *are* the source (no ✕ on
+  the right: unticking is the one way out).
+- **Row selectors** are drawn by CSS (`appearance: none`): square, `--sel` = 26 px in a
+  30 px row, 20 px in a compact 22 px row (widgets.COMPACT_CSS); a radio is a square with
+  a filled square. Compact tables' header row is 30 px like full-size ones, so two
+  tables side by side (Distributions) line up.
+- **Menu filters in the filter row** (`assets/tables.js` §6): DataTable's filter row only
+  takes typed text, so a store `<table>-ddf` ({column: {options, multi}}) makes tables.js
+  put a button over that column's filter input; the menu writes the column's clause of
+  `filter_query` (`{col} contains "a, b"`) with set_props. Native filtering applies it
+  (the decay catalog's Emits: one value); Cell assignments filters on the server
+  (`filter_action="custom"`, `materials_cells.filters`): any of the values, a material
+  by its number (M1 is not M11), a value the column holds whole by itself ("cell" is not
+  "UM pseudo-cell"), surfaces all of them, cells and universes numbers, ranges or > n.
+- **New material**: no density (the cell's is set on assignment; `matdb.create` takes
+  None); an empty last row to type nuclides in (one writer of the parts table:
+  `materials_new.parts`); the chart's axes stop at N 157 / Z 118 (plotly
+  `minallowed` / `maxallowed`, both axes `constrain="domain"` so the scale anchor can't
+  shrink the y range). Why nothing above Z = 100: the chart is the decay data's, and
+  ICRP-107 ends at Fm-257.
+- **Decay source histogram on a library binning**: `decay.binned(em, binning)` bins on
+  the binning's upper bounds (0 below the first), trims the empty bins at both ends,
+  puts anything above the top in the last bin and says how much in the comment. The
+  bin count / spacing controls went: one place makes binnings (Modifiers › Binning).
+- **RSSA size and big files**: 96 bytes a particle (11 float64 + two 4-byte markers),
+  header ≈ 1 kB. `rssa.write_pieces` writes tracks to `<file>.part` a piece at a time,
+  summing the summary table (each track its own history, so the per-piece tables add),
+  then the header and the tracks into the file — memory holds one piece (2²⁰
+  particles), so N goes to 10¹⁰. The write runs as a job (progress, Stop); piece k is
+  seeded seed + k.
+- **Cards fold**: the Sources tab's card blocks start closed (`cards.CLOSED_TABS`); a
+  block opened or closed by hand stays so across re-draws (`assets/sections.js`).
+  SDEF's PAR is a multi-pick of the MODE particles (`cards.particle_options`), a value
+  already on the card (a Dn) kept as a choice.
+
 ## Feedback 2026-12-02 (2): the manual in pdf.js; within a cell; the decay source's mass
 
 - **The manual is drawn by pdf.js** in the page (pdfjs-dist 4.10.38, `static/pdfjs`,

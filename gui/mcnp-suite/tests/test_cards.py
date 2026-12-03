@@ -59,3 +59,20 @@ def test_catalogue_covers_the_manual_sections():
     assert {"SDEF", "KCODE", "KSRC", "KOPTS", "HSRC", "SSW", "SSR"} <= src
     phys_n = cardspec.find("PHYS:N")
     assert [f.name for f in phys_n.fields][7:9] == ["cutn", "ngam"]    # positions per §5.7.2
+
+
+def test_sdef_particles_are_the_mode_particles():
+    """SDEF's PAR is picked from the deck's MODE particles (named as the Physics tab
+    names them); a distribution or other value already on the card stays a choice; the
+    Sources tab's cards start closed."""
+    from mcnp_suite.tabs import cards
+    opts = cards.particle_options(cards._mode(DECK), "p")
+    assert [o["value"] for o in opts] == ["n", "p"]
+    assert opts[1]["label"] == "p · photon"
+    opts = cards.particle_options(["N"], "d7")
+    assert [o["value"] for o in opts] == ["n", "d7"] and "distribution" in opts[1]["label"]
+    spec = cardspec.find("SDEF")
+    blocks = cards.render_cards(DECK, "Sources")
+    sdef = next(b for b in blocks if getattr(b, "className", "").startswith("card-block")
+                and "SDEF" in str(b.children[0].children[1].children))
+    assert sdef.open is False and spec is not None

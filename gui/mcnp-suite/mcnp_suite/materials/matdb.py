@@ -288,15 +288,17 @@ def decay_composition(parts: list[tuple[str, float]], basis: str, seconds: float
     return _sync(rows, "a")
 
 
-def create(name: str, density: float, parts: list[tuple[str, float]], basis: str = "a",
+def create(name: str, density: float | None, parts: list[tuple[str, float]], basis: str = "a",
            seconds: float = 0.0, label: str = "") -> str:
     """A new material of the nuclides ``parts``, optionally decayed for ``seconds`` (its
     radionuclides' daughters grown in); kept with how it was made."""
     name = _check_unique(name)
-    if not (density and float(density) > 0):
-        raise ValueError("give the density (g/cm³)")
+    if density not in (None, "") and not float(density) > 0:
+        raise ValueError("the density must be > 0 (or left out: a cell's density is set "
+                         "when the material is assigned to it)")
     rows = decay_composition(parts, basis, seconds)
-    new = {"id": f"user-{uuid.uuid4().hex[:8]}", "name": name, "density": float(density),
+    new = {"id": f"user-{uuid.uuid4().hex[:8]}", "name": name,
+           "density": float(density) if density not in (None, "") else None,
            "formula": "", "based_on": None, "rows": rows}
     if seconds and seconds > 0:
         new["decay"] = {"from": [[n, float(f)] for n, f in parts], "basis": basis,

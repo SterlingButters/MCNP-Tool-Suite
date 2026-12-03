@@ -119,23 +119,37 @@ def test_age_runs_on_the_bateman_package():
 
 
 def test_histogram_keeps_the_rates_and_writes_si_h():
+    """The histogram is on a binning of the modifier library (its upper bounds, as on an
+    E card): nothing lost, the empty bins at both ends left out."""
+    from mcnp_suite import library
     atoms = {n: decay.atoms_from(1e6, "Bq", n) for n in ("Co-60", "Cs-137")}
     em = decay.emissions(atoms, ("p", "e"), min_rate_fraction=1e-6)
+    log = {"name": "40 log", "bounds": library.generate_bounds("energy", "log", 1e-3, 3, 40)}
+    lin = {"name": "30 lin", "bounds": library.generate_bounds("energy", "linear", 0.1, 3, 30)}
     for p, e in em.items():
-        for spacing in ("log", "linear"):
-            edges, rates = decay.binned(e, 40, spacing)
-            assert len(edges) == 41 and len(rates) == 40
-            assert all(b > a for a, b in zip(edges, edges[1:]))
+        for b in (log, lin):
+            edges, rates = decay.binned(e, b)
+            assert len(edges) == len(rates) + 1 and len(rates) <= len(b["bounds"]) + 1
+            assert all(y > x for x, y in zip(edges, edges[1:]))
             assert rates.sum() == pytest.approx(e.rate, rel=1e-9)   # nothing lost
+            assert rates[0] > 0 and rates[-1] > 0                   # (trimmed)
             assert edges[0] <= min(e.lines) and edges[-1] >= max(e.lines)
     one = decay.Emission("p")
     one.add_line(1.0, 5.0)
-    edges, rates = decay.binned(one, 3)
-    assert rates.sum() == 5.0 and edges[0] < 1.0 < edges[-1]
-    text = decay.write_source(DECK, em, ["t"], spectrum="histogram", n_bins=25)
+    edges, rates = decay.binned(one, {"name": "d", "bounds": [0.5, 2.0, 5.0]})
+    assert list(edges) == [0.5, 2.0] and list(rates) == [5.0]
+    hi = decay.Emission("p")
+    hi.add_line(8.0, 1.0)
+    hi.add_line(1.0, 3.0)
+    assert decay.above(hi, {"name": "d", "bounds": [0.5, 2.0, 5.0]}) == 0.25
+    edges, rates = decay.binned(hi, {"name": "d", "bounds": [0.5, 2.0, 5.0]})
+    assert list(rates) == [3.0, 1.0]                     # 8 MeV: in the last bin
+    with pytest.raises(ValueError, match="binning"):
+        decay.write_source(DECK, em, ["t"], spectrum="histogram")
+    text = decay.write_source(DECK, em, ["t"], spectrum="histogram", binning=log)
     lines = text.splitlines()
     par = "SI" + re.search(r"PAR=D(\d+)", text).group(1)
-    assert "25-bin histogram (log)" in text and not any(
+    assert "-bin histogram (40 log)" in text and not any(
         ln.split()[1:2] == ["L"] and ln.startswith("SI") and ln.split()[0] != par
         for ln in lines)                                   # no line lists: only PAR's
     his = re.findall(r"^SI(\d+) H\b", text, re.M)

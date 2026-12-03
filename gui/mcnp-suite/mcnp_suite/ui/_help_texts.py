@@ -88,7 +88,7 @@ SECTIONS = {
     "ca-section":
         "Which material and density each cell has. The second and third entries of a "
         "cell card: m and ρ (ρ < 0: g/cm³; ρ > 0: atoms per barn·cm; m = 0: void, no "
-        "density). Filter, tick, assign the material picked above.",
+        "density). Filter in the table's header row, tick, assign the material picked above.",
     "burn-section":
         "Depletion (BURN, §5.8.14): MCNP runs KCODE criticality steps, and between "
         "them CINDER90 depletes and activates the burned materials with the fluxes and "
@@ -635,21 +635,18 @@ TIPS.update({
     "lib-filter": "Find library materials by composition: element or nuclide, a comparison "
                   "and a fraction (weight unless 'atom'), several joined by commas. "
                   "E.g.  Fe >= 0.5, B-10 > 1e-3 atom, Gd > 0.",
-    "lib-ins-nuc": "A nuclide (B-10, 5010) or an element (B) to add to your material.",
-    "lib-ins-val": "Its fraction (0–1). The others are renormalised to make room.",
-    "lib-ins-basis": "Whether the fraction is by weight or by atoms.",
-    "lib-insert": "Add the nuclide or element to the picked library material.",
+    "lib-dup": "Copy the ticked materials into your own library, where you can edit them.",
+    "lib-del": "Delete the ticked materials that are your own (built-in ones stay).",
+    "lib-select": "Write each ticked library material into the deck as its next M card "
+                  "(with a comment saying where it came from).",
+    "nm-new": "Make a material of your own from nuclides on the chart of nuclides, "
+              "optionally decayed for a time.",
     "mat-mt": "S(α,β) thermal-scattering tables for this material (MT card, §5.6.2). Below "
               "a few eV a bound nucleus scatters as part of its molecule or crystal "
               "(hydrogen in water ≠ hydrogen in polyethylene ≠ free hydrogen): without MT, "
               "MCNP treats it as a free gas, which is wrong for thermal spectra. ★: fits "
               "the composition. Pick the temperature closest to the material's.",
-    "ca-surf": "Show only cells whose geometry uses all of these surfaces.",
-    "ca-mat": "Show only cells with one of these materials.",
-    "ca-u": "Show only cells of these universes (0 = the real world).",
-    "ca-kind": "Show only cells of these kinds: ordinary cells, unstructured-mesh "
-               "pseudo-cells, LIKE n BUT cells, filled cells.",
-    "ca-all": "Tick every cell the filters show.",
+    "ca-all": "Tick every cell the filter row lets through.",
     "ca-none": "Untick all cells.",
     "ca-rho": "The density to assign. MCNP: negative = g/cm³, positive = atoms per barn·cm "
               "(10²⁴ atoms/cm³) — the unit beside picks which is written.",
@@ -669,13 +666,13 @@ TIPS.update({
                       "photoelectric, pair production.",
     # new material
     "nm-name": "The new material's name in your library.",
-    "nm-rho": "Its density (g/cm³).",
     "nm-scheme": "Chart colouring: decay mode, half-life, or natural abundance.",
     "nm-z": "Proton number Z: moves the chart's pick (click the chart too).",
     "nm-n": "Neutron number N (A = Z + N).",
     "nm-basis": "Whether the fractions below are atom or weight fractions.",
-    "nm-age": "Let the material decay this long before it is used (daughters grow in), "
-              "e.g. a sample 10 days after irradiation.",
+    "nm-age": "Save the composition the nuclides would have after decaying this long "
+              "(daughters grown in), e.g. a sample 10 days after irradiation. Unlike the "
+              "Source tab's decay source, this changes the material itself.",
     "nm-age-unit": "Unit of the decay time.",
     "nm-create": "Add the material to your library (then Add to the deck from there).",
     "nm-cancel": "Close without creating.",
@@ -782,6 +779,7 @@ TIPS.update({
               "(copied header: MCNPX / MCNP5 too).",
     "ss-template": "A WSSA your MCNP wrote with SSW on this surface: its header is copied.",
     "ss-out": "The file to write (an RSSA / WSSA binary).",
+    "ss-stop": "Stop writing the file (nothing is kept of it).",
     "ss-write": "Sample the particles and write the file.",
     "ss-use": "Add SSR OLD=… (with its dummy surface and identity TR: MCNP finds each "
               "particle's cell from its position) to the deck, in place of the SDEF.",
@@ -1229,14 +1227,19 @@ COLUMNS = {
                              "white (+), periodic (with surface …).",
                  "bounds": "Zero-importance cells it bounds (the outside world).",
                  "comment": "The surface's $ comment."},
-    "lib-list": {"name": "Material name (yours in italics, editable in place).",
+    "lib-list": {"name": "Material name (yours in italics, editable in place). Tick rows to "
+                         "duplicate, delete or add them; click one to see it.",
                  "rho": "Density (g/cm³)."},
-    "lib-comp": {"nuclide": "Element, with its isotopes indented under it.",
+    "lib-comp": {"nuclide": "Element, with its isotopes indented under it. Your own "
+                            "material: type a nuclide in the empty last row to add it.",
                  "zaid": "ZAID: Z×1000 + A (e.g. 92235); A = 0 for a natural element.",
                  "w": "Weight fraction.", "a": "Atom fraction."},
-    "nm-parts": {"nuclide": "Nuclide (click the chart to add).", "f": "Its fraction.",
+    "nm-parts": {"nuclide": "Nuclide (click the chart, or type one in the empty last "
+                            "row).", "f": "Its fraction.",
                  "hl": "Half-life (stable: —)."},
-    "mat-list": {"name": "The M card and its $ comment.",
+    "mat-list": {"card": "The M card. Tick one to see it here and assign it to cells "
+                         "below.",
+                 "label": "The material's name: its $ comment on the M card (edit it here).",
                  "used": "Density of the cells using it (g/cm³ or atoms/b·cm); several "
                          "values: used at several densities.",
                  "sab": "S(α,β) tables on its MT card (thermal scattering of bound atoms)."},
@@ -1250,12 +1253,14 @@ COLUMNS = {
     "xs-libs": {"label": "Particle family of the library.",
                 "kw": "The M-card keyword (PLIB=, ELIB=, PNLIB=, …).",
                 "pick": "The library suffix used for every nuclide of that family."},
-    "ca-table": {"cell": "Cell number.",
+    "ca-table": {"cell": "Cell number. Filter: 3, 1-20, 1, 4 or > 10.",
                  "kind": "Ordinary cell, unstructured-mesh pseudo-cell, LIKE n BUT, or a "
-                         "filled cell.",
-                 "material": "Its material (M card), or void.", "density": _RHO,
-                 "universe": "Universe it belongs to (0: the real world).",
-                 "surfaces": "Surfaces its geometry uses.",
+                         "filled cell. Filter: any of the kinds typed (comma-separated).",
+                 "material": "Its material (M card), or void. Filter: M1, void (any of "
+                             "them), or a part of a name.", "density": _RHO,
+                 "universe": "Universe it belongs to (0: the real world). Filter: as Cell.",
+                 "surfaces": "Surfaces its geometry uses. Filter: 5 12 shows the cells "
+                             "using both.",
                  "comment": "Its $ comment (editable)."},
     "burn-mats": {"name": "A material of the deck.",
                   "role": "burned: transmuted and counted for the power (MAT +m); heating "

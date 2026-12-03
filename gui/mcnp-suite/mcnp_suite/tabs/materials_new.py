@@ -27,18 +27,19 @@ def editor():
             html.Span("Name", className="muted"),
             dcc.Input(id="nm-name", debounce=True, className="grow",
                       placeholder="e.g. slurry 10 days"),
-            html.Span("Density", className="muted"), num("nm-rho", None, "g/cm³", "90px"),
-            html.Span("g/cm³", className="muted"),
         ], className="row"),
         html.Div("Click nuclides on the chart to add them (stable ones too); drag to pan, "
-                 "scroll to zoom — names appear when zoomed in. Isomers: type them in the "
-                 "table (Tc-99m).", className="hint"),
+                 "scroll to zoom — names appear when zoomed in. Or type a nuclide in the "
+                 "table's empty last row (isomers too: Tc-99m). No density here: a cell's "
+                 "density is set when the material is assigned to it.", className="hint"),
         html.Div([
             dcc.RadioItems(id="nm-scheme", value="mode", inline=True, className="segmented",
                            options=[{"label": lab, "value": v}
                                     for v, lab in nuclide_chart.SCHEMES]),
-            html.Span("Z =", className="muted"), num("nm-z", None, "", "70px", min=0, max=100),
-            html.Span("N =", className="muted"), num("nm-n", None, "", "70px", min=0, max=160),
+            html.Span("Z =", className="muted"),
+            num("nm-z", None, "", "70px", min=0, max=nuclide_chart.ZMAX),
+            html.Span("N =", className="muted"),
+            num("nm-n", None, "", "70px", min=0, max=nuclide_chart.NMAX),
         ], className="row wrap"),
         dcc.Graph(id="nm-chart", config={"displaylogo": False, "scrollZoom": True},
                   figure=nuclide_chart.figure()),
@@ -61,9 +62,13 @@ def editor():
                 html.Span("Decay for", className="muted"), num("nm-age", 0, "0", "80px", min=0),
                 dcc.Dropdown(id="nm-age-unit", options=list(decay.TIME_UNITS), value="d",
                              clearable=False, searchable=False, className="unit"),
-                html.Span("daughters grown in (ICRP-107 chains, CRAM-48); 0 = as given",
-                          className="muted"),
+                html.Span("0 = as given", className="muted"),
             ], className="row wrap top-gap"),
+            html.Div("The material saved is the composition these nuclides would have "
+                     "after decaying this long, daughters grown in (ICRP-107 chains, "
+                     "CRAM-48): a material that is already that old. The Source tab's "
+                     "decay source is different: it makes the particles a material emits "
+                     "and leaves the material as it is.", className="hint"),
         ], className="lib-under"),
         html.Div(id="nm-card"),
         html.Div([html.Button("Create", id="nm-create", className="primary"),
@@ -97,15 +102,35 @@ def _hl(n):
     return nuclide_chart.half_life_text(s)
 
 
-@callback(Output("nm-editor", "style"), Output("nm-parts", "data", allow_duplicate=True),
-          Output("nm-name", "value"), Output("nm-msg", "children", allow_duplicate=True),
+BLANK = {"nuclide": "", "f": None, "hl": ""}
+
+
+@callback(Output("nm-editor", "style"), Output("nm-name", "value"),
+          Output("nm-msg", "children", allow_duplicate=True),
           Input("nm-new", "n_clicks"), Input("nm-cancel", "n_clicks"),
           prevent_initial_call=True)
 def open_close(_new, _cancel):
     """Open the new-material form or close it."""
     if ctx.triggered_id == "nm-cancel":
-        return HIDE, no_update, no_update, ""
-    return {"display": "block"}, [], "", ""
+        return HIDE, no_update, ""
+    return {"display": "block"}, "", ""
+
+
+def tidy(rows) -> list:
+    """The parts as typed: each named nuclide once (its half-life filled in), then one
+    empty row to type the next into."""
+    out, seen = [], set()
+    for r in rows or []:
+        name = (r.get("nuclide") or "").strip()
+        if not name:
+            continue
+        n = decay.nuclide(name) or name
+        if n in seen:
+            continue
+        seen.add(n)
+        out.append({"nuclide": n, "f": r.get("f"),
+                    "hl": _hl(n) if decay.nuclide(name) else "✕ not a nuclide"})
+    return out + [dict(BLANK)]
 
 
 @callback(Output("nm-chart", "figure"), Output("nm-view", "data"),
@@ -139,28 +164,39 @@ def chart(scheme, Z, N, rows, relayout, view):
     return nuclide_chart.figure(scheme or "mode", xr, yr, picked), {"x": xr, "y": yr}
 
 
-@callback(Output("nm-parts", "data"), Input("nm-chart", "clickData"),
+@callback(Output("nm-parts", "data"), Input("nm-new", "n_clicks"),
+          Input("nm-chart", "clickData"), Input("nm-parts", "data_timestamp"),
           State("nm-parts", "data"), prevent_initial_call=True)
-def add(click, rows):
-    """A nuclide clicked on the chart: added to the parts."""
-    pt = ((click or {}).get("points") or [{}])[0]
-    if "x" not in pt or "y" not in pt:
-        raise PreventUpdate
-    name = nuclide_chart.at(int(round(pt["y"])), int(round(pt["x"])))
-    rows = list(rows or [])
-    if not name or any(r.get("nuclide") == name for r in rows):
-        raise PreventUpdate
-    return rows + [{"nuclide": name, "f": 1 if not rows else None, "hl": _hl(name)}]
+def parts(_new, click, _ts, rows):
+    """The parts: emptied when the form opens; a nuclide clicked on the chart added; a
+    typed one checked; always one empty row last."""
+    trig = ctx.triggered_id
+    if trig == "nm-new":
+        return [dict(BLANK)]
+    rows = [r for r in rows or [] if (r.get("nuclide") or "").strip()]
+    if trig == "nm-chart":
+        pt = ((click or {}).get("points") or [{}])[0]
+        if "x" not in pt or "y" not in pt:
+            raise PreventUpdate
+        name = nuclide_chart.at(int(round(pt["y"])), int(round(pt["x"])))
+        if not name or any(r.get("nuclide") == name for r in rows):
+            raise PreventUpdate
+        rows.append({"nuclide": name, "f": 1 if not rows else None})
+    new = tidy(rows)
+    if trig == "nm-parts" and new == rows + [dict(BLANK)] and \
+            all(r.get("hl") == n.get("hl") for r, n in zip(rows, new)):
+        raise PreventUpdate                   # (already tidy: no loop)
+    return new
 
 
 @callback(Output("nm-preview", "children"), Output("nm-card", "children"),
           Output("nm-create", "disabled"),
           Input("nm-parts", "data"), Input("nm-basis", "value"),
           Input("nm-age", "value"), Input("nm-age-unit", "value"),
-          Input("nm-rho", "value"), Input("nm-editor", "style"))
-def preview(rows, basis, age, unit, rho, style):
+          Input("nm-editor", "style"))
+def preview(rows, basis, age, unit, style):
     """The material the parts make (after decay, if asked) and its M card."""
-    if style == HIDE or not rows:
+    if style == HIDE or not any((r.get("nuclide") or "").strip() for r in rows or []):
         return html.Div("No nuclides yet: click some on the chart.", className="muted"), \
             None, True
     try:
@@ -173,8 +209,7 @@ def preview(rows, basis, age, unit, rho, style):
     act = matdb.specific_activity(m)
     top = sorted(comp, key=lambda r: -r["a"])[:12]
     head = (f"{len(comp)} nuclides" + (f" after {age:g} {unit}" if t else "")
-            + (f" · {act:.4g} Bq/g" if act else " · not radioactive")
-            + (f" · {act * float(rho):.4g} Bq/cm³" if act and rho else ""))
+            + (f" · {act:.4g} Bq/g" if act else " · not radioactive"))
     body = html.Table([html.Tr([html.Th("Nuclide"), html.Th("atom fraction")])] + [
         html.Tr([html.Td(matdb.label(r["zaid"])), html.Td(f"{r['a']:.4e}")]) for r in top],
         className="mini-table")
@@ -190,15 +225,15 @@ def preview(rows, basis, age, unit, rho, style):
           Output("nm-editor", "style", allow_duplicate=True),
           Output("lib-sel", "data", allow_duplicate=True),
           Input("nm-create", "n_clicks"), State("nm-name", "value"),
-          State("nm-rho", "value"), State("nm-parts", "data"),
+          State("nm-parts", "data"),
           State("nm-basis", "value"), State("nm-age", "value"),
           State("nm-age-unit", "value"), State("lib-version", "data"),
           prevent_initial_call=True)
-def create(_n, name, rho, rows, basis, age, unit, version):
+def create(_n, name, rows, basis, age, unit, version):
     """Save the new material to the library."""
     try:
         t = _seconds(age, unit)
-        mid = matdb.create(name or "", rho, _parts(rows), basis or "a", t,
+        mid = matdb.create(name or "", None, _parts(rows), basis or "a", t,
                            f"{age:g} {unit}" if t else "")
     except ValueError as e:
         return html.Span(f"✕ {e}", className="err"), no_update, no_update, no_update

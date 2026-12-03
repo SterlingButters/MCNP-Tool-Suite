@@ -12,8 +12,9 @@ after the (null) transformation, so the particles may be anywhere.
 """
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 
@@ -78,26 +79,56 @@ def particle_number(p: str) -> int:
     return k
 
 
-def write(smp: Sample, path: str, version: str = "6.3", template: Optional[str] = None,
-          title: str = "") -> str:
-    """The RSSA file: MCNP 6.x from scratch, or any flavour from a ``template`` file
-    (a WSSA written by your MCNP; only its header is used)."""
+def _header(sid: int, version: str, template: Optional[str], title: str):
     from . import rssa
-    sid = smp.sid
     if template:
         h = rssa.read(template).header
         if not any(s.id == sid for s in h.surfaces):
             raise ValueError(f"the template's surfaces are {[s.id for s in h.surfaces]}, "
                              f"not {sid}: write it with SSW {sid}")
-    else:
-        # record 5's surface: MCNP does not track with it (the primer); a placeholder sphere
-        h = rssa.new_header([rssa.SurfaceRecord(sid, rssa.KST["so"], [1.0])],
-                            version=version, title=title)
-    rec = rssa.encode(h, x=smp.x, y=smp.y, z=smp.z, u=smp.u, v=smp.v, w=smp.w,
-                      erg=smp.erg, tme=smp.tme, wgt=smp.weights,
-                      ptype=particle_number(smp.spec.particle), surface=sid,
-                      cosine=smp.cosine)
-    return rssa.write(path, h, rec, histories=len(smp))
+        return h
+    # record 5's surface: MCNP does not track with it (the primer); a placeholder sphere
+    return rssa.new_header([rssa.SurfaceRecord(sid, rssa.KST["so"], [1.0])],
+                           version=version, title=title)
+
+
+def _records(h, smp: Sample, first: int = 1):
+    from . import rssa
+    n = len(smp)
+    return rssa.encode(h, x=smp.x, y=smp.y, z=smp.z, u=smp.u, v=smp.v, w=smp.w,
+                       erg=smp.erg, tme=smp.tme, wgt=smp.weights,
+                       ptype=particle_number(smp.spec.particle), surface=smp.sid,
+                       cosine=smp.cosine, history=np.arange(first, first + n, dtype=float))
+
+
+def write(smp: Sample, path: str, version: str = "6.3", template: Optional[str] = None,
+          title: str = "") -> str:
+    """The RSSA file: MCNP 6.x from scratch, or any flavour from a ``template`` file
+    (a WSSA written by your MCNP; only its header is used)."""
+    from . import rssa
+    h = _header(smp.sid, version, template, title)
+    return rssa.write(path, h, _records(h, smp), histories=len(smp))
+
+
+BYTES_PER_PARTICLE = 96        # one MCNP6 track: 11 float64 between two 4-byte markers
+
+
+def write_pieces(samples: Iterable[Sample], path: str, n: int, version: str = "6.3",
+                 template: Optional[str] = None, title: str = "") -> str:
+    """``write`` for a source sampled in pieces (``samples``, ``n`` particles in all):
+    each piece is written as it comes, so memory holds one piece, whatever ``n``."""
+    from . import rssa
+    it = iter(samples)
+    first = next(it)
+    h = _header(first.sid, version, template, title)
+
+    def pieces():
+        k = 1
+        for smp in itertools.chain([first], it):
+            yield _records(h, smp, k)
+            k += len(smp)
+
+    return rssa.write_pieces(path, h, pieces(), histories=n)
 
 
 def ssr_card(surface: int, tr_dist: int) -> str:

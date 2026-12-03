@@ -93,7 +93,10 @@ def window(Z: Optional[int] = None, N: Optional[int] = None, half: int = 9):
     return [N - half - 0.5, N + half + 0.5], [Z - half * 0.6 - 0.5, Z + half * 0.6 + 0.5]
 
 
-ZMAX, NMAX = 100, 160
+# the chart's extent: every element (Og, Z = 118) and the heaviest N of the decay data
+# (Fm-257, N = 157). ICRP-107 stops at fermium (Z = 100), so the rows above are empty:
+# nothing heavier has decay data to pick or to decay
+ZMAX, NMAX = 118, 157
 
 
 def _grid(value, empty=None):
@@ -164,10 +167,14 @@ def figure(scheme: str = "mode", xr=None, yr=None, picked: Optional[List[str]] =
                                y1=c["Z"] + 0.5, line=dict(color=plots.SERIES[3], width=2.5)))
     lay = dict(height=height, margin=dict(l=48, r=10, t=36, b=40),
                paper_bgcolor=plots.PAPER, plot_bgcolor=plots.PAPER, font=plots.FONT,
+               # (zooming / panning stops at the chart's edges)
                xaxis=dict(title="N (neutrons)", range=xr or [-0.5, NMAX + 0.5], zeroline=False,
-                          showgrid=False, constrain="domain"),
+                          showgrid=False, constrain="domain", minallowed=-0.5,
+                          maxallowed=NMAX + 0.5),
                yaxis=dict(title="Z (protons)", range=yr or [-0.5, ZMAX + 0.5], zeroline=False,
-                          showgrid=False, scaleanchor="x", scaleratio=1),
+                          showgrid=False, scaleanchor="x", scaleratio=1, constrain="domain",
+                          minallowed=-0.5,
+                          maxallowed=ZMAX + 0.5),
                legend=dict(orientation="h", y=1.01, x=0, yanchor="bottom", font=dict(size=10.5)),
                shapes=shapes, dragmode="pan", hovermode="closest")
     return {"data": traces, "layout": lay}

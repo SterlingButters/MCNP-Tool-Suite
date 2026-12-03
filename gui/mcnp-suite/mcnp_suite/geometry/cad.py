@@ -49,6 +49,7 @@ class Geometry:
     parts: List[Part]
     warnings: List[str] = field(default_factory=list)
     report: Dict[str, object] = field(default_factory=dict)
+    mat_names: Dict[int, str] = field(default_factory=dict)    # the deck's material names
 
     @property
     def exact(self) -> bool:
@@ -171,7 +172,10 @@ def deck_geometry(text: str, include_void: bool = False, sag: Optional[float] = 
     if not parts:
         raise ValueError("no cells to show" + (f" ({warns[0]})" if warns else ""))
     _unique_names(parts)
-    g = Geometry("deck", "editor deck", parts, warnings=warns)
+    from mcnpcsg.model import _material_names
+    from mcnpcsg.cards import split_input
+    g = Geometry("deck", "editor deck", parts, warnings=warns,
+                 mat_names=_material_names(split_input(text)[3]))
     g.report = {"cad": res, "notes": notes}
     return g
 
@@ -255,9 +259,9 @@ def as_float(v) -> Optional[float]:
 
 VOID_COLOR = "#e1e0d9"
 
-def part_colors(parts: Sequence[Part]):
-    """(colour per part, legend groups).  By material when any part has one, else one
-    colour per part."""
+def part_colors(parts: Sequence[Part], names: Optional[Dict[int, str]] = None):
+    """(colour per part, legend groups).  By material (its name in ``names``, else
+    "m<n>") when any part has one, else one colour per part."""
     from mcnpviz.colors import categorical
     if any(p.mat for p in parts):
         mats = sorted({p.mat for p in parts if p.mat})
@@ -266,7 +270,8 @@ def part_colors(parts: Sequence[Part]):
         groups = []
         for m in mats + ([0] if any(not p.mat for p in parts) else []):
             items = [(str(i + 1), p.name, col[i]) for i, p in enumerate(parts) if p.mat == m]
-            groups.append((f"m{m}" if m else "void", mcol.get(m, VOID_COLOR), items))
+            label = ((names or {}).get(m) or f"m{m}") if m else "void"
+            groups.append((label, mcol.get(m, VOID_COLOR), items))
         return col, groups
     col = [categorical(i) for i in range(len(parts))]
     return col, [(None, None, [(str(i + 1), p.name, col[i]) for i, p in enumerate(parts)])]

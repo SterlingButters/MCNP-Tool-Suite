@@ -108,13 +108,13 @@ def test_deck_edits_reach_open_and_closed_tabs(app):
     # ---- Materials: the list (with its S(α,β)), a cell's material
     open_tab(app, "Materials")
     mats = rows(app, "mat-list")
-    assert [m["name"].split()[0] for m in mats] == ["M1", "M2"]
+    assert [m["card"] for m in mats] == ["M1", "M2"]
     assert mats[0]["sab"] == "lwtr.20t" and mats[1]["sab"] == ""
     edit(app, "2  2 -7.9", "2  1 -1.0")
     ca = {r["cell"]: r for r in rows(app, "ca-table")}
     assert ca[2]["material"].startswith("M1") and "1" in str(ca[2]["density"])
     edit(app, "m2   26056 1", "m2   26056 1\nm3   1001 1")
-    assert [m["name"].split()[0] for m in rows(app, "mat-list")] == ["M1", "M2", "M3"]
+    assert [m["card"] for m in rows(app, "mat-list")] == ["M1", "M2", "M3"]
     # ---- Modifiers › Special: UNC (MODE is n now)
     open_tab(app, "Modifiers")
     app.radio("mod-kind", "Special")

@@ -234,8 +234,28 @@ input.mono, .mono input, textarea.mono, .mono textarea { font-family: var(--mono
                align-items: center; justify-content: center; gap: 4px;
                border: 1px dashed var(--border); border-radius: 8px; }
 
-/* DataTable checkbox column */
-.dash-spreadsheet td.dash-select-cell, .dash-spreadsheet th.dash-select-header { width: 28px; }
+/* DataTable row selectors: square boxes about 90 % of the row's height (26 px in a 30 px
+   row, 20 px in a compact one: widgets.COMPACT_CSS sets --sel), drawn here so a single
+   pick (radio) is square too, with a filled square instead of a tick */
+.dash-spreadsheet { --sel: 26px; }
+.dash-spreadsheet td.dash-select-cell, .dash-spreadsheet th.dash-select-header {
+  width: calc(var(--sel) + 12px); }
+.dash-spreadsheet td.dash-select-cell input, .dash-spreadsheet th.dash-select-header input {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; margin: 0;
+  width: var(--sel); height: var(--sel); vertical-align: middle; cursor: pointer;
+  display: inline-grid; place-content: center; border-radius: 4px;
+  border: 1.5px solid color-mix(in srgb, var(--muted), var(--surface) 25%);
+  background: var(--surface); }
+.dash-spreadsheet td.dash-select-cell input:hover { border-color: var(--secondary); }
+.dash-spreadsheet td.dash-select-cell input:checked {
+  background: var(--secondary); border-color: var(--secondary); }
+.dash-spreadsheet td.dash-select-cell input[type="checkbox"]:checked::after {
+  content: ""; width: calc(var(--sel) * 0.26); height: calc(var(--sel) * 0.48);
+  border: solid var(--surface); border-width: 0 2.5px 2.5px 0;
+  transform: translate(0, -12%) rotate(45deg); }
+.dash-spreadsheet td.dash-select-cell input[type="radio"]:checked::after {
+  content: ""; width: calc(var(--sel) * 0.42); height: calc(var(--sel) * 0.42);
+  border-radius: 2px; background: var(--surface); }
 
 /* materials / responses -------------------------------------------------- */
 .meta-row { display: flex; align-items: center; gap: 8px; min-height: 30px; margin: 8px 0 4px; }
@@ -286,7 +306,7 @@ input.mono, .mono input, textarea.mono, .mono textarea { font-family: var(--mono
                 font: 12px var(--mono); white-space: pre-wrap; color: var(--ink); }
 .rx-list { margin: 4px 0; padding-left: 18px; font-size: 12px; }
 .editor-card { border: 1px solid var(--line); border-radius: 8px; padding: 14px 14px 12px;
-               background: var(--surface); }
+               background: var(--surface); margin-top: 14px; }
 .editor-card .subhead { margin-top: 0; }
 
 /* parameterization -------------------------------------------------------- */
@@ -439,6 +459,8 @@ html body .dash-table-container .dash-spreadsheet-container .dash-spreadsheet-in
 /* Sources › Decay source */
 .dk-box { flex-direction: column; gap: 8px; margin-top: 6px; }
 #dk-section .chips { margin-top: 8px; }
+/* the decay source's rows: 10 px apart at least (the WGT chip, the emitter, …) */
+#dk-section > :not(summary) + :not(summary) { margin-top: 10px; }
 
 /* Outputs › Weight windows from FMESH: one option per row (label | control | hint) */
 .wwg-options { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
@@ -504,10 +526,12 @@ body.col-dragging, body.col-dragging * { user-select: none !important; }
   white-space: nowrap; display: block; }
 
 /* Materials */
-.lib-actions { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
-               background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
-.lib-actions .cell-pick { width: 200px; }
-.lib-picked { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lib-actions { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+/* Duplicate · Delete · Add to Deck, a third each; New material the whole width under them */
+.lib-acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.lib-acts > button, .lib-new { width: 100%; justify-content: center; }
+/* fine print under a table: what is picked, and what it is for */
+.fine { font-size: 11.5px; line-height: 1.4; margin-top: 6px; }
 .mat-left { flex: 0.5 1 0; }
 .xs-explorer { border-top: 2px solid var(--line); padding-top: 14px; margin-top: 18px; }
 .libs .subhead { margin-top: 12px; }
@@ -542,11 +566,8 @@ html body .dash-table-container .dash-tooltip[data-attr-anchor]::after { display
           border: 1px solid var(--border); padding: 6px 8px; margin: 6px 0 0; white-space: pre-wrap; }
 
 /* Materials › Cell assignments */
-.ca-filters { gap: 6px; }
-.ca-filters .ca-dd { min-width: 150px; flex: 1; }
 .ca-assign { align-items: center; gap: 8px; flex-wrap: wrap; }
 .ca-assign .num { width: 90px; }
-.ca-what { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Theme editor: a popover from the rail's foot ------------------------------------- */
 .rail-foot { margin-top: auto; }
@@ -1048,3 +1069,26 @@ input:invalid:not(:placeholder-shown), input.invalid { border-color: var(--error
 .hist-lines .d-at { color: var(--muted); }
 .files-history { padding: 2px 0 6px; gap: 8px; align-items: center; }
 .files-hist-badge { font-size: 12px; }
+
+/* Menu filters in a table's filter row (assets/tables.js §6) */
+th.ddf-on input[type="text"], th.ddf-on .dash-filter--case { visibility: hidden; }
+.ddf-btn { position: absolute; inset: 3px 4px; display: flex; align-items: center;
+  justify-content: space-between; gap: 6px; padding: 0 8px; margin: 0; min-height: 0;
+  height: auto; font: 500 12px var(--sans); text-transform: none; letter-spacing: 0;
+  color: var(--text); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 4px; cursor: pointer; overflow: hidden; }
+.ddf-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ddf-btn::after { content: "▾"; color: var(--muted); flex: none; }
+.ddf-btn:hover { border-color: var(--secondary); }
+.ddf-menu { position: fixed; z-index: 2000; overflow: auto; padding: 4px 0;
+  background: var(--elevated); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); font-size: 12.5px; }
+.ddf-item { display: flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: pointer;
+  color: var(--text); white-space: nowrap; }
+.ddf-item:hover { background: var(--selected); }
+.ddf-item.on { color: var(--secondary); font-weight: 600; }
+.ddf-box { width: 14px; height: 14px; border: 1.5px solid var(--muted); border-radius: 3px;
+  flex: none; display: inline-grid; place-content: center; }
+.ddf-item.on .ddf-box { background: var(--secondary); border-color: var(--secondary); }
+.ddf-item.on .ddf-box::after { content: ""; width: 4px; height: 7px; border: solid var(--surface);
+  border-width: 0 2px 2px 0; transform: translate(0, -1px) rotate(45deg); }

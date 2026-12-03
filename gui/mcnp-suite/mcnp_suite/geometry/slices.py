@@ -116,7 +116,7 @@ class SliceView:
         m = c.mat if c is not None else 0
         if not m:
             return (1, 0), "void", VOID_COLOR
-        return (0, m), f"m{m}", self.colors.get(m, VOID_COLOR)
+        return (0, m), self.model.material_label(m), self.colors.get(m, VOID_COLOR)
 
     def figure(self, planes, hidden: Sequence[int] = (), theme: Optional[dict] = None) -> dict:
         """One panel per cut plane in use (a plane at its slider's far end cuts nothing and
@@ -265,7 +265,7 @@ class SliceView:
         if c is not None:
             if c.mat:
                 rho = c.density
-                what += f" · m{c.mat}" + ("" if rho is None else
+                what += f" · {self.model.material_label(c.mat)}" + ("" if rho is None else
                                           f" {abs(rho):.4g} " + ("g/cm³" if rho < 0 else "atoms/b·cm"))
             else:
                 what += " · void"

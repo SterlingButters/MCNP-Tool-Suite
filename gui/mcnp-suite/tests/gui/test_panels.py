@@ -20,6 +20,23 @@ def edit_cell(app, table, row, col, value):
     app.settle_editor()
 
 
+def tick(app, table, row):
+    """Tick (or untick) a row's box, as shown."""
+    app.page.locator(f"#{table} td.dash-select-cell input").nth(row).click()
+    app.wait_idle()
+
+
+def menu_filter(app, table, col, *labels):
+    """Pick ``labels`` in a column's menu filter (assets/tables.js; none: any)."""
+    app.page.locator(f'#{table} th.dash-filter[data-dash-column="{col}"] .ddf-btn').click()
+    menu = app.page.locator(".ddf-menu")
+    for lab in labels or ("any",):
+        menu.locator(".ddf-item").filter(has=app.page.get_by_text(lab, exact=True)).first.click()
+        app.wait_idle(200)
+    app.page.keyboard.press("Escape")
+    app.wait_idle()
+
+
 def block(app, tab, head):
     """The card block whose head is exactly ``head``."""
     return app.page.locator(f"#cards-{tab} .card-block").filter(
@@ -36,35 +53,53 @@ def test_material_library_into_deck(app):
     f.fill("Concrete, Portland")
     f.press("Enter")
     app.page.wait_for_timeout(300)
-    cell(app, "lib-list", 0, "name").click()
+    cell(app, "lib-list", 0, "name").click()          # a click shows it …
     app.wait_idle()
-    # what the button adds: the material picked on the left, named under the tables
-    assert "Concrete" in app.page.locator("#lib-picked").inner_text()
-    assert app.page.locator("#lib-select").inner_text() == "Add to the deck as M2"
-    assert not app.page.locator("#lib-select").is_disabled()
     assert len(rows(app, "lib-comp")) > 3
-    # the action bar sits under both tables
+    assert app.page.locator("#lib-select").is_disabled()
+    tick(app, "lib-list", 0)                           # … a tick picks it for the buttons
+    assert "Concrete" in app.page.locator("#lib-picked").inner_text()
+    assert app.page.locator("#lib-select").inner_text() == "Add to Deck as M2"
+    assert not app.page.locator("#lib-select").is_disabled()
+    # the buttons sit under both tables: a third each, New material under them
+    acts = [app.box(f"#{i}") for i in ("lib-dup", "lib-del", "lib-select")]
     assert app.box("#lib-select")["y"] > app.box("#lib-comp")["y"] + app.box("#lib-comp")["height"]
+    assert max(abs(b["width"] - acts[0]["width"]) for b in acts) < 2
+    assert len({round(b["y"]) for b in acts}) == 1
+    new = app.box("#nm-new")
+    assert new["y"] > acts[0]["y"] + acts[0]["height"]
+    assert new["width"] > 2.8 * acts[0]["width"]
+    # the row ticks are squares about 90 % of the row's height
+    box = app.box("#lib-list td.dash-select-cell input")
+    row_h = app.box("#lib-list td.dash-select-cell")["height"]
+    assert abs(box["width"] - box["height"]) < 0.5 and 0.8 < box["height"] / row_h < 0.95
     app.page.locator("#lib-select").click()
     app.settle_editor()
     text = app.editor_text()
     assert re.search(r"^m2\s", text, re.M | re.I), text
     assert "Added M2" in app.status()
-    # the deck's materials: a table; the new one is picked and its nuclides shown
-    assert [r["name"].split(" ")[0] for r in rows(app, "mat-list")] == ["M1", "M2"]
+    # the deck's materials: a table (number, name) with a single pick; the new one is
+    # picked, said under the table
+    assert [r["card"] for r in rows(app, "mat-list")] == ["M1", "M2"]
     assert app.prop("mat-select", "data") == 2
+    assert app.prop("mat-list", "selected_row_ids") == [2]
+    assert "selected M2 · Concrete" in app.page.locator("#mat-picked").inner_text()
+    # its name is the M card's $ comment: edit it in the table
+    edit_cell(app, "mat-list", 1, "label", "Concrete wall")
+    assert re.search(r"^M2 .*\$ Concrete wall$", app.editor_text(), re.M | re.I)
+    assert "M2 · Concrete wall" in app.page.locator("#mat-picked").inner_text()
     # Cell assignments: the void cells, all of them, get M2 at the library's density
     assert app.prop("ca-rho", "value") == pytest.approx(2.3, rel=0.05)
     app.page.locator("#ca-section").evaluate("e => e.scrollIntoView({block: 'start'})")
-    app.pick("ca-mat", "void")
-    app.page.keyboard.press("Escape")
-    app.wait_idle()
+    menu_filter(app, "ca-table", "material", "void")
     shown = rows(app, "ca-table")
     assert shown and all(r["material"] == "void" for r in shown)
     live = [r["cell"] for r in shown if r["kind"] == "cell"]
     app.page.locator("#ca-all").click()
     app.wait_idle()
     assert app.prop("ca-table", "selected_row_ids") == [r["id"] for r in shown]
+    picked = app.page.locator("#ca-count").inner_text()
+    assert picked.startswith("You have selected cell") and "M2 · Concrete wall" in picked
     app.page.locator("#ca-go").click()
     app.settle_editor()
     text = app.editor_text()
@@ -73,9 +108,10 @@ def test_material_library_into_deck(app):
     # the filter now shows no void cell; Make void on the M2 cells puts them back
     assert rows(app, "ca-table") == []
     app.page.locator("#ca-section").evaluate("e => e.scrollIntoView({block: 'start'})")
-    app.pick("ca-mat", "M2")
-    app.page.keyboard.press("Escape")
-    app.wait_idle()
+    menu_filter(app, "ca-table", "material", "M2 · Concrete wall")   # void or M2
+    assert "void, M2" in app.prop("ca-table", "filter_query")
+    assert sorted(r["cell"] for r in rows(app, "ca-table")) == sorted(live)
+    menu_filter(app, "ca-table", "material", "void")                 # (a click: off again)
     assert sorted(r["cell"] for r in rows(app, "ca-table")) == sorted(live)
     app.page.locator("#ca-all").click()
     app.wait_idle()
@@ -107,10 +143,12 @@ def test_material_user_copy_edit(app):
     edit_cell(app, "lib-list", k, "name", "Renamed")
     assert rows(app, "lib-list")[k]["name"] == first["name"]
     assert "built in" in app.page.locator("#lib-msg").inner_text()
-    cell(app, "lib-list", k, "name").click()
-    app.wait_idle()
+    tick(app, "lib-list", k)
     app.page.locator("#lib-dup").click()
     app.wait_idle()
+    assert app.prop("lib-list", "selected_row_ids") == [first["id"]]   # (ticks stay put)
+    tick(app, "lib-list", [r["id"] for r in rows(app, "lib-list")].index(first["id"]))
+    assert app.prop("lib-list", "selected_row_ids") == []
     mine = next(r for r in rows(app, "lib-list") if r["user"] == "yes")
     i = rows(app, "lib-list").index(mine)
     # name and density are edited in the list itself
@@ -119,8 +157,23 @@ def test_material_user_copy_edit(app):
     i = [r["name"] for r in rows(app, "lib-list")].index("My test material")
     edit_cell(app, "lib-list", i, "rho", "2.5")
     assert next(r for r in rows(app, "lib-list") if r["name"] == "My test material")["rho"] == 2.5
+    # your own material's composition: add a nuclide in the empty last row
     cell(app, "lib-list", i, "name").click()
     app.wait_idle()
+    comp = rows(app, "lib-comp")
+    assert comp[-1]["key"] == "new" and not comp[-1]["nuclide"]
+    last = len(comp) - 1
+    for col, v in (("nuclide", "B-10"), ("w", "0.01")):
+        c = cell(app, "lib-comp", last, col)
+        c.dblclick()
+        app.page.keyboard.press("Control+A")
+        app.page.keyboard.type(v)
+        app.page.keyboard.press("Enter")
+        app.wait_idle()
+    comp = rows(app, "lib-comp")
+    assert any(r["nuclide"] == "B-10" and float(r["w"]) == pytest.approx(0.01) for r in comp)
+    assert comp[-1]["key"] == "new"
+    tick(app, "lib-list", [r["name"] for r in rows(app, "lib-list")].index("My test material"))
     app.page.locator("#lib-del").click()
     app.wait_idle()
     assert not any(r["name"] == "My test material" for r in rows(app, "lib-list"))
@@ -259,13 +312,14 @@ def test_source_cards_and_distributions(app):
 
 
 def add_radionuclide(app, name):
-    """Filter the catalog table to ``name`` and click its row."""
+    """Filter the catalog table to ``name`` and tick its row (again: untick it)."""
     f = app.page.locator('#dk-catalog th.dash-filter[data-dash-column="nuclide"] input[type=text]')
     f.fill(name)
     f.press("Enter")
     app.page.wait_for_timeout(300)
-    app.page.locator('#dk-catalog td[data-dash-column="nuclide"]').filter(
-        has=app.page.get_by_text(name, exact=True)).first.click()
+    app.page.locator('#dk-catalog tr').filter(
+        has=app.page.get_by_text(name, exact=True)).first.locator(
+        "td.dash-select-cell input").click()
     app.wait_idle()
 
 
@@ -276,8 +330,20 @@ def test_decay_source(app):
     assert "γ" in co["emits"] and "β⁻" in co["emits"] and co["hl"].endswith(" y")
     add_radionuclide(app, "Co-60")
     assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
-    add_radionuclide(app, "Co-60")                     # twice: still one row
+    add_radionuclide(app, "Cs-137")
+    assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60", "Cs-137"]
+    add_radionuclide(app, "Cs-137")                    # unticked: out of the source
     assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
+    # the Emits column filters with a menu in the table's filter row
+    f = app.page.locator('#dk-catalog th.dash-filter[data-dash-column="nuclide"] input[type=text]')
+    f.fill("")
+    f.press("Enter")
+    menu_filter(app, "dk-catalog", "emits", "α")
+    assert app.prop("dk-catalog", "filter_query") == '{emits} contains "α"'
+    shown = app.page.locator('#dk-catalog td[data-dash-column="emits"]').all_inner_texts()
+    assert shown and all("α" in x for x in shown)
+    menu_filter(app, "dk-catalog", "emits")
+    assert not app.prop("dk-catalog", "filter_query")
     # the catalog is beside the source's table, not above it
     assert app.box("#dk-nucs")["x"] > app.box("#dk-catalog")["x"] + 100
     assert app.visible("#dk-plot")
@@ -301,21 +367,26 @@ def test_decay_source_as_a_histogram(app):
     assert names == ["photons lines"]
     app.radio("dk-spectrum", "Histogram")
     assert app.visible("#dk-bins-box")
-    bins = app.page.locator("#dk-bins")
-    bins.fill("30")
-    bins.press("Enter")
+    # binned on an energy binning of Modifiers › Binning (its bins that hold something)
+    assert app.prop("dk-binning", "value") == "Energy photon 50 log 0.01 to 10 MeV"
+    assert all("Energy" in o["value"] for o in app.prop("dk-binning", "options"))
+    app.pick("dk-binning", "Energy decades")
     app.wait_idle(600)
     names = [t["name"] for t in app.prop("dk-plot", "figure")["data"]]
-    assert names == ["photons: 30 bins", "photons lines (binned)"]
-    app.radio("dk-spacing", "Linear")
+    assert names == ["photons: 4 bins", "photons lines (binned)"], names
     app.page.locator("#dk-write").click()
     app.page.wait_for_timeout(500)
     app.wait_idle()
     app.settle_editor()
     text = app.editor_text()
-    assert "30-bin histogram (linear)" in text, text
+    assert "4-bin histogram (Energy decades 1e-9 to 20 MeV)" in text, text
     si = re.search(r"^SI(\d+) H\b", text, re.M)
     assert si and re.search(rf"^SDEF\b.*ERG=D{si.group(1)}", text, re.M | re.I), text
+    # the binnings are made in Modifiers: a button goes there
+    app.page.locator("#dk-to-binning").click()
+    app.wait_idle()
+    assert app.prop("panel-tabs", "data") == "Modifiers"
+    assert app.prop("mod-kind", "value") == "binning"
 
 
 def test_decay_source_cancel_keeps_deck(app):
@@ -355,11 +426,27 @@ def test_decay_from_cell(app):
 
 
 def test_source_card_field(app):
+    text = app.editor_text()
+    text = re.sub(r"(?im)^mode .*$", "mode n p", text)
+    text = re.sub(r"(?im)^sdef .*$", "sdef pos=0 0 0 erg=14 par=p", text)
+    app.set_editor(text)
     app.tab("Source")
-    on = app.page.locator('#cards-Sources .card-block[open]').first
-    assert on.count()
-    # NPS sits under Physics? the SDEF card is the open one here
-    assert "SDEF" in app.page.locator("#cards-Sources").inner_text()
+    # the cards start closed, SDEF too (it is in the deck)
+    assert app.page.locator('#cards-Sources .card-block[open]').count() == 0
+    sdef = block(app, "Sources", "SDEF")
+    sdef.locator("summary").click()
+    # PAR: picked from the MODE particles, named as on MODE
+    par = sdef.locator('button[id*=\'"f":"PAR"\']')
+    par.click()
+    pop = app.page.locator(".dash-dropdown-content").last
+    opts = pop.locator(".dash-dropdown-option").all_inner_texts()
+    assert sorted(o.strip() for o in opts) == ["n · neutron", "p · photon"], opts
+    pop.locator(".dash-dropdown-option").filter(has_text="n · neutron").click()
+    app.page.keyboard.press("Escape")
+    app.settle_editor()
+    assert re.search(r"^sdef\b.*par=p n\b", app.editor_text(), re.M | re.I), app.editor_text()
+    # the deck changed and the cards were drawn again: SDEF's block stays open
+    assert block(app, "Sources", "SDEF").evaluate("d => d.open")
 
 
 # ------------------------------------------------------------------ Physics / VR
@@ -570,8 +657,11 @@ def test_arbitrary_source_variables_write_and_link(app, tmp_path):
     ss_input(app, "ss-seed", 3)
     out = tmp_path / "d.rssa"
     ss_input(app, "ss-out", out)
+    assert "198 kB on disk" in app.page.locator("#ss-n-size").inner_text()
     app.page.locator("#ss-write").click()
-    app.wait_idle(500)
+    app.page.wait_for_function("() => /Wrote/.test(document.querySelector('#ss-msg')"
+                               ".innerText)", timeout=30000)
+    app.wait_idle(300)
     assert "Wrote d.rssa: 2,048 particles" in app.page.locator("#ss-msg").inner_text()
     raw = out.read_bytes()
     assert raw[4:12] == b"SF_00001"

@@ -115,3 +115,14 @@ def test_overlaps_and_voids():
     assert names == ["m1", "m2", "void", "overlap"], names
     assert "overlap" in sv.at(0, 0.0, 0.0) and "cells overlap" in sv.at(0, 0.0, 0.0)
     assert sv.at(0, 10.0, 0.0).endswith("cell 3 · void")
+
+
+def test_material_names_in_the_legend_and_read_out():
+    """A material named in the deck (the M card's $ comment, or the comment line above
+    it) is called by its name; one without a name by its number."""
+    deck = PINS.replace("m1 92235 1", "c UO2 fuel\nm1 92235 1").replace(
+        "m3 1001 2 8016 1", "m3 1001 2 8016 1 $ water")
+    sv = slices.SliceView(deck)
+    fig = sv.figure([{"n": [0, 0, 1], "f": 0.5, "k": 1}])
+    assert [t["name"] for t in fig["data"] if t["type"] == "scatter"] == ["UO2 fuel", "m2", "water"]
+    assert "cell 20 · UO2 fuel 10.4 g/cm³" in sv.at(0, 1.26, 0.0)

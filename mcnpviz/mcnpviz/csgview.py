@@ -237,7 +237,7 @@ class CSGGeometry(TriangleGeometry):
             return f"cell {cid} (void)"
         rho = "" if c.density is None else (f", {-c.density:g} g/cm³" if c.density < 0
                                             else f", {c.density:g} atoms/b·cm")
-        return f"cell {cid}, mat {c.mat}{rho}"
+        return f"cell {cid}, {self.model.material_label(c.mat, 'mat {}')}{rho}"
 
     def color(self, cid) -> str:
         c = self.model.cells[cid]
@@ -251,7 +251,7 @@ class CSGGeometry(TriangleGeometry):
             groups.setdefault(m, []).append(cid)
         out = []
         for m in sorted(groups, key=lambda x: (x == 0, x)):
-            name = "void" if m == 0 else f"mat {m}"
+            name = "void" if m == 0 else self.model.material_label(m, "mat {}")
             col = "#e1e0d9" if m == 0 else self.mat_color.get(m, OTHER)
             out.append((name, col, [(str(c), f"cell {c}", col) for c in groups[m]]))
         return out

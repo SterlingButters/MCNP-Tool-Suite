@@ -29,8 +29,9 @@ ISO_COLUMNS = [
     {"name": "Neutron table", "id": "pick", "presentation": "dropdown", "editable": True},
     {"name": "Photon", "id": "ptable"},
 ]
-MAT_LIST_COLUMNS = [{"name": "Material", "id": "name"}, {"name": "ρ g/cm³", "id": "used"},
-                    {"name": "MT", "id": "sab"}]
+MAT_LIST_COLUMNS = [{"name": "M", "id": "card"},
+                    {"name": "Name", "id": "label", "editable": True},
+                    {"name": "ρ g/cm³", "id": "used"}, {"name": "MT", "id": "sab"}]
 KWLIB_COLUMNS = [{"name": "Tables", "id": "label"}, {"name": "M-card keyword", "id": "kw"},
                  {"name": "Library", "id": "pick", "presentation": "dropdown", "editable": True}]
 
@@ -38,7 +39,7 @@ KWLIB_COLUMNS = [{"name": "Tables", "id": "label"}, {"name": "M-card keyword", "
 # names and densities of your own materials are edited in the table; built-ins are read-only
 LIB_LIST_COLUMNS = [{"name": "Material", "id": "name", "editable": True},
                     {"name": "ρ g/cm³", "id": "rho", "type": "numeric", "editable": True}]
-LIB_COMP_COLUMNS = [{"name": "Nuclide", "id": "nuclide", "editable": False},
+LIB_COMP_COLUMNS = [{"name": "Nuclide", "id": "nuclide", "editable": True},    # (the last row)
                     {"name": "ZAID", "id": "zaid", "editable": False},
                     {"name": "Weight frac.", "id": "w", "editable": True},
                     {"name": "Atom frac.", "id": "a", "editable": True}]
@@ -60,12 +61,14 @@ def material_library_section():
                   placeholder="Composition filter, e.g.  Fe >= 0.5, B-10 > 1e-3 atom, Gd > 0"),
         html.Div(f"{n} materials", id="lib-filter-msg", className="muted status-line"),
         html.Div([
-            # the library on the left (click a row; edit your own materials' names and
-            # densities in place), the picked material's composition on the right
+            # the library on the left (click a row to see it, tick rows to act on them;
+            # edit your own materials' names and densities in place), the composition of
+            # the one clicked on the right
             html.Div([html.Div(className="lib-head"),
                       table("lib-list", LIB_LIST_COLUMNS, fit=True, filter_action="native",
                             filter_options={"case": "insensitive"}, sort_action="native",
-                            page_action="none", editable=True,
+                            page_action="none", editable=True, row_selectable="multi",
+                            selected_rows=[], selected_row_ids=[],
                             style_cell_conditional=[{"if": {"column_id": "rho"},
                                                      "width": "28%"}],
                             style_data_conditional=LIB_LIST_STYLE)], className="lib-left"),
@@ -77,44 +80,33 @@ def material_library_section():
                           style_data_conditional=[
                               {"if": {"filter_query": '{kind} = "element"'}, "fontWeight": 600},
                               {"if": {"filter_query": '{kind} = "isotope"',
-                                      "column_id": "nuclide"}, "paddingLeft": "22px"}]),
+                                      "column_id": "nuclide"}, "paddingLeft": "22px"},
+                              {"if": {"filter_query": '{kind} = "new"'},
+                               "background": "var(--tinted)"}]),
                     html.Div(id="lib-notes", className="hint"),
                     html.Details([html.Summary("Source"),
                                   html.Div(id="lib-about", className="muted source")],
                                  id="lib-about-box", style=HIDE)], className="lib-body"),
             ], className="lib-right"),
         ], className="lib-split lib-align"),
-                html.Div([
-                    dcc.Input(id="lib-ins-nuc", placeholder="B-10, 5010 or B", className="lib-nuc"),
-                    dcc.Input(id="lib-ins-val", type="number", min=0, max=1, placeholder="fraction",
-                              className="lib-val"),
-                    dcc.RadioItems(id="lib-ins-basis", value="w", inline=True, className="segmented",
-                                   options=[{"label": "weight", "value": "w"},
-                                            {"label": "atom", "value": "a"}]),
-                    html.Button("Insert", id="lib-insert"),
-                ], id="lib-insert-row", className="row lib-under", style=HIDE),
-        # the picked material as the deck would get it: under both tables
+        # the material shown on the right as the deck would get it: under both tables
         html.Div(id="lib-card"),
-        # what to do with the material picked on the left: always here, under both tables
+        # what to do with the materials ticked on the left: always here, under both tables
         html.Div([
+            html.Div("Tick materials in the list to duplicate, delete or add them",
+                     id="lib-picked", className="muted fine"),
             html.Div([
-                html.Span("Selected in the library:", className="muted"),
-                html.B("none: click a row above", id="lib-picked", className="grow lib-picked"),
-                html.Button("New material", id="nm-new",
-                            title="Your own material from nuclides on the chart of nuclides, "
-                                  "optionally decayed for a time"),
                 html.Button("Duplicate", id="lib-dup", disabled=True,
-                            title="Copy it into your own materials, to edit"),
+                            title="Copy the ticked materials into your own, to edit"),
                 html.Button("Delete", id="lib-del", disabled=True,
-                            title="Delete one of your own materials"),
-            ], className="row"),
-            html.Div([
-                html.Span("Cells get it in Cell assignments below", className="muted"),
-                html.Span(className="grow"),
-                html.Button("Add to the deck", id="lib-select", disabled=True,
-                            className="primary lib-add",
-                            title="Write the selected library material as the deck's next M card"),
-            ], className="row"),
+                            title="Delete the ticked materials that are your own"),
+                html.Button("Add to Deck", id="lib-select", disabled=True, className="primary",
+                            title="Write the ticked library materials as the deck's next M "
+                                  "cards"),
+            ], className="lib-acts"),
+            html.Button("New material", id="nm-new", className="lib-new",
+                        title="Your own material from nuclides on the chart of nuclides, "
+                              "optionally decayed for a time"),
         ], className="lib-actions"),
         html.Div(id="lib-msg", className="muted status-line"),
         materials_new.editor(),
@@ -134,13 +126,16 @@ def panel():
         section(
             "Materials in the deck",
             html.Div([
-                html.Div([html.Div(className="lib-head"),
+                html.Div([html.Div(className="lib-head"), html.Div([
                           table("mat-list", MAT_LIST_COLUMNS, fit=True, page_action="none",
                                 filter_action="native", sort_action="native",
+                                row_selectable="single", selected_rows=[],
+                                selected_row_ids=[], editable=True,
                                 style_cell_conditional=[
                                     {"if": {"column_id": c}, "width": w}
-                                    for c, w in (("name", "46%"), ("used", "26%"),
-                                                 ("sab", "28%"))])],
+                                    for c, w in (("card", "15%"), ("label", "37%"),
+                                                 ("used", "24%"), ("sab", "24%"))]),
+                          html.Div(id="mat-picked", className="muted fine")])],
                          className="lib-left mat-left"),
                 html.Div([
                     html.Div(html.Span(id="mat-meta", className="muted"),
@@ -249,24 +244,32 @@ def _material_row(m: dict, text: str = "") -> dict:
         where = f"{-rho:g}" if rho < 0 else f"{rho:g} at/b·cm"
     else:
         where = "varies"
-    name = m["card"] + (f" · {m['label']}" if m.get("label") else "")
     mt = cardio.get(text or "", f"MT{m['id']}") or []
-    return {"id": m["id"], "name": name, "used": where, "sab": " ".join(mt)}
+    return {"id": m["id"], "card": m["card"], "label": m.get("label") or "", "used": where,
+            "sab": " ".join(mt)}
+
+
+def material_name(m: dict) -> str:
+    """'M1 · light water' (the M card and its name, when it has one)."""
+    return m["card"] + (f" · {m['label']}" if m.get("label") else "")
 
 
 @callback(Output("mat-list", "data"), Output("mat-select", "data"),
-              Output("mat-list", "style_data_conditional"),
-              State("editor", "value"), State("study-preview", "value"),
-              Input("mat-list", "active_cell"),
-              State("mat-select", "data"), State("mat-list", "data"), Input(VIEW, "data"), prevent_initial_call=True)
-def material_list(text_, preview_, cell, current, before, _view):
-    """The deck's materials; a click picks one (the right half shows it). Keeps the pick;
-    a material that just appeared (Add, or typed) is picked."""
+          Output("mat-list", "selected_rows"), Output("mat-list", "selected_row_ids"),
+          Output("mat-list", "style_data_conditional"), Output("mat-picked", "children"),
+          State("editor", "value"), State("study-preview", "value"),
+          Input("mat-list", "selected_row_ids"),
+          State("mat-select", "data"), State("mat-list", "data"), Input(VIEW, "data"),
+          prevent_initial_call=True)
+def material_list(text_, preview_, ticked, current, before, _view):
+    """The deck's materials; the one ticked is picked (the right half shows it, Cell
+    assignments gives it to cells). Keeps the pick; a material that just appeared (Add,
+    or typed) is picked."""
     model = deck_model(text_, preview_)
     mats = (model or {}).get("materials", [])
     ids = [m["id"] for m in mats]
-    if ctx.triggered_id == "mat-list" and cell and cell.get("row_id") in ids:
-        current = cell["row_id"]
+    if ctx.triggered_id == "mat-list" and ticked and ticked[0] in ids:
+        current = ticked[0]
     else:
         new = [i for i in ids if i not in {r["id"] for r in before or []}]
         if before and len(new) == 1:
@@ -275,7 +278,30 @@ def material_list(text_, preview_, cell, current, before, _view):
     style = TABLE_STYLE["style_data_conditional"] + (
         [{"if": {"filter_query": f"{{id}} = {current}"}, "background": "var(--selected)",
           "fontWeight": 500}] if current is not None else [])
-    return [_material_row(m, text_) for m in mats], current, style
+    rows = [_material_row(m, text_) for m in mats]
+    pos = [i for i, r in enumerate(rows) if r["id"] == current]
+    m = next((x for x in mats if x["id"] == current), None)
+    picked = (f"You have selected {material_name(m)} for the cell assignments below"
+              if m else "No materials in the deck yet: add some from the library above")
+    return rows, current, pos, ([current] if pos else []), style, picked
+
+
+@callback(Output("card-edit", "data", allow_duplicate=True),
+          Input("mat-list", "data_timestamp"), State("mat-list", "data"),
+          State("mat-list", "data_previous"), State("editor", "value"),
+          prevent_initial_call=True)
+def rename(_ts, data, previous, text):
+    """A Name typed in the list: the M card's $ comment (empty: removed)."""
+    for row, old in zip(data or [], previous or []):
+        if row.get("id") == old.get("id") and row.get("label") != old.get("label"):
+            name = (row.get("label") or "").strip()
+            try:
+                new = deck.set_card_comment(text or "", "materials", int(row["id"]), name)
+            except ValueError as e:
+                return {"text": text, "message": f"✕ {e}"}
+            return {"text": new, "message": (f"M{row['id']}: $ {name}" if name
+                                              else f"M{row['id']}: name removed")}
+    raise PreventUpdate
 
 
 def _zas(m: dict) -> list:
@@ -470,16 +496,27 @@ def library_list(query, _version):
     return rows, msg, "mono"
 
 
+NEW_ROW = {"key": "new", "kind": "new", "nuclide": "", "zaid": "", "w": "", "a": ""}
+
+
 def _changed_row(data, previous):
-    """(key, column, new value) of the one cell the user edited, or ('removed', key)."""
+    """What the user did in the composition table: ("removed", key), ("edit", key,
+    (column, value)), ("new", nuclide, (basis, value)) (the empty last row filled in:
+    None while it lacks a nuclide or a fraction) or None (nothing that changes it)."""
     prev = {r["key"]: r for r in previous or []}
     now = {r["key"]: r for r in data or []}
-    gone = [k for k in prev if k not in now]
+    gone = [k for k in prev if k not in now and k != "new"]
     if gone:
         return ("removed", gone[0], None)
+    r = now.get("new")
+    if r is not None and any(str(r.get(c) or "") != str((prev.get("new") or {}).get(c) or "")
+                             for c in ("nuclide", "w", "a")):
+        nuc = (r.get("nuclide") or "").strip()
+        col = next((c for c in ("w", "a") if str(r.get(c) or "").strip()), None)
+        return ("new", nuc, (col, r.get(col))) if nuc and col else ("new", None, None)
     for k, r in now.items():
         for col in ("w", "a"):
-            if k in prev and str(r.get(col)) != str(prev[k].get(col)):
+            if k in prev and k != "new" and str(r.get(col)) != str(prev[k].get(col)):
                 return ("edit", k, (col, r.get(col)))
     return None
 
@@ -503,12 +540,16 @@ def _list_edited() -> bool:
     return any(t["prop_id"] == "lib-list.data_timestamp" for t in ctx.triggered or [])
 
 
-def library_edit(trig, cell, sel, version, list_data, list_prev, data, previous,
-                 ins_nuc, ins_val, ins_basis):
-    """The one writer of the library: selection, duplicate, delete, rename and density
-    (typed in the list), composition edits (cell edits and row deletes) and inserts.
-    Saving is immediate. Returns (selection, version, message); raises PreventUpdate
-    when nothing changed."""
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'s' if n != 1 else ''}"
+
+
+def library_edit(trig, cell, sel, version, list_data, list_prev, data, previous, ticked):
+    """The one writer of the library: the material shown (a clicked row), duplicate and
+    delete (of the ticked rows), rename and density (typed in the list) and composition
+    edits (cell edits, row deletes and the empty last row filled in). Saving is
+    immediate. Returns (shown material, version, message); raises PreventUpdate when
+    nothing changed."""
     bump = (version or 0) + 1
     m = matdb.get(sel)
     try:
@@ -538,20 +579,34 @@ def library_edit(trig, cell, sel, version, list_data, list_prev, data, previous,
             if not cell or not cell.get("row_id") or cell["row_id"] == sel:
                 raise PreventUpdate
             return cell["row_id"], no_update, ""
-        if trig == "lib-dup" and m:
-            new = matdb.duplicate(sel)
-            return new, bump, (f"Duplicated as '{matdb.get(new)['name']}': yours to edit (name "
-                               "and density in the list, fractions on the right)")
-        if trig == "lib-del" and m:
-            matdb.delete(sel)
-            return None, bump, f"Deleted '{m['name']}'"
+        items = [x for x in (matdb.get(i) for i in ticked or []) if x]
+        if trig == "lib-dup" and items:
+            new = [matdb.duplicate(x["id"]) for x in items]
+            names = ", ".join(f"'{matdb.get(i)['name']}'" for i in new)
+            return new[-1], bump, f"Duplicated as {names}: yours to edit"
+        if trig == "lib-del" and items:
+            own = [x for x in items if not x["builtin"]]
+            for x in own:
+                matdb.delete(x["id"])
+            msg = "Deleted " + ", ".join(f"'{x['name']}'" for x in own)
+            if len(own) < len(items):
+                msg += f" · {_plural(len(items) - len(own), 'built-in material')} kept"
+            return (None if sel in {x["id"] for x in own} else sel), bump, msg
         if m is None or m["builtin"]:
             raise PreventUpdate                      # a built-in's composition: read-only
         if trig == "lib-comp":
             change = _changed_row(data, previous)
             if change is None:
-                raise PreventUpdate
+                return no_update, bump, no_update    # (a typed nuclide name: put back)
             kind, key, val = change
+            if kind == "new":
+                if key is None:
+                    raise PreventUpdate              # half typed: wait for the rest
+                col, raw = val
+                rows = matdb.insert(m["rows"], key, float(raw), col)
+                matdb.update(sel, rows=rows)
+                return no_update, bump, (f"Added {key}; the rest was scaled to "
+                                         f"{1 - float(raw):g}" if m["rows"] else f"Added {key}")
             if kind == "removed":
                 rows = matdb.remove(m["rows"], int(key))
                 msg = f"Removed {matdb.label(int(key))}"
@@ -561,12 +616,6 @@ def library_edit(trig, cell, sel, version, list_data, list_prev, data, previous,
                 msg = "Set; the other constituents were scaled so the fractions sum to 1"
             matdb.update(sel, rows=rows)
             return no_update, bump, msg
-        if trig == "lib-insert":
-            if not ins_nuc or ins_val is None:
-                return no_update, no_update, "Give a nuclide and a fraction to insert"
-            rows = matdb.insert(m["rows"], ins_nuc, float(ins_val), ins_basis or "w")
-            matdb.update(sel, rows=rows)
-            return no_update, bump, f"Inserted {ins_nuc.strip()}; the rest was scaled to {1 - float(ins_val):g}"
     except (TypeError, ValueError) as err:
         return no_update, bump, f"✕ {err}"           # bump re-renders, undoing the bad edit
     raise PreventUpdate
@@ -575,24 +624,21 @@ def library_edit(trig, cell, sel, version, list_data, list_prev, data, previous,
 @callback(Output("lib-sel", "data"), Output("lib-version", "data"), Output("lib-msg", "children"),
               Output("lib-source", "children"), Output("lib-comp", "data"),
               Output("lib-comp", "editable"), Output("lib-comp", "row_deletable"),
-              Output("lib-insert-row", "style"), Output("lib-notes", "children"),
-              Output("lib-dup", "disabled"), Output("lib-del", "disabled"),
-              Output("lib-select", "disabled"), Output("lib-select", "children"),
-              Output("lib-picked", "children"),
-              Output("lib-card", "children"), Output("lib-about", "children"),
-              Output("lib-about-box", "style"), Output("lib-list", "style_data_conditional"),
+              Output("lib-notes", "children"), Output("lib-card", "children"),
+              Output("lib-about", "children"), Output("lib-about-box", "style"),
+              Output("lib-list", "style_data_conditional"),
               Input("lib-list", "active_cell"), Input("lib-list", "data_timestamp"),
               Input("lib-dup", "n_clicks"), Input("lib-del", "n_clicks"),
-              Input("lib-comp", "data_timestamp"),
-              Input("lib-insert", "n_clicks"), State("editor", "value"), State("study-preview", "value"),
+              Input("lib-comp", "data_timestamp"), State("editor", "value"),
+              State("study-preview", "value"),
               State("lib-sel", "data"), State("lib-version", "data"),
               State("lib-list", "data"), State("lib-list", "data_previous"),
               State("lib-comp", "data"), State("lib-comp", "data_previous"),
-              State("lib-ins-nuc", "value"), State("lib-ins-val", "value"),
-              State("lib-ins-basis", "value"), Input(VIEW, "data"), prevent_initial_call=True)
-def material_library(cell, _list_ts, _dup, _del, _ts, _ins, text_, preview_, sel, version, list_data,
-                     list_prev, data, previous, ins_nuc, ins_val, ins_basis, _view):
-    """Edits and the right-hand view in one callback (the selection is both shown and
+              State("lib-list", "selected_row_ids"), Input(VIEW, "data"),
+              prevent_initial_call=True)
+def material_library(cell, _list_ts, _dup, _del, _ts, text_, preview_, sel, version, list_data,
+                     list_prev, data, previous, ticked, _view):
+    """Edits and the right-hand view in one callback (the material shown is both shown and
     changed here)."""
     model = deck_model(text_, preview_)
     trig = ctx.triggered_id
@@ -600,7 +646,7 @@ def material_library(cell, _list_ts, _dup, _del, _ts, _ins, text_, preview_, sel
     if trig not in (None, "deck-model"):
         try:
             out_sel, out_ver, msg = library_edit(trig, cell, sel, version, list_data, list_prev,
-                                                 data, previous, ins_nuc, ins_val, ins_basis)
+                                                 data, previous, ticked)
         except PreventUpdate:
             if trig == "lib-comp" or (trig == "lib-list" and _list_edited()):
                 raise
@@ -608,19 +654,31 @@ def material_library(cell, _list_ts, _dup, _del, _ts, _ins, text_, preview_, sel
     return (out_sel, out_ver, msg) + library_detail(out_sel, model)
 
 
+def _next_numbers(model, k: int) -> list:
+    """The k material numbers Add to Deck would use."""
+    ids = {x["id"] for x in (model or {}).get("materials", [])} | {0}
+    out, n = [], 1
+    while len(out) < k:
+        if n not in ids:
+            out.append(n)
+        n += 1
+    return out
+
+
 def library_detail(sel, model):
-    """The picked library material's composition and where it comes from."""
+    """The shown library material's composition and where it comes from."""
     base_style = TABLE_STYLE["style_data_conditional"] + LIB_LIST_STYLE
     m = matdb.get(sel)
     if m is None:
-        return (html.Span("Pick a material in the table on the left.", className="muted"),
-                [], False, False, HIDE, None, True, True, True, "Add to the deck",
-                "none: click a row above", None, None, HIDE, base_style)
+        return (html.Span("Click a material in the table on the left to see it.",
+                          className="muted"),
+                [], False, False, None, None, None, HIDE, base_style)
     model = model or {}
     own = not m["builtin"]
     rows = [{**r, "w": _frac(r["w"]), "a": _frac(r["a"])} for r in matdb.element_rows(m)]
-    ids = {x["id"] for x in model.get("materials", [])} | {0}
-    n = next(k for k in range(1, len(ids) + 2) if k not in ids)       # what Add will use
+    if own:
+        rows.append(dict(NEW_ROW))                   # type a nuclide here to add it
+    n = _next_numbers(model, 1)[0]
     taken = [x for x in model.get("materials", []) if x.get("library") == m["id"]]
     facts = [html.B(m["name"]),
              f"{m['density']:g} g/cm³" if m.get("density") else None,
@@ -643,18 +701,50 @@ def library_detail(sel, model):
                      "shown normalized.")
     if own:
         notes.append("Edit a weight or atom fraction (an element's row scales its isotopes); "
-                     "the others are rescaled so everything sums to 1. ✕ removes a row. Name "
-                     "and density: edit them in the list.")
+                     "the others are rescaled so everything sums to 1. ✕ removes a row. Add "
+                     "a nuclide in the empty last row: its name (B-10, 5010, or B for the "
+                     "natural element), then a weight or atom fraction. Name and density: "
+                     "edit them in the list.")
     if taken:
         notes.append("Already in the deck as " + ", ".join(f"M{x['id']}" for x in taken) + ".")
     about = " ".join(x for x in (m.get("notes"), m.get("comments")) if x)
     sel_style = base_style + [{"if": {"filter_query": f'{{id}} = "{m["id"]}"'},
                                "background": "var(--active)", "fontWeight": 500}]
-    picked = m["name"] + ("" if own else "  (built in)")
-    return (source, rows, own, own, {"display": "flex"} if own else HIDE,
-            " ".join(notes) or None, False, not own, False, f"Add to the deck as M{n}", picked,
+    return (source, rows, own, own, " ".join(notes) or None,
             card_preview("\n".join(deck.material_card(m, n))),
             about or None, {"display": "block"} if about else HIDE, sel_style)
+
+
+@callback(Output("lib-list", "selected_rows"), Output("lib-list", "selected_row_ids"),
+          Input("lib-list", "data"), State("lib-list", "selected_row_ids"),
+          prevent_initial_call=True)
+def keep_ticks(data, ids):
+    """The list changed (filter, edit, delete): the ticks stay on the same materials."""
+    keep = set(ids or [])
+    pos = [i for i, r in enumerate(data or []) if r["id"] in keep]
+    return pos, [data[i]["id"] for i in pos]
+
+
+@callback(Output("lib-picked", "children"), Output("lib-dup", "disabled"),
+          Output("lib-del", "disabled"), Output("lib-select", "disabled"),
+          Output("lib-select", "children"),
+          Input("lib-list", "selected_row_ids"), Input("lib-version", "data"),
+          State("editor", "value"), State("study-preview", "value"), Input(VIEW, "data"),
+          prevent_initial_call=True)
+def ticked(ids, _version, text_, preview_, _view):
+    """What the buttons under the library would act on: the ticked materials."""
+    items = [x for x in (matdb.get(i) for i in ids or []) if x]
+    if not items:
+        return ("Tick materials in the list to duplicate, delete or add them",
+                True, True, True, "Add to Deck")
+    nums = _next_numbers(deck_model(text_, preview_), len(items))
+    names = ", ".join(x["name"] for x in items[:4]) + (f" and {len(items) - 4} more"
+                                                         if len(items) > 4 else "")
+    own = [x for x in items if not x["builtin"]]
+    label = (f"Add to Deck as M{nums[0]}" if len(nums) == 1 else
+             f"Add {len(nums)} to Deck (M{nums[0]}–M{nums[-1]})")
+    return (f"You have ticked {_plural(len(items), 'material')}: {names}",
+            False, not own, False, label)
 
 
 # --------------------------------------------------------------------------- edits
@@ -662,7 +752,7 @@ def library_detail(sel, model):
 EDIT_INPUTS = dict(add_mat=Input("lib-select", "n_clicks"),
                    pick_n=Input("iso-table", "data_timestamp"),
                    pick_lib=Input("xs-libs", "data_timestamp"))
-EDIT_STATE = dict(mat=State("lib-sel", "data"), mat_id=State("mat-select", "data"),
+EDIT_STATE = dict(mats=State("lib-list", "selected_row_ids"), mat_id=State("mat-select", "data"),
                   n_rows=State("iso-table", "data"), n_prev=State("iso-table", "data_previous"),
                   l_rows=State("xs-libs", "data"), l_prev=State("xs-libs", "data_previous"))
 
@@ -670,10 +760,14 @@ EDIT_STATE = dict(mat=State("lib-sel", "data"), mat_id=State("mat-select", "data
 def edit(trig, prop, text, v):
     """The deck after this tab's edit ``trig`` (dispatch's outputs, by name), or None
     when the edit isn't this tab's."""
-    if trig == "lib-select" and v["mat"]:
-        item = matdb.get(v["mat"])
-        new, n = deck.add_material(text, item)
-        return {"text": new, "message": f"Added M{n} · {item['name']}"}
+    if trig == "lib-select" and v["mats"]:
+        added = []
+        for mid in v["mats"]:
+            item = matdb.get(mid)
+            if item is not None:
+                text, n = deck.add_material(text, item)
+                added.append(f"M{n} · {item['name']}")
+        return {"text": text, "message": "Added " + ", ".join(added)} if added else {}
     if trig not in ("iso-table", "xs-libs"):
         return None
     mat_id = v["mat_id"]

@@ -17,7 +17,7 @@ Pieces:
     emissions(atoms, particles)               {particle: Emission} (rates per second)
     cell_atoms(text, cell, volume)            atoms per nuclide in a cell, from its M card
                                               and density (natural elements expanded)
-    binned(emission, n_bins, spacing)        lines + continua as one histogram
+    binned(emission, binning)                lines + continua as one histogram on a library binning
     write_source(text, emissions, …)          the SDEF's PAR / ERG (and WGT) + SI/SP/DS
                                               cards (lines or histogram); the rest of the
                                               SDEF (position, direction) is left alone
@@ -295,40 +295,50 @@ def _merge_continuum(parts, n_bins=80):
     return grid, out
 
 
-def binned(em: Emission, n_bins: int = 100, spacing: str = "log"):
-    """The particle's lines and continua as one histogram: (edges MeV, rates /s per bin),
-    ``n_bins`` bins, log (equal-lethargy) or linear spacing, from just below the lowest
-    energy emitted to just above the highest. A line counts in the bin it falls in; a
-    continuum is shared out as if uniform within each of its own bins (what MCNP samples
-    from SI H). Continuum below the first edge goes into the first bin. None if there is
-    nothing to bin (SF Watt spectra stay analytic)."""
-    n_bins = max(1, int(n_bins or 1))
-    es = list(em.lines)
-    for edges, rates, _ in em.continuum:
-        edges, on = np.asarray(edges, float), np.flatnonzero(np.asarray(rates) > 0)
-        if len(on):                  # (a first bin from 0 starts at its upper edge)
-            es += [edges[on[0]] or edges[on[0] + 1], edges[on[-1] + 1]]
-    es = [float(e) for e in es if e > 0]
-    if not es:
-        return None
-    lo, hi = min(es) * (1 - 1e-6), max(es) * (1 + 1e-6)
-    if hi <= lo * 1.0001:            # one line: a narrow bin around it
-        lo, hi = lo * 0.999, hi * 1.001
-    grid = (np.geomspace(lo, hi, n_bins + 1) if spacing == "log"
-            else np.linspace(lo, hi, n_bins + 1))
-    out = np.zeros(n_bins)
+def bin_edges(binning: dict) -> np.ndarray:
+    """A binning of the modifier library (``library.binnings``: upper bounds in MeV, as
+    on an E card) as histogram edges: 0, then its bounds."""
+    b = sorted(float(x) for x in (binning or {}).get("bounds") or [])
+    if not b:
+        raise ValueError("the binning has no bounds")
+    return np.array(([0.0] if b[0] > 0 else []) + b)
+
+
+def binned(em: Emission, binning: dict):
+    """The particle's lines and continua as one histogram on a library ``binning``:
+    (edges MeV, rates /s per bin), the empty bins at both ends left out. A line counts in
+    the bin it falls in; a continuum is shared out as if uniform within each of its own
+    bins (what MCNP samples from SI H). Whatever lies above the binning's top goes into
+    its last bin. None if there is nothing to bin (SF Watt spectra stay analytic)."""
+    grid = bin_edges(binning)
+    n = len(grid) - 1
+    out = np.zeros(n)
     if em.lines:
         E = np.array(list(em.lines))
         R = np.array(list(em.lines.values()))
-        k = np.clip(np.searchsorted(grid, E, side="right") - 1, 0, n_bins - 1)
+        k = np.clip(np.searchsorted(grid, E, side="right") - 1, 0, n - 1)
         np.add.at(out, k, R)
     for edges, rates, _ in em.continuum:
         cum = np.concatenate([[0.0], np.cumsum(rates)])
         at = np.interp(grid, edges, cum)
         out += np.diff(at)
         out[0] += at[0]                       # below the first edge
-        out[-1] += cum[-1] - at[-1]           # (above the last: rounding only)
-    return grid, out
+        out[-1] += cum[-1] - at[-1]           # above the last
+    on = np.flatnonzero(out > 0)
+    if not len(on):
+        return None
+    lo, hi = on[0], on[-1] + 1
+    return grid[lo:hi + 1], out[lo:hi]
+
+
+def above(em: Emission, binning: dict) -> float:
+    """The share of the particle's emission rate above the binning's top."""
+    top = bin_edges(binning)[-1]
+    r = sum(v for E, v in em.lines.items() if E > top)
+    for edges, rates, _ in em.continuum:
+        cum = np.concatenate([[0.0], np.cumsum(rates)])
+        r += cum[-1] - float(np.interp(top, edges, cum))
+    return r / em.rate if em.rate else 0.0
 
 
 def emissions(atoms: dict[str, float], particles=("p",), positron_annihilation: bool = True,
@@ -486,18 +496,23 @@ def used_distributions(text: str) -> set[int]:
 TAG = "---- decay source"            # the first line of the comment block we write
 
 
-def _components(em: dict[str, "Emission"], spectrum: str, n_bins: int, spacing: str):
+def _components(em: dict[str, "Emission"], spectrum: str, binning: dict | None):
     """(particle, rate /s, kind L | H | W, data, label) per spectrum to write."""
+    if spectrum == "histogram" and not binning:
+        raise ValueError("pick the binning for the histogram")
     comps = []
     for p in ("p", "n", "e", "f", "a"):
         e = em.get(p)
         if e is None:
             continue
-        h = binned(e, n_bins, spacing) if spectrum == "histogram" else None
+        h = binned(e, binning) if spectrum == "histogram" else None
         if h is not None:
+            out = above(e, binning)
             comps.append((p, float(np.sum(h[1])), "H", h,
-                          f"{PARTICLES[p]}: {len(h[1])}-bin histogram ({spacing}) of "
-                          f"{len(e.lines)} lines" + (" + continuum" if e.continuum else "")))
+                          f"{PARTICLES[p]}: {len(h[1])}-bin histogram ({binning['name']}) "
+                          f"of {len(e.lines)} lines" + (" + continuum" if e.continuum else "")
+                          + (f"; {100 * out:.2g} % above its top, in its last bin"
+                             if out > 1e-6 else "")))
         elif e.lines:
             comps.append((p, sum(e.lines.values()), "L", sorted(e.lines.items()),
                           f"{PARTICLES[p]}: {len(e.lines)} lines"))
@@ -512,17 +527,17 @@ def _components(em: dict[str, "Emission"], spectrum: str, n_bins: int, spacing: 
 
 
 def energy_cards(em: dict[str, "Emission"], numbers, spectrum: str = "lines",
-                 n_bins: int = 100, spacing: str = "log"):
+                 binning: dict | None = None):
     """The SDEF keywords for particle and energy, the distribution cards they use and the
     components: ([(KEY, value)], [card lines], [(label, rate)]). ``numbers``: free
     distribution numbers to use, in order (``n_needed`` says how many).
     spectrum: "lines" writes every emission line (SI L) and each continuum as its own
-    histogram; "histogram" bins a particle's lines and continua together into
-    ``n_bins`` bins (``spacing`` log or linear) — one SI H per particle.
+    histogram; "histogram" bins a particle's lines and continua together on a library
+    ``binning`` (Modifiers › Binning, energy) — one SI H per particle.
     Several spectra become entries of one particle distribution (PAR=Dn, ERG=FPAR=Dm),
     weighted by their emission rates."""
     from ..deck import syntax
-    comps = _components(em, spectrum, n_bins, spacing)
+    comps = _components(em, spectrum, binning)
     numbers = list(numbers)
 
     def erg(kind, data, n):
@@ -551,13 +566,13 @@ def energy_cards(em: dict[str, "Emission"], numbers, spectrum: str = "lines",
     return kws, cards, [(c[4], c[1]) for c in comps]
 
 
-def n_needed(em, spectrum="lines", n_bins=100, spacing="log") -> int:
-    k = len(_components(em, spectrum, n_bins, spacing))
+def n_needed(em, spectrum="lines", binning=None) -> int:
+    k = len(_components(em, spectrum, binning))
     return 1 if k == 1 else 2 + k
 
 
 def write_source(text: str, em: dict[str, "Emission"], note: list[str] | None = None,
-                 spectrum: str = "lines", n_bins: int = 100, spacing: str = "log",
+                 spectrum: str = "lines", binning: dict | None = None,
                  wgt: bool = False) -> str:
     """The deck with its SDEF's particle and energy (PAR, ERG; WGT when ``wgt``) set to
     this decay source and the distributions they used replaced; everything else on the
@@ -566,8 +581,8 @@ def write_source(text: str, em: dict[str, "Emission"], note: list[str] | None = 
     from . import sdefedit
     drop = ["PAR", "ERG"] + (["WGT"] if wgt else [])
     base = sdefedit.set_keywords(text, drop, [], tag=TAG)
-    nums = sdefedit.free_numbers(base, n_needed(em, spectrum, n_bins, spacing))
-    kws, cards, comps = energy_cards(em, nums, spectrum, n_bins, spacing)
+    nums = sdefedit.free_numbers(base, n_needed(em, spectrum, binning))
+    kws, cards, comps = energy_cards(em, nums, spectrum, binning)
     total = sum(r for _, r in comps)
     if wgt:
         kws.append(("WGT", _fmt(total)))

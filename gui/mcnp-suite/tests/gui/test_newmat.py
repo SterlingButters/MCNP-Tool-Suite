@@ -32,6 +32,11 @@ def test_new_material_from_the_chart_decayed(app):
     app.wait_idle()
     assert app.visible("#nm-editor")
     # Z = snaps the view (N follows the valley of stability), and names show when zoomed in
+    lay = app.prop("nm-chart", "figure")["layout"]
+    # the chart stops at N 157 (the decay data's heaviest) and Z 118 (Og)
+    assert (lay["xaxis"]["maxallowed"], lay["yaxis"]["maxallowed"]) == (157.5, 118.5)
+    assert lay["xaxis"]["minallowed"] == lay["yaxis"]["minallowed"] == -0.5
+    assert [r["nuclide"] for r in app.prop("nm-parts", "data")] == [""]   # the row to type in
     _fill(app, "nm-z", 27)
     lay = app.prop("nm-chart", "figure")["layout"]
     x0, x1 = lay["xaxis"]["range"]
@@ -39,12 +44,24 @@ def test_new_material_from_the_chart_decayed(app):
     assert app.prop("nm-chart", "figure")["data"][0].get("texttemplate")
     _snap(app, 27, 33)
     _click_chart_centre(app)
-    assert [r["nuclide"] for r in app.prop("nm-parts", "data")] == ["Co-60"]
+    assert [r["nuclide"] for r in app.prop("nm-parts", "data")] == ["Co-60", ""]
     _snap(app, 26, 30)
     _click_chart_centre(app)
     rows = app.prop("nm-parts", "data")
-    assert [r["nuclide"] for r in rows] == ["Co-60", "Fe-56"]
+    assert [r["nuclide"] for r in rows] == ["Co-60", "Fe-56", ""]
     assert rows[0]["hl"].endswith(" y") and rows[1]["hl"] == "stable"
+    # or typed in the empty last row (an isomer: not on the chart); a new empty row follows
+    c = app.page.locator('#nm-parts td[data-dash-column="nuclide"]').nth(2)
+    c.dblclick()
+    app.page.keyboard.type("Tc-99m")
+    app.page.keyboard.press("Enter")
+    app.wait_idle()
+    rows = app.prop("nm-parts", "data")
+    assert [r["nuclide"] for r in rows] == ["Co-60", "Fe-56", "Tc-99m", ""]
+    assert rows[2]["hl"].endswith(" h")
+    app.page.locator('#nm-parts td.dash-delete-cell').nth(2).click()      # (✕: gone again)
+    app.wait_idle()
+    assert [r["nuclide"] for r in app.prop("nm-parts", "data")] == ["Co-60", "Fe-56", ""]
     # both outlined on the chart
     assert len(app.prop("nm-chart", "figure")["layout"]["shapes"]) == 2
     # the colour schemes
@@ -59,8 +76,7 @@ def test_new_material_from_the_chart_decayed(app):
     app.page.keyboard.type("4")
     app.page.keyboard.press("Enter")
     app.wait_idle()
-    _fill(app, "nm-name", "slurry 10days")
-    _fill(app, "nm-rho", "1.2")
+    _fill(app, "nm-name", "slurry 10days")                 # (no density: a cell's own)
     _fill(app, "nm-age", "10")
     pre = app.page.locator("#nm-preview").inner_text()
     assert "after 10 d" in pre and "Bq/g" in pre, pre

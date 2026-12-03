@@ -43,7 +43,9 @@ from ..ui.widgets import GRAPH_CONFIG, HIDE, num, row, segmented, table, text_in
 VIEW = "view-Sources"            # the Sources tab's view (app.py)
 
 PREVIEW_N = 16_384               # a power of 2: balanced for Sobol'
-MAX_N = 20_000_000
+MAX_N = 10_000_000_000           # (sampled and written a piece at a time)
+PIECE = 1 << 20                  # particles sampled and written at a time
+BIG_FILE = 50e9                  # bytes: above, the size is a warning
 PARTICLES = [("n", "neutron"), ("p", "photon"), ("e", "electron"), ("f", "positron"),
              ("h", "proton"), ("d", "deuteron"), ("t", "triton"), ("s", "helion"),
              ("a", "alpha"), ("|", "muon")]
@@ -242,7 +244,7 @@ def section():
                                          options=[{"label": f"{lab} ({k})", "value": k}
                                                   for k, lab in PARTICLES])),
             row("Particles", num("ss-n", 1_048_576, width="170px", min=1, max=MAX_N,
-                                 step=1), id="ss-n-row"),
+                                 step=1), id="ss-n-row", hint_id="ss-n-size"),
             row("Strength", num("ss-strength", 1, width="170px", min=0),
                 "every weight × this: e.g. the source's particles / s for tallies per "
                 "second"),
@@ -265,8 +267,10 @@ def section():
         html.Div(id="ss-report", className="detail"),
         dcc.Graph(id="ss-plot", config=GRAPH_CONFIG, style=HIDE),
         html.Div([text_input("ss-out", placeholder="output file"),
-                  html.Button("Write file", id="ss-write", className="primary")],
+                  html.Button("Write file", id="ss-write", className="primary"),
+                  html.Button("Stop", id="ss-stop", style=HIDE)],
                  className="row top-gap"),
+        dcc.Store(id="ss-job"), dcc.Interval(id="ss-poll", interval=700, disabled=True),
         html.Div(id="ss-msg", className="status-line"),
         html.Div([html.Button("Use in deck (SSR)", id="ss-use", disabled=True),
                   html.Span(id="ss-use-status", className="muted")], className="row top-gap"),
@@ -616,7 +620,65 @@ def preview(model, par, seed, strength, rng_kind, rng_fn, bias, _view, text, tab
     return report(smp, True), figure(smp), {"display": "block"}, "", sparks, msgs
 
 
-@callback(Output("ss-msg", "children"), Output("ss-written", "data"),
+def file_size(n) -> int:
+    """Bytes of an RSSA file of n particles (MCNP6 tracks; the header is about 1 kB)."""
+    return int(n or 0) * ss.BYTES_PER_PARTICLE + 1000
+
+
+def _bytes(b: float) -> str:
+    for unit, k in (("TB", 1e12), ("GB", 1e9), ("MB", 1e6), ("kB", 1e3)):
+        if b >= k:
+            return f"{b / k:,.3g} {unit}"
+    return f"{b:,.0f} bytes"
+
+
+@callback(Output("ss-n-size", "children"), Input("ss-n", "value"))
+def size_estimate(n):
+    """What the file will take on disk: 96 bytes a particle."""
+    try:
+        n = int(n or 0)
+    except (TypeError, ValueError):
+        return ""
+    if n < 1:
+        return ""
+    b = file_size(n)
+    note = f"≈ {_bytes(b)} on disk ({ss.BYTES_PER_PARTICLE} bytes a particle)"
+    if b > BIG_FILE:
+        return html.Span(f"⚠ {note}: over {_bytes(BIG_FILE)}. Check the disk has room "
+                         f"(and twice that while it is written); fewer particles, more "
+                         f"weight each, often do as well", className="warn")
+    return note
+
+
+def _write_job(job, args, n, path, ver, tmpl, title):
+    """Sample and write a piece at a time (job.log between pieces: Stop works there)."""
+    import time
+    model, par, seed, strength, rng_kind, rng_fn, text, bias, dx, efile = args
+    t0 = time.time()
+    seed = _seed(seed)
+
+    def samples():
+        done, k = 0, 0
+        while done < n:
+            job.log(f"Sampled and written {done:,} of {n:,} particles "
+                    f"({_bytes(file_size(done))}, {time.time() - t0:,.0f} s)")
+            m = min(PIECE, n - done)
+            yield _sample(model, m, par, None if seed is None else seed + k, strength,
+                          rng_kind, rng_fn, text, bias, dx, efile)
+            done += m
+            k += 1
+        job.log(f"Joining the header and the {n:,} particles")
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ss.write_pieces(samples(), path, n, version=ver if ver != "template" else "6.3",
+                    template=tmpl, title=title)
+    sid = ss.dummy_surface(text or "")
+    return {"path": path, "surface": sid, "n": n, "size": os.path.getsize(path),
+            "seconds": time.time() - t0}
+
+
+@callback(Output("ss-msg", "children"), Output("ss-job", "data"),
+          Output("ss-poll", "disabled"), Output("ss-stop", "style"),
           Input("ss-write", "n_clicks"), *[State(i.component_id, i.component_property)
                                            for i in FORM],
           State("ss-n", "value"), State("ss-ver", "value"), State("ss-template", "value"),
@@ -624,31 +686,53 @@ def preview(model, par, seed, strength, rng_kind, rng_fn, bias, _view, text, tab
           State("ds-result", "data"), prevent_initial_call=True)
 def write(_n, model, par, seed, strength, rng_kind, rng_fn, bias, n, ver, template, out,
           text, efile, dx):
-    """Sample the source and write the file."""
+    """Start sampling the source and writing the file (a job: a big file takes a while)."""
     try:
         if not (out or "").strip():
             raise ValueError("give the output file")
         n = int(n or 0)
         if not 1 <= n <= MAX_N:
             raise ValueError(f"particles: 1 to {MAX_N:,}")
-        smp = _sample(model, n, par, seed, strength, rng_kind, rng_fn, text, bias, dx,
-                      efile)
         path = os.path.abspath(os.path.expanduser(out.strip()))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
         tmpl = None
         if ver == "template":
             tmpl = os.path.expanduser((template or "").strip())
             if not tmpl:
                 raise ValueError("give the file to copy the header from")
         title = os.path.basename((efile or {}).get("path") or "") or "mcnp-suite"
-        ss.write(smp, path, version=ver if ver != "template" else "6.3",
-                 template=tmpl, title=f"{title}: arbitrary source (dummy surface {smp.sid})")
+        sid = ss.dummy_surface(text or "")
+        args = (model, par, seed, strength, rng_kind, rng_fn, text, bias, dx, efile)
+        jid = jobs.start("rssa", _write_job, args, n, path, ver, tmpl,
+                         f"{title}: arbitrary source (dummy surface {sid})")
     except (ValueError, OSError) as err:
-        return html.Span(f"✕ {err}", className="warn"), no_update
-    size = os.path.getsize(path)
-    msg = [html.Div(f"✓ Wrote {os.path.basename(path)}: {len(smp):,} particles "
-                    f"({size / 1e6:,.1f} MB, {smp.seconds:.1f} s)")]
-    return msg, {"path": path, "surface": smp.sid, "n": len(smp)}
+        return html.Span(f"✕ {err}", className="warn"), no_update, True, HIDE
+    return "Writing…", jid, False, {}
+
+
+@callback(Output("ss-msg", "children", allow_duplicate=True),
+          Output("ss-written", "data"), Output("ss-poll", "disabled", allow_duplicate=True),
+          Output("ss-stop", "style", allow_duplicate=True),
+          Input("ss-poll", "n_intervals"), Input("ss-stop", "n_clicks"),
+          State("ss-job", "data"), prevent_initial_call=True)
+def write_progress(_t, _stop, jid):
+    """How far the file is; when done, what was written (or why not)."""
+    j = jobs.get(jid)
+    if j is None:
+        return no_update, no_update, True, HIDE
+    if ctx.triggered_id == "ss-stop":
+        jobs.cancel(jid)
+        return "Stopping…", no_update, no_update, no_update
+    if j.status == "running":
+        return (j.lines[-1] if j.lines else "Writing…"), no_update, no_update, no_update
+    if j.status == "done":
+        r = j.result
+        msg = html.Div(f"✓ Wrote {os.path.basename(r['path'])}: {r['n']:,} particles "
+                       f"({_bytes(r['size'])}, {r['seconds']:.1f} s)")
+        return msg, {"path": r["path"], "surface": r["surface"], "n": r["n"]}, True, HIDE
+    if j.status == "cancelled":
+        return "Stopped: no file written", no_update, True, HIDE
+    err = (j.error or "").split(": ", 1)[-1]
+    return html.Span(f"✕ {err}", className="warn"), no_update, True, HIDE
 
 
 @callback(Output("ss-use", "disabled"), Output("ss-use-status", "children"),

@@ -360,14 +360,19 @@ def _pad(s: str, n: int) -> bytes:
     return s.encode("latin1", "replace")[:n].ljust(n, b" ")
 
 
-def header_records(h: Header, rec: np.ndarray, histories: Optional[int] = None) -> List[bytes]:
+def header_records(h: Header, rec: np.ndarray, histories: Optional[int] = None,
+                   counts: Optional[Tuple[int, int, np.ndarray]] = None) -> List[bytes]:
     """The header records for ``rec``: a template's own records with the counts and the
-    summary table updated, or (no template) built from the fields."""
-    nrss = len(rec)
-    hist = len(np.unique(np.abs(rec[:, 0]))) if nrss else 0
+    summary table updated, or (no template) built from the fields. ``counts`` (tracks,
+    histories, summary table) instead of ``rec``: for a file written in pieces."""
+    if counts is not None:
+        nrss, hist, tab = counts
+    else:
+        nrss = len(rec)
+        hist = len(np.unique(np.abs(rec[:, 0]))) if nrss else 0
+        tab = summary(h, rec)
     np1 = histories if histories is not None else max(hist, 1)
     np1 = -abs(np1) if (h.np1 < 0 or not h.raw) else abs(np1)
-    tab = summary(h, rec)
     if h.raw:                                           # template: keep its records
         out = list(h.raw)
         if h.flavour == MCNPX:
@@ -401,12 +406,56 @@ def write(path, h: Header, rec: np.ndarray, histories: Optional[int] = None) -> 
     with open(path, "wb") as fh:
         for r in header_records(h, rec, histories):
             fh.write(_frame(r, h.reclen))
-        marker = struct.pack("<i" if h.reclen == 4 else "<q", 8 * h.nwords)
-        # all tracks at once: marker + 88 bytes + marker per row
-        mk = np.frombuffer(marker, np.uint8)
-        body = np.empty((len(rec), 2 * len(mk) + 8 * h.nwords), np.uint8)
-        body[:, :len(mk)] = mk
-        body[:, len(mk):len(mk) + 8 * h.nwords] = rec.view(np.uint8).reshape(len(rec), -1)
-        body[:, len(mk) + 8 * h.nwords:] = mk
-        fh.write(body.tobytes())
+        fh.write(track_bytes(h, rec))
+    return str(path)
+
+
+def track_bytes(h: Header, rec: np.ndarray) -> bytes:
+    """Track records as the file holds them: marker + 8·nwords bytes + marker per row."""
+    rec = np.ascontiguousarray(rec, "<f8")
+    marker = struct.pack("<i" if h.reclen == 4 else "<q", 8 * h.nwords)
+    mk = np.frombuffer(marker, np.uint8)
+    body = np.empty((len(rec), 2 * len(mk) + 8 * h.nwords), np.uint8)
+    body[:, :len(mk)] = mk
+    body[:, len(mk):len(mk) + 8 * h.nwords] = rec.view(np.uint8).reshape(len(rec), -1)
+    body[:, len(mk) + 8 * h.nwords:] = mk
+    return body.tobytes()
+
+
+def track_size(h_or_reclen=4, nwords: int = 11) -> int:
+    """Bytes one track takes in the file (96 for MCNP6's 4-byte markers)."""
+    reclen = h_or_reclen.reclen if isinstance(h_or_reclen, Header) else h_or_reclen
+    return 8 * nwords + 2 * reclen
+
+
+def write_pieces(path, h: Header, pieces, histories: Optional[int] = None) -> str:
+    """Write header + tracks from ``pieces`` (an iterable of track-record arrays, one
+    history per track, histories numbered on from piece to piece by the caller): the
+    tracks go to ``path``.part as they come (memory stays at one piece), then the header,
+    counted from them all, and the tracks are joined into ``path``."""
+    import os
+    import shutil
+    part = f"{path}.part"
+    nrss = hist = 0
+    tab = None
+    try:
+        with open(part, "wb") as fh:
+            for rec in pieces:
+                rec = np.ascontiguousarray(rec, "<f8")
+                if rec.ndim != 2 or rec.shape[1] != h.nwords:
+                    raise ValueError(f"records must be (n, {h.nwords})")
+                t = summary(h, rec)
+                tab = t if tab is None else tab + t
+                nrss += len(rec)
+                hist += len(np.unique(np.abs(rec[:, 0])))
+                fh.write(track_bytes(h, rec))
+        if tab is None:
+            tab = summary(h, np.zeros((0, h.nwords)))
+        with open(path, "wb") as out, open(part, "rb") as src:
+            for r in header_records(h, None, histories, counts=(nrss, hist, tab)):
+                out.write(_frame(r, h.reclen))
+            shutil.copyfileobj(src, out, 64 << 20)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
     return str(path)

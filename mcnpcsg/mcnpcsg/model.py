@@ -183,6 +183,27 @@ def _parse_trcl(text: str, star: bool, transforms, tr_errors) -> Optional["Trans
     return _transform_from_group(vals, star, transforms, tr_errors, "TRCL")
 
 
+_M_CARD = re.compile(r"^ {0,4}[mM](\d+)(?=\s|$)")
+
+
+def _material_names(block) -> Dict[int, str]:
+    """Material names as the deck gives them: the M card's ``$`` comment, else a comment
+    line directly above it."""
+    from .cards import _COMMENT_RE
+    out: Dict[int, str] = {}
+    prev = ""
+    for _, raw in block:
+        mm = _M_CARD.match(raw)
+        if mm:
+            name = raw.split("$", 1)[1].strip() if "$" in raw else ""
+            if not name and _COMMENT_RE.match(prev):
+                name = prev.strip()[1:].strip()
+            if name:
+                out[int(mm.group(1))] = name
+        prev = raw
+    return out
+
+
 class MCNPModel:
     """Parsed MCNP geometry: ``cells``, ``surfaces``, ``transforms``, ``materials``."""
 
@@ -192,9 +213,14 @@ class MCNPModel:
         self.surfaces: Dict[int, Surface] = {}
         self.transforms: Dict[int, Transform] = {}
         self.materials: Dict[int, str] = {}
+        self.material_names: Dict[int, str] = {}     # see _material_names
         self.universes: "OrderedDict[int, List[Cell]]" = OrderedDict()
         self.warnings: List[str] = []
         self._tr_errors: Dict[int, str] = {}
+
+    def material_label(self, mat: int, unnamed: str = "m{}") -> str:
+        """The material's name (``material_names``), else ``unnamed`` with its number."""
+        return self.material_names.get(mat) or unnamed.format(mat)
 
     @property
     def has_universes(self) -> bool:
@@ -216,6 +242,7 @@ class MCNPModel:
         m.title = title.strip()
         data_cards = _cards(data_lines)
         m._parse_data(data_cards)
+        m.material_names = _material_names(data_lines)
         for no, card in _cards(surf_lines):
             m._parse_surface(no, card)
         for no, card in _cards(cell_lines):

@@ -36,12 +36,16 @@ def test_rows_kinds_and_surfaces():
 
 def test_filters():
     rows = C.cell_rows(DECK)
-    ids = lambda *a: sorted(x["id"] for x in C.filtered(rows, *a))
-    assert ids("1", [], [], []) == [1, 2, 3]            # LIKE 1 inherits surface 1
-    assert ids("1 2", [], [], []) == [2]
-    assert ids("", ["void"], [], []) == [2, 4, 11, 12]
-    assert ids("", [], [5], []) == [10, 11]
-    assert ids("", ["M1", "M2"], [], ["cell"]) == [1]
+    ids = lambda q: sorted(x["id"] for x in C.filtered(rows, C.filters(q)))
+    # (the table's filter_query, as Dash writes what is typed in the filter row)
+    assert ids('{surfaces} scontains 1') == [1, 2, 3]            # LIKE 1 inherits surface 1
+    assert ids('{surfaces} scontains "1 2"') == [2]
+    assert ids('{material} scontains void') == [2, 4, 11, 12]
+    assert ids('{universe} s= 5') == [10, 11]
+    assert ids('{material} scontains "M1, M2" && {kind} scontains cell') == [1]
+    assert ids('{kind} scontains pseudo') == [10, 11]
+    assert ids('{cell} s> 10') == [11, 12] and ids('{cell} s= 2-4') == [2, 3, 4]
+    assert ids('{cell} s= "1, 4"') == [1, 4]
 
 
 def test_assign_and_void():

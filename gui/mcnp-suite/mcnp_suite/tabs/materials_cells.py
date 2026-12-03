@@ -1,9 +1,10 @@
 """Materials tab › Cell assignments: which material each cell (and each UM pseudo-cell)
 holds, and setting it for many cells at once.
 
-Filter the cells (by the surfaces their geometry uses, their material, their universe),
-tick rows or "Select all shown", and "Assign" the material picked in "Materials in the
-deck" at the density given (or "Make void"). Every change goes to the deck through
+Filter the cells in the table's own filter row (``filters``: any of the materials,
+universes or kinds typed, every surface typed), tick rows or "Select all shown", and
+"Assign" the material picked in "Materials in the deck" at the density given (or "Make
+void"). Every change goes to the deck through
 ``card-edit`` (``deck.set_cell_material`` on each cell card), so the editor stays the
 only place the deck lives.
 """
@@ -103,22 +104,68 @@ def _numbers(s: str) -> list:
     return [int(abs(float(x))) for x in re.findall(r"[-+]?\d+", s or "")]
 
 
-def filtered(rows: list, surfaces: str, materials, universes, kinds) -> list:
-    """Rows that use every surface listed, and whose material / universe / kind is one of
-    those picked (nothing picked: any)."""
-    want = set(_numbers(surfaces))
-    out = []
-    for r in rows:
-        if want and not want <= set(_numbers(r["surfaces"])):
-            continue
-        if materials and (VOID if not r["mat"] else f"M{r['mat']}") not in materials:
-            continue
-        if universes and r["universe"] not in universes:
-            continue
-        if kinds and r["kind"] not in kinds:
-            continue
-        out.append(r)
+# one clause of the table's filter_query: {column} op value (Dash writes the value in
+# quotes when it holds spaces; op carries an s / i prefix for the case)
+_CLAUSE = re.compile(r'\{(\w+)\}\s+[si]?(contains|datestartswith|>=|<=|!=|=|>|<)\s+'
+                     r'("(?:[^"\\]|\\.)*"|\S+)')
+
+
+def filters(query: str) -> dict:
+    """{column: (op, text)} of what is typed in the table's filter row."""
+    out = {}
+    for col, op, val in _CLAUSE.findall(query or ""):
+        if val.startswith('"'):
+            val = re.sub(r'\\(.)', r"\1", val[1:-1])
+        out[col] = (op, val.strip())
     return out
+
+
+def _in_numbers(x, op: str, text: str) -> bool:
+    """A number against what is typed: "5", "1, 3", "10-20" (any of them), or "> 10"."""
+    if op in (">", "<", ">=", "<=", "!="):
+        try:
+            v = float(text)
+        except ValueError:
+            return True
+        return {">": x > v, "<": x < v, ">=": x >= v, "<=": x <= v, "!=": x != v}[op]
+    for part in re.split(r"[,\s]+", text.strip()):
+        m = re.fullmatch(r"(-?\d+)\s*-\s*(-?\d+)", part)
+        if m and int(m.group(1)) <= x <= int(m.group(2)):
+            return True
+        if re.fullmatch(r"-?\d+", part) and x == int(part):
+            return True
+    return not text.strip()
+
+
+def _word_test(rows: list, col: str, word: str):
+    """Does a row's ``col`` match one typed word: a material by its number ("M1"), a
+    value the column holds by itself ("cell" is not "UM pseudo-cell"), else a part of
+    the value ("water")."""
+    w = word.strip().lower()
+    if col == "material" and re.fullmatch(r"m\d+", w):
+        return lambda r: r["mat"] == int(w[1:])
+    if w in {str(r.get(col) or "").lower() for r in rows}:
+        return lambda r: str(r.get(col) or "").lower() == w
+    return lambda r: w in str(r.get(col) or "").lower()
+
+
+def filtered(rows: list, flt: dict) -> list:
+    """Rows that pass every column's filter (``filters``): Cell and Universe any of the
+    numbers or ranges typed (or > n …); Surfaces every surface typed; the other columns
+    any of the words typed (comma-separated, case ignored: "M1, void", "pseudo")."""
+    tests = []
+    for col, (op, text) in flt.items():
+        if not text.strip():
+            continue
+        if col in ("cell", "universe"):
+            tests.append(lambda r, c=col, o=op, t=text: _in_numbers(int(r[c] or 0), o, t))
+        elif col == "surfaces":
+            want = set(_numbers(text))
+            tests.append(lambda r, w=want: w <= set(_numbers(r["surfaces"])))
+        else:
+            words = [_word_test(rows, col, w) for w in text.split(",") if w.strip()]
+            tests.append(lambda r, ws=words: any(t(r) for t in ws))
+    return [r for r in rows if all(t(r) for t in tests)]
 
 
 def assign(text: str, cells, mat: int, rho) -> tuple:
@@ -174,39 +221,27 @@ def section():
     return widgets.section(
         "Cell assignments",
         html.Div("Every cell card that holds a material (cells filled with a universe "
-                 "or lattice are left out: what fills them has the materials). Filter, tick "
-                 "rows (or Select all shown), then Assign the material picked in Materials "
-                 "in the deck above. "
-                 "Edit a Comment in place: it is the cell card's $ comment, and names the "
-                 "cell in the Tallies table and the tally picker.",
-                 className="muted"),
-        html.Div([
-            dcc.Input(id="ca-surf", className="mono", debounce=True, placeholder="uses surfaces, e.g. 5 12",
-                      style={"width": "170px"}),
-            dcc.Dropdown(id="ca-mat", multi=True, placeholder="any material", options=[],
-                         className="ca-dd"),
-            dcc.Dropdown(id="ca-u", multi=True, placeholder="any universe", options=[],
-                         className="ca-dd"),
-            dcc.Dropdown(id="ca-kind", multi=True, placeholder="any kind", className="ca-dd",
-                         options=[{"label": k, "value": k} for k in
-                                  ("cell", "UM pseudo-cell", "LIKE", "zone copy")]),
-        ], className="row wrap ca-filters"),
+                 "or lattice are left out: what fills them has the materials). Filter in the "
+                 "table's header row: pick materials, kinds or universes in their menus, or "
+                 "type surfaces (\"5 12\": the cells using both) or cells (\"1-20\", "
+                 "\"> 10\"). Tick rows (or Select all shown), then Assign the material picked "
+                 "in Materials in the deck above. Edit a Comment in place: it is the cell "
+                 "card's $ comment, and names the cell in the Tallies table and the tally "
+                 "picker.", className="muted"),
         table("ca-table", COLUMNS, fit=True, compact=True, page_action="none",
               row_selectable="multi", selected_rows=[], selected_row_ids=[],
-              sort_action="native",
+              sort_action="native", filter_action="custom", filter_query="",
               style_cell_conditional=[{"if": {"column_id": c}, "width": w} for c, w in
                                       (("cell", "9%"), ("kind", "14%"), ("material", "22%"),
                                        ("density", "14%"), ("universe", "9%"),
                                        ("surfaces", "14%"), ("comment", "18%"))]),
+        html.Div(id="ca-count", className="muted fine"),
         html.Div([
             html.Button("Select all shown", id="ca-all"),
             html.Button("Clear", id="ca-none"),
-            html.Span(id="ca-count", className="muted"),
         ], className="row top-gap"),
         html.Div([
-            html.Span("Assign", className="muted"),
-            html.B(id="ca-what", className="ca-what"),
-            html.Span("at", className="muted"),
+            html.Span("Density", className="muted"),
             dcc.Input(id="ca-rho", type="number", min=0, step="any", debounce=True,
                       className="num", placeholder="density"),
             dcc.RadioItems(id="ca-unit", value="g", inline=True, className="segmented",
@@ -218,35 +253,41 @@ def section():
         ], className="row top-gap ca-assign"),
         html.Div(id="ca-msg", className="muted status-line"),
         dcc.Store(id="ca-rows"),
+        dcc.Store(id="ca-table-ddf"),        # the filter row's menus (assets/tables.js)
         id="ca-section")
 
 
 # ============================================================================ callbacks
-@callback(Output("ca-rows", "data"), Output("ca-mat", "options"),
-          Output("ca-u", "options"),
+@callback(Output("ca-rows", "data"), Output("ca-table-ddf", "data"),
           State("editor", "value"), State("panel-tabs", "data"), Input(VIEW, "data"),
           prevent_initial_call=True)
 def rows(text, tab, _view):
-    """The deck's cells (material, density, universe, surfaces) and the filters' choices."""
+    """The deck's cells (material, density, universe, surfaces), and the choices of the
+    filter row's menus."""
     if tab != "Materials":                      # (worked out when the tab opens)
         raise PreventUpdate
     r = cell_rows(text or "")
-    # every material of the deck (and void), used or not, so a filter stays valid
-    # while assignments empty or fill it
-    mopts = [{"label": VOID, "value": VOID}] + [
+    # every material of the deck (and void), used or not, so a filter stays valid while
+    # assignments empty or fill it
+    mats = [{"label": VOID, "value": VOID}] + [
         {"label": f"M{m['id']}" + (f" · {m['label']}" if m.get("label") else ""),
          "value": f"M{m['id']}"} for m in deck.parse(text or "")["materials"]]
-    uopts = [{"label": f"universe {u}" if u else "the problem (0)", "value": u}
-             for u in sorted({x["universe"] for x in r})]
-    return r, mopts, uopts
+    us = [{"label": f"{u}" + (" (the problem)" if not u else ""), "value": str(u)}
+          for u in sorted({x["universe"] for x in r})]
+    kinds = [{"label": k, "value": k} for k in ("cell", "UM pseudo-cell", "LIKE", "zone copy")
+             if any(x["kind"] == k for x in r)]
+    menus = {"material": {"multi": True, "options": mats},
+             "universe": {"multi": True, "options": us},
+             "kind": {"multi": True, "options": kinds}}
+    return r, menus
 
 
 @callback(Output("ca-table", "data"), Input("ca-rows", "data"),
-          Input("ca-surf", "value"), Input("ca-mat", "value"), Input("ca-u", "value"),
-          Input("ca-kind", "value"), prevent_initial_call=True)
-def show(rows_, surf, mats, us, kinds):
-    """The cells the filters let through (filled cells never: they hold no material)."""
-    return filtered(_material_cells(rows_), surf, mats or [], us or [], kinds or [])
+          Input("ca-table", "filter_query"), prevent_initial_call=True)
+def show(rows_, query):
+    """The cells the filter row lets through (filled cells never: they hold no
+    material)."""
+    return filtered(_material_cells(rows_), filters(query))
 
 
 def _material_cells(rows_) -> list:
@@ -270,25 +311,32 @@ def select(_a, _n, data, ids, _order):
     return pos, [data[i]["id"] for i in pos]
 
 
+def _cell_list(ids) -> str:
+    ids = sorted(ids)
+    return ", ".join(str(i) for i in ids[:12]) + (f" … ({len(ids)})" if len(ids) > 12 else "")
+
+
 @callback(Output("ca-count", "children"), Output("ca-go", "disabled"),
-          Output("ca-void", "disabled"), Output("ca-what", "children"),
+          Output("ca-void", "disabled"),
           Input("ca-table", "selected_row_ids"), Input("ca-table", "data"),
           Input("mat-select", "data"), State("editor", "value"), State("study-preview", "value"),
           State("ca-rows", "data"), Input(VIEW, "data"),
           prevent_initial_call=True)
 def status(ids, shown, mat_id, text_, preview_, rows_, _view):
     """What assigning the picked material to the selected cells would do."""
+    from .materials import material_name
     model = deck_model(text_, preview_)
     n = len(ids or [])
     total = len(_material_cells(rows_))
     fills = len(rows_ or []) - total
     m = next((x for x in (model or {}).get("materials", []) if x["id"] == mat_id), None)
-    what = (f"M{m['id']}" + (f" · {m['label']}" if m.get("label") else "")) if m else \
-        "— pick a material in Materials in the deck"
-    count = f"{n} selected · {len(shown or [])} of {total} shown"
+    what = material_name(m) if m else "— (pick a material in Materials in the deck)"
+    count = (f"You have selected {'cells' if n != 1 else 'cell'} {_cell_list(ids)} to be "
+             f"assigned {what}" if n else "Tick the cells to give a material")
+    count += f" · {len(shown or [])} of {total} cells shown"
     if fills:
         count += f" · {fills} filled cell{'s' if fills != 1 else ''} not listed"
-    return count, not (n and m), not n, what
+    return count, not (n and m), not n
 
 
 @callback(Output("ca-rho", "value"), Output("ca-unit", "value"),

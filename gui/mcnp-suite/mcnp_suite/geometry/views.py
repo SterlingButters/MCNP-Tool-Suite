@@ -89,7 +89,7 @@ class GeometryView:
             if parts_rows:                               # materials typed in the parts table
                 parts = [replace(p, mat=as_int(r.get("mat"))) if r.get("mat") not in (None, "")
                          else p for p, r in zip(parts, parts_rows)] + parts[len(parts_rows):]
-            self.colors, groups = part_colors(parts)
+            self.colors, groups = part_colors(parts, getattr(obj, "mat_names", None))
             tg = TriangleGeometry()
             Vs, Fs, own, base = [], [], [], 0
             for i, p in enumerate(parts):

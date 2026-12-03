@@ -91,7 +91,10 @@ Folding the panel keeps what is shown.
   Dropdowns in cells use the theme's colours; dropdown lists elsewhere keep their rows
   compact and open up to about 70 % of the window's height. In a table with tick boxes,
   **Shift-click** a box to set every row from the last box clicked to it (in the order
-  shown, filters and sorting included) the same way.
+  shown, filters and sorting included) the same way. Row ticks (and a table's single
+  pick) are squares about 90 % of the row's height. Some columns filter with a menu in
+  the filter row (Cell assignments' Material, Universe and Kind; the decay source's
+  Emits) instead of typed text.
 - **Tallies**: every tally in one table, the core only: **In deck** (the row's checkbox),
   the tally, its **Cells / surfaces** (edit in place), **Names** (their $ comments),
   **Units**, **×E** (*F) and **TR** (an FMESH's `TR=n`; F tallies take none). Units follow
@@ -152,11 +155,14 @@ Folding the panel keeps what is shown.
   says which WWE / WWT / WWN cards the file now overrides, and shows the command line
   that reads it (`mcnp6 i=deck.i wwinp=deck.ww`, relative to the deck when it can).
 - **Source** tab order: the source cards (SDEF …), Distributions, KSRC points in the fuel,
-  the decay source, and the arbitrary (RSSA) source last.
+  the decay source, and the arbitrary (RSSA) source last. The cards start folded (SDEF
+  too); one opened or closed stays so while the deck changes. SDEF's **PAR** is picked
+  from the deck's MODE particles (n · neutron, p · photon …).
 - **Sources › Distributions**: the deck's distributions (Dn, named by their SC card) and
   the library's, side by side like the material library: names and types (H, A, L, a
   function) on the left, the picked one's SI / SP / SB values on the right, its normalized
-  curve (Plotly) and its cards under both. **New** / **Edit** open the editor; SI and SP
+  curve (Plotly) and its cards under both, then **Edit**, **Add to Deck**, **Delete** and
+  **New distribution** under them (as in the material library). New / Edit open the editor; SI and SP
   (and an optional SB bias) are each made one way: *typed* (type, or paste a column
   copied from a spreadsheet: pasted rows are added), *spaced* (from, to, count; linear or
   log; written out or as MCNP's `ni` / `nilog` shortcut), an *equation* p(x) in the
@@ -195,8 +201,9 @@ Folding the panel keeps what is shown.
   otherwise tallies stay per source particle and the total rate is in the comment above
   SDEF. What emits: *Nuclides*: a table of all 1913 radionuclides with emission data
   (UKAEA decay_2012 lines: half-life, and what each emits — γ, x, β⁻, β⁺/EC, e⁻, α, n,
-  SF n); filter and click one to add it to the source's table beside it, where each gets
-  an amount in Bq, Ci, g or atoms. *Cell material*: the cell's M card and density (natural
+  SF n; the Emits column filters with a menu in the table's filter row); tick the ones in
+  the source (untick: out again) and each gets an amount in Bq, Ci, g or atoms in the
+  table beside it. *Cell material*: the cell's M card and density (natural
   elements expanded, weight or atom fractions) × the cell's VOL (Geometry › Volumes and
   areas estimates and writes it; without one the section says so). *Library material*:
   your materials (e.g. made in Materials › New material and decayed there) with their
@@ -211,7 +218,9 @@ Folding the panel keeps what is shown.
   electrons (β⁻ continua computed with the allowed shape, CE and Auger lines), positrons,
   alphas. **Energy spectrum**: *Emission lines* writes every line at its energy (SI L;
   continua as their own histograms); *Histogram* bins each particle's lines and continua
-  together into the number of **Bins** you give — one SI H per particle, nothing lost. A
+  together on an energy **Binning** of Modifiers › Binning (its upper bounds, as on an E
+  card; **Binnings in Modifiers ›** goes there to make one) — one SI H per particle,
+  nothing lost, the empty bins at both ends left out. A
   Plotly preview shows what will be written. **Write** replaces only the SDEF's PAR / ERG
   (and WGT), the distributions only they used and its own earlier comment block, after a
   confirmation when the deck had its own (`PAR=Dn ERG=FPAR=Dm`, one SI/SP pair per
@@ -264,8 +273,10 @@ Folding the panel keeps what is shown.
   The report gives the weight range and the sample's worth in equal-weight particles, and
   warns when a per-particle grid is too coarse for a narrow density.
   Every edit re-samples a 20 000-particle preview (report + weighted histograms of
-  position, mu, phi, energy). **Write file** samples N particles (np1 = N) in MCNP
-  6.2–6.3 or 6.0–6.1 format, or with the header of a file your own MCNP (6, X or 5)
+  position, mu, phi, energy). Beside N, the file's size: 96 bytes a particle (≈ 1 GB
+  per 10⁷; a warning above 50 GB). **Write file** samples N particles (np1 = N, up to
+  10¹⁰) a million at a time, each piece written as it comes (memory stays at one piece;
+  progress shown, **Stop** to give up), in MCNP 6.2–6.3 or 6.0–6.1 format, or with the header of a file your own MCNP (6, X or 5)
   wrote with SSW on that surface. **Use in deck (SSR)** replaces the SDEF and its
   distributions (after a confirmation) — or an earlier link — and shows
   `mcnp6 i=deck.i rssa=file`. Point detectors and DXTRAN: MCNP needs the source's
@@ -280,29 +291,37 @@ Folding the panel keeps what is shown.
   (Plotly heatmap, N across, Z up: every radionuclide with decay data and every stable
   nuclide; coloured by decay mode, half-life or natural abundance; drag to pan, scroll to
   zoom, names written in the squares when zoomed in; **Z =** / **N =** move the view
-  there). Click a square to add the nuclide (stable ones too; isomers typed in the table,
-  Tc-99m); give fractions (atom or weight), a density, and optionally **Decay for** a time:
-  daughters are grown in (ICRP-107 chains, CRAM-48) and the result is what is saved —
-  e.g. Co-60 and Fe-56 decayed 10 days, named "slurry 10days". The preview gives the
-  composition and activity (Bq/g, Bq/cm³) and the M card. **Create** saves it to your
-  library, where the Source tab's decay source can use it.
+  there; the view stops at N 157 and Z 118 — the decay data, ICRP-107, ends at fermium,
+  Z = 100, so the rows above are empty). Click a square to add the nuclide (stable ones
+  too), or type one in the table's empty last row (isomers too, Tc-99m); give fractions
+  (atom or weight) and optionally **Decay for** a time: the composition saved is the one
+  the nuclides would have after decaying that long, daughters grown in (ICRP-107 chains,
+  CRAM-48) — a material that is already that old, unlike the Source tab's decay source,
+  which makes the particles a material emits — e.g. Co-60 and Fe-56 decayed 10 days,
+  named "slurry 10days". No density: a cell's is set when the material is assigned to
+  it. The preview gives the composition, activity (Bq/g) and the M card. **Create** saves
+  it to your library, where the Source tab's decay source can use it.
 - **Materials**: **Material library**: left, all materials (built-in rows grey, yours in
   italics; the 411 of PNNL-15870 Rev. 2) with name/density filters and sorting in the
   table header and a composition filter above it (`Fe >= 0.5, B-10 > 1e-3 atom, Gd > 0`;
   symbols mean the whole element, ZAIDs work, `%` allowed). Right, the selected material
   by element with its isotopes beneath (Nuclide, ZAID, weight and atom fraction, compact
   rows). Natural elements are always expanded (IUPAC 2016 abundances, AME2020 masses).
-  Under both tables: the picked material as an M card (a deck preview spanning both), then
-  *Selected in the library: <name>*, **New material**, **Duplicate** / **Delete**,
-  and **Add to the deck as Mn**, which writes the material picked on the left as the next
-  M card and picks it in Materials in the deck. Cells get it in **Cell assignments**.
-  Built-ins are
+  A click on a row shows a material; ticks pick materials for the buttons. Under both
+  tables: the shown material as an M card (a deck preview spanning both), what is ticked,
+  then **Duplicate**, **Delete** and **Add to Deck** (a third of the width each) and **New
+  material** under them. Add to Deck writes every ticked material as the deck's next M
+  cards (Mn …) and picks the last in Materials in the deck. Built-ins are
   read-only; Duplicate makes an editable copy (unique names): edit its **name and density
   in the list itself**, edit a fraction (an element row scales its isotopes; the rest is
-  rescaled to keep the sum at 1), ✕ a row, or insert `B-10`, `5010` or `B` at a weight or
-  atom fraction. Saved at once in `$MCNP_SUITE_LIBRARY/materials`.
-  **Materials in the deck**: a table of the deck's M cards (with the density they're used
-  at) beside the picked one's nuclide table: ZAID, atom % and weight %, the neutron table
+  rescaled to keep the sum at 1), ✕ a row, or type `B-10`, `5010` or `B` and a weight or
+  atom fraction in the composition's empty last row. Saved at once in
+  `$MCNP_SUITE_LIBRARY/materials`.
+  **Materials in the deck**: a table of the deck's M cards — the number, the **name**
+  (the M card's $ comment: edit it in place, and the plotter, the slices and the 3-D
+  legend call the material by it; "m3" only when it has none), the density it's used at
+  and its MT tables — with one row picked by its square (*You have selected M1 · water
+  for the cell assignments below*), beside the picked one's nuclide table: ZAID, atom % and weight %, the neutron table
   (per nuclide: inherit or a library suffix, written on the ZAID), the photon table;
   compact rows, filters. Photon and electron tables are per
   element, so their library is set for the whole material with an M-card keyword
@@ -337,11 +356,10 @@ Folding the panel keeps what is shown.
   the materials; the count says how many). Columns:
   cell, kind (cell / UM pseudo-cell / LIKE / zone copy), material, density, universe, the
   surfaces its geometry uses, and its $ comment — editable: the comment is written on the
-  cell card and shows in Tallies' Names. Filters:
-  - *uses surfaces* (every listed surface must appear);
-  - material (void included);
-  - universe;
-  - kind.
+  cell card and shows in Tallies' Names. Filters, all in the table's own filter row:
+  - material, universe and kind: a menu each (tick any number: any of them);
+  - surfaces typed (`5 12`: the cells using both); cell typed (`3`, `1-20`, `> 10`).
+  Under it: *You have selected cells 1, 4 … to be assigned M1 · water*.
   
   **Select all shown** ticks every row the filters leave; **Assign** gives the ticked
   cells the material picked in Materials in the deck, at the density beside it. That

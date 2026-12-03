@@ -72,3 +72,12 @@ def test_numbers_and_facets():
     m = C.MCNPModel.from_string("facet\n1 0 -1.1 imp:n=1\n2 0 1.1 imp:n=0\n\n"
                                 "1 rpp -1 1 -1 1 -1 1\n\n")
     assert C.locate(m, 0, 0, 0).cell == 1 and C.locate(m, 2, 0, 0).cell == 2
+
+
+def test_material_names():
+    """A material's name: its M card's $ comment, else the comment line above it."""
+    m = C.MCNPModel.from_string(DECK.replace("m1  1001 2 8016 1", "c light water\nm1  1001 2 8016 1")
+                                .replace("m2  26000 1", "m2  26000 1 $ carbon steel"))
+    assert m.material_names == {1: "light water", 2: "carbon steel"}
+    assert m.material_label(2) == "carbon steel" and m.material_label(3) == "m3"
+    assert C.MCNPModel.from_string(DECK).material_names == {}

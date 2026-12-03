@@ -47,6 +47,7 @@ EMITS = (("g", "γ"), ("x", "x"), ("b-", "β⁻"), ("ec", "β⁺/EC"), ("e", "e�
          ("n", "n"))
 
 
+DEFAULT_BINNING = "Energy photon 50 log 0.01 to 10 MeV"     # (a built-in: library.py)
 ACTIVE_BQ_PER_G = 1.0         # library materials below this are greyed out (natural K, U, Th
                               # in concrete and rock is ~0.1–1 Bq/g)
 
@@ -73,10 +74,11 @@ def section():
             # every radionuclide with emission data on the left (filter, sort; click one to
             # add it), the source's nuclides and amounts on the right
             html.Div([
-                html.Div("Radionuclides · click one to add it", className="subhead lib-head"),
+                html.Div("Radionuclides · tick the ones in the source", className="subhead lib-head"),
                 table("dk-catalog", CATALOG_COLUMNS, fit=True, page_action="none",
                       filter_action="native", sort_action="native",
-                      filter_options={"case": "insensitive"},
+                      filter_options={"case": "insensitive"}, row_selectable="multi",
+                      selected_rows=[], selected_row_ids=[],
                       style_cell_conditional=[
                           {"if": {"column_id": c}, "width": w}
                           for c, w in (("nuclide", "28%"), ("hl", "32%"), ("emits", "40%"))]),
@@ -84,13 +86,16 @@ def section():
             html.Div([
                 html.Div("In the source", className="subhead lib-head"),
                 html.Div([
-                    table("dk-nucs", nuc_cols, fit=True, row_deletable=True,
+                    table("dk-nucs", nuc_cols, fit=True,
                           dropdown={"unit": {"options": [{"label": u, "value": u}
                                                          for u in UNITS],
                                              "clearable": False}}),
                     html.Div(id="dk-nucs-empty", className="muted")], className="lib-body"),
             ], className="lib-right"),
         ], id="dk-nuclides-box", className="lib-split lib-align"),
+        # the Emits column's filter: a menu in the table's filter row (assets/tables.js)
+        dcc.Store(id="dk-catalog-ddf", data={"emits": {"multi": False, "options": [
+            {"label": sym, "value": sym} for sym in [s for _, s in EMITS] + ["SF n"]]}}),
         html.Div([
             # what emits, when it isn't the nuclides table: a library material or a cell;
             # then the sample's mass, typed for a library material, worked out otherwise
@@ -129,18 +134,16 @@ def section():
                                    "(SI H): fewer entries, energies spread over a bin"}]),
                   "how each particle's energies are written: lines exactly, or binned"),
             html.Div([
-                field("Bins", num("dk-bins", 100, "100", "80px"),
-                      "number of energy bins per particle"),
-                field("Spacing", dcc.RadioItems(
-                    id="dk-spacing", value="log", inline=True, className="segmented",
-                    options=[{"label": "Log", "value": "log",
-                              "title": "equal lethargy: the same number of bins per decade"},
-                             {"label": "Linear", "value": "linear",
-                              "title": "equal width in MeV"}]),
-                      "how the bin edges are spaced between the lowest and the highest "
-                      "energy emitted"),
-            ], id="dk-bins-box", className="row wrap", style=HIDE),
-        ], className="row wrap"),
+                field("Binning", dcc.Dropdown(id="dk-binning", options=binning_options(),
+                                              value=DEFAULT_BINNING,
+                                              clearable=False, searchable=True),
+                      "an energy binning of Modifiers › Binning (its upper bounds, as on "
+                      "an E card): each particle's lines and continua are binned on it",
+                      style={"flex": "0 1 340px", "minWidth": 0}),
+                html.Button("Binnings in Modifiers ›", id="dk-to-binning",
+                            title="Open Modifiers › Binning to see or make energy binnings"),
+            ], id="dk-bins-box", className="row bottom", style=HIDE),
+        ], className="row wrap top"),
         dcc.Checklist(id="dk-particles", options=PARTICLE_OPTS, value=["p"], inline=True,
                       className="chips left"),
         html.Div(id="dk-summary", className="detail"),
@@ -254,15 +257,14 @@ def compute(mode, rows, text, cell, volume, age, age_unit, particles, cut, mat=N
     return atoms, em, note, t
 
 
-def figure(em: dict, spectrum: str = "lines", n_bins: int = 100,
-           spacing: str = "log") -> dict:
+def figure(em: dict, spectrum: str = "lines", binning: dict | None = None) -> dict:
     """What will be written. Lines: stems at each line, continua as steps (per MeV).
     Histogram: each particle's bins as steps (per bin, the rates SP gets), the lines it
     bins faint behind them. SF Watt spectra either way; log-log, one colour per particle.
     The y range spans ten decades below the largest value."""
     traces, peak = [], 0.0
     hist = spectrum == "histogram"
-    hs = {p: decay.binned(e, n_bins, spacing) if hist else None for p, e in em.items()}
+    hs = {p: decay.binned(e, binning) if hist and binning else None for p, e in em.items()}
     for p, e in em.items():
         peak = max([peak] + list(e.lines.values())
                    + ([float(hs[p][1].max())] if hs[p] is not None else []))
@@ -355,22 +357,45 @@ def summary(atoms, em, note, t) -> list:
 
 
 def _write(mode, rows, text, cell, volume, age, age_unit, particles, cut, wgt,
-           spectrum="lines", n_bins=100, spacing="log", mat=None) -> str:
+           spectrum="lines", binning=None, mat=None) -> str:
     """The deck with its SDEF's particle and energy (and WGT) set to this source."""
     atoms, em, note, t = compute(mode, rows, text, cell, volume, age, age_unit, particles, cut,
                                  mat)
     what = note or ", ".join(f"{r['nuclide']} {r['amount']} {r.get('unit') or 'Bq'}"
                              for r in rows or [] if r.get("amount") not in (None, ""))
     notes = [what] + ([f"aged {age} {age_unit} (ingrowth: ICRP-107 chains)"] if t else [])
-    return decay.write_source(text or "", em, notes, spectrum, _bins(n_bins), spacing,
+    return decay.write_source(text or "", em, notes, spectrum, _binning(binning),
                               wgt=bool(wgt))
 
 
-def _bins(n):
-    try:
-        return min(max(int(n), 1), 5000)
-    except (TypeError, ValueError):
-        return 100
+def _binning(name):
+    """The library binning of that name, for the histogram (None: none picked)."""
+    from .. import library
+    b = library.binnings().get(name or "")
+    return {"name": name, "bounds": b["bounds"]} if b else None
+
+
+def binning_options() -> list:
+    """The modifier library's energy binnings."""
+    from .. import library
+    return [{"label": f"{name} · {len(b['bounds'])} bins", "value": name}
+            for name, b in library.binnings().items() if b.get("axis") == "energy"]
+
+
+@callback(Output("dk-binning", "options"), Input(VIEW, "data"), prevent_initial_call=True)
+def binnings(_view):
+    """The energy binnings (made in Modifiers › Binning: listed again when the tab opens)."""
+    return binning_options()
+
+
+@callback(Output("panel-tabs", "data", allow_duplicate=True),
+          Output("mod-kind", "value", allow_duplicate=True),
+          Input("dk-to-binning", "n_clicks"), prevent_initial_call=True)
+def to_binnings(n):
+    """Open Modifiers at its binnings."""
+    if not n:
+        raise PreventUpdate
+    return "Modifiers", "binning"
 
 
 # --------------------------------------------------------------------------- callbacks
@@ -445,31 +470,34 @@ def matsel(mid, mass):
     m = matdb.get(mid)
     info = ""
     if m is not None:
-        info = (f"{m['source']} · {m['density']} g/cm³ · "
-                f"{matdb.specific_activity(m):.4g} Bq/g")
+        info = (f"{m['source']} · "
+                + (f"{m['density']:g} g/cm³ · " if m.get("density") else "")
+                + f"{matdb.specific_activity(m):.4g} Bq/g")
     return {"mid": mid, "mass": mass}, info
 
 
-@callback(Output("dk-nucs", "data"), Output("dk-catalog", "active_cell"),
-          Output("dk-catalog", "selected_cells"),
-          Input("dk-catalog", "active_cell"), State("dk-nucs", "data"),
-          prevent_initial_call=True)
-def add_nuclide(cell, rows):
-    """A radionuclide clicked in the catalog: added to the source."""
-    n = (cell or {}).get("row_id")
-    if not n:
+@callback(Output("dk-nucs", "data"), Input("dk-catalog", "selected_row_ids"),
+          State("dk-nucs", "data"), prevent_initial_call=True)
+def in_source(ticked, rows):
+    """The radionuclides ticked in the catalog are the source's: a tick adds one (1 Ci, or
+    1 g of a stable nuclide), an untick takes it out; the amounts typed stay."""
+    ticked = list(ticked or [])
+    have = {r["nuclide"]: r for r in rows or []}
+    out = [have[n] for n in have if n in ticked]
+    for n in ticked:
+        if n not in have:
+            out.append({"nuclide": n, "amount": 1.0,
+                        "unit": "Ci" if decay.decay_constant(n) else "g",
+                        "hl": _fmt_hl(decay.half_life(n))})
+    if [r["nuclide"] for r in out] == [r["nuclide"] for r in rows or []]:
         raise PreventUpdate
-    rows = list(rows or [])
-    if not any(r["nuclide"] == n for r in rows):
-        rows.append({"nuclide": n, "amount": 1.0, "unit": "Ci" if decay.decay_constant(n) else "g",
-                     "hl": _fmt_hl(decay.half_life(n))})
-    return rows, None, []                     # cleared: the same row can be clicked again
+    return out
 
 
 @callback(Output("dk-nucs-empty", "children"), Input("dk-nucs", "data"))
 def empty_note(rows):
     """What to do while the source has no nuclides."""
-    return "" if rows else "None yet: click a radionuclide on the left."
+    return "" if rows else "None yet: tick radionuclides on the left."
 
 
 @callback(Output("dk-cell", "options"), State("editor", "value"), State("study-preview", "value"),
@@ -511,8 +539,7 @@ inputs = [Input("dk-mode", "value"), Input("dk-nucs", "data"), Input("dk-matsel"
           Input("dk-cell", "value"),
           Input("dk-age", "value"), Input("dk-age-unit", "value"),
           Input("dk-particles", "value"), Input("dk-cut", "value"),
-          Input("dk-spectrum", "value"), Input("dk-bins", "value"),
-          Input("dk-spacing", "value"), Input(VIEW, "data")]
+          Input("dk-spectrum", "value"), Input("dk-binning", "value"), Input(VIEW, "data")]
 
 
 @callback(Output("dk-bins-box", "style"), Input("dk-spectrum", "value"), prevent_initial_call=True)
@@ -524,7 +551,7 @@ def bins_box(spectrum):
 @callback(Output("dk-summary", "children"), Output("dk-plot", "figure"),
           Output("dk-plot", "style"), *inputs, State("editor", "value"))
 def preview(mode, rows, mat, cell, age, age_unit, particles, cut, spectrum, bins,
-            spacing, _view, text):
+            _view, text):
     """The emissions' summary and spectrum."""
     try:
         atoms, em, note, t = compute(mode, rows, text, cell, None, age, age_unit, particles,
@@ -533,7 +560,7 @@ def preview(mode, rows, mat, cell, age, age_unit, particles, cut, spectrum, bins
         return html.Div(str(err), className="muted"), no_update, HIDE
     if not em:
         return summary(atoms, em, note, t), no_update, HIDE
-    return (summary(atoms, em, note, t), figure(em, spectrum, _bins(bins), spacing),
+    return (summary(atoms, em, note, t), figure(em, spectrum, _binning(bins)),
             {"display": "block"})
 
 states = [State("dk-mode", "value"), State("dk-nucs", "data"), State("dk-matsel", "data"),
@@ -541,19 +568,18 @@ states = [State("dk-mode", "value"), State("dk-nucs", "data"), State("dk-matsel"
           State("dk-cell", "value"), State("dk-age", "value"),
           State("dk-age-unit", "value"), State("dk-particles", "value"),
           State("dk-cut", "value"), State("dk-wgt", "value"),
-          State("dk-spectrum", "value"), State("dk-bins", "value"),
-          State("dk-spacing", "value")]
+          State("dk-spectrum", "value"), State("dk-binning", "value")]
 
 
 @callback(Output("dk-cards", "children"),
           *[Input(st.component_id, st.component_property) for st in states
             if st.component_id != "editor"], State("editor", "value"), prevent_initial_call=True)
 def cards_preview(mode, rows, mat, cell, age, age_unit, particles, cut, wgt, spectrum,
-                  bins, spacing, text):
+                  bins, text):
     """The source cards it writes: our comment block, the SDEF and the distributions."""
     try:
         new = _write(mode, rows, text, cell, None, age, age_unit, particles, cut, wgt,
-                     spectrum, bins, spacing, mat)
+                     spectrum, bins, mat)
     except (ValueError, TypeError):
         return None
     return card_preview(decay.written_block(new), limit=14, keep_end=2,
@@ -566,11 +592,11 @@ def cards_preview(mode, rows, mat, cell, age, age_unit, particles, cut, wgt, spe
           Input("dk-write", "n_clicks"), Input("dk-confirm", "submit_n_clicks"),
           *states, prevent_initial_call=True)
 def write(_go, _ok, mode, rows, mat, text, cell, age, age_unit, particles, cut, wgt,
-          spectrum, bins, spacing):
+          spectrum, bins):
     """Write PAR / ERG (and WGT) to the SDEF, after confirming over a deck's own."""
     try:
         new = _write(mode, rows, text, cell, None, age, age_unit, particles, cut, wgt,
-                     spectrum, bins, spacing, mat)
+                     spectrum, bins, mat)
     except ValueError as err:
         return no_update, False, no_update, f"✕ {err}"
     from ..source import sdefedit

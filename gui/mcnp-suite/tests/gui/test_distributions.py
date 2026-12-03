@@ -71,6 +71,7 @@ def test_new_from_an_equation_saved_and_used_by_sdef(app):
     app.wait_idle()
     # SDEF takes only the deck's: the library one is refused until it is added
     field = app.page.locator('[id*="\\"card\\":\\"SDEF\\""][id*="\\"f\\":\\"ERG\\""]')
+    field.evaluate("e => e.closest('details').open = true")     # (the Source cards start closed)
     before = app.editor_text()
     field.fill("D7")
     field.press("Enter")

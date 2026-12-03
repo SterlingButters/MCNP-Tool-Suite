@@ -56,7 +56,7 @@ def card_state(text: str, head: str, spec: cardspec.Card) -> dict:
         values = {names[0]: " ".join(toks or [])} if names else {}
         extra_txt = ""
     return {"present": toks is not None, "values": values, "extra": extra_txt,
-            "lines": card_lines(text, head)}
+            "lines": card_lines(text, head), "mode": _mode(text)}
 
 
 def card_lines(text: str, head: str) -> str:
@@ -89,9 +89,28 @@ def build_tokens(text: str, head: str, spec: cardspec.Card, values: dict) -> lis
 
 
 # ---------------------------------------------------------------- rendering
-def _control(head: str, f: cardspec.F, value: str):
+def particle_options(mode, value: str = "") -> list:
+    """The particles of the deck's MODE card, as the Physics tab names them ("n ·
+    neutron"), and anything else the value holds (a distribution Dn, SF …) kept."""
+    names = {sym.upper(): name for _i, name, sym, _m, _c in cardspec.PARTICLES}
+    opts = [{"label": f"{m.lower()} · {names.get(m, m)}", "value": m.lower()}
+            for m in mode]
+    for t in (value or "").split():
+        if t.lower() not in [o["value"] for o in opts]:
+            opts.append({"label": t + (" · a distribution of particles"
+                                       if re.fullmatch(r"(?i)d\d+", t) else ""),
+                         "value": t.lower()})
+    return opts
+
+
+def _control(head: str, f: cardspec.F, value: str, mode=("N",)):
     fid = {"type": "card-f", "card": head, "f": f.name}
     ph = f"default {f.default}" if f.default else "default"
+    if head == "SDEF" and f.name == "PAR":          # the MODE particles (as on MODE)
+        return dcc.Dropdown(id=fid, options=particle_options(mode, value),
+                            value=[t.lower() for t in (value or "").split()], multi=True,
+                            placeholder=ph, clearable=True, searchable=False,
+                            className="card-dd")
     if f.options:
         opts = [{"label": lab, "value": v} for v, lab in f.options]
         if value and value not in [o["value"] for o in opts]:
@@ -124,16 +143,19 @@ def field_tip(spec: cardspec.Card, f) -> str:
 
 
 def card_block(head: str, spec: cardspec.Card, st: dict, force_open: bool = False,
-               extra=None):
+               extra=None, open_in_deck: bool = True):
     """A card's block: its 'in deck' switch, its fields, the manual reference and the card as
-    the deck has it (open when the card is in the deck); ``extra`` under them."""
+    the deck has it (open when the card is in the deck, unless not ``open_in_deck``);
+    ``extra`` under them. Once opened or closed by hand, a block stays so when it is
+    drawn again (assets/sections.js)."""
     fields = [f for f in spec.fields if f.name != "J"]
     on = st["present"]
     grid = []
     for f in fields:
         tip = field_tip(spec, f)
         grid += [html.Label(f.label or f.name, title=tip),
-                 html.Span(_control(head, f, st["values"].get(f.name, "")), title=tip,
+                 html.Span(_control(head, f, st["values"].get(f.name, ""),
+                                    st.get("mode", ("N",))), title=tip,
                            className="tip-wrap")]
     about = H.CARDS.get(spec.key, "")
     about = (f"{head} — {spec.title} ({spec.ref}).\n\n{about}" if about
@@ -157,7 +179,8 @@ def card_block(head: str, spec: cardspec.Card, st: dict, force_open: bool = Fals
             html.Pre(st["lines"], className="card-preview") if st.get("lines") else None,
             extra,
         ], className="card-body"),
-    ], open=on or force_open, className="card-block" + (" lead" if spec.lead else ""))
+    ], open=(on and open_in_deck) or force_open,
+        className="card-block" + (" lead" if spec.lead else ""))
 
 
 # cards a tab edits elsewhere: MODE is the Physics tab's particle table; KSRC is edited in
@@ -165,6 +188,11 @@ def card_block(head: str, spec: cardspec.Card, st: dict, force_open: bool = Fals
 OWN_SECTION = {"Physics": {"MODE"}, "Sources": {"KSRC"}}
 # more in a card's block: head -> function(deck text) -> component (``source_ksrc``)
 EXTRAS: dict = {}
+
+
+# tabs whose cards start closed even when in the deck (the Sources tab: SDEF's block is
+# long, and the sections under it are what the tab is opened for)
+CLOSED_TABS = {"Sources"}
 
 
 def render_cards(text: str, tab: str, lead: bool = False):
@@ -180,7 +208,8 @@ def render_cards(text: str, tab: str, lead: bool = False):
             blocks.append(html.H4(group, className="card-group"))
         first_lead = lead and not any(b.__class__.__name__ == "Details" for b in blocks)
         extra = EXTRAS[head](text) if head in EXTRAS else None
-        blocks.append(card_block(head, spec, card_state(text, head, spec), first_lead, extra))
+        blocks.append(card_block(head, spec, card_state(text, head, spec), first_lead, extra,
+                                 open_in_deck=tab not in CLOSED_TABS))
     return blocks
 
 
@@ -336,7 +365,8 @@ def _field_values(head: str) -> dict:
     for group in ctx.inputs_list[:1]:
         for item in group:
             if item["id"].get("card") == head:
-                vals[item["id"]["f"]] = item.get("value")
+                v = item.get("value")             # (a multi dropdown: PAR's particles)
+                vals[item["id"]["f"]] = " ".join(v) if isinstance(v, list) else v
     return vals
 
 

@@ -79,7 +79,7 @@ def test_thermal_scattering_card(app, xsdata):
     box.press("Enter")
     app.wait_idle()
     app.set_editor(DECK)
-    app.page.locator("#mat-list td").first.click()
+    app.page.locator("#mat-list td.dash-select-cell input").first.click()
     app.wait_idle()
     opts = app.prop("mat-mt", "options")
     assert [o["value"] for o in opts] == ["lwtr.20t"] and "suggested" in opts[0]["label"]

@@ -16,6 +16,10 @@
  * 5. Shift-click ranges. In a table whose rows have tick boxes (row_selectable "multi"),
  *    Shift-clicking a box sets every row from the last box clicked to this one, in the
  *    order shown (filters and sorting included), to what this box is turning into.
+ * 6. Menu filters. A table <id> with a dcc.Store <id>-ddf holding {column: {options:
+ *    [{label, value}], multi}} gets a menu in those columns' filter cells instead of the
+ *    typed filter. Picking writes the column's clause of filter_query ({col} contains
+ *    "a, b"), which the table applies (native filtering) or its callback does (custom).
  */
 (function () {
   var EDGE = 6, MIN_W = 36, KEY = "mcnp-suite.col.";
@@ -135,6 +139,7 @@
     if (typeof watchTips === "function") { watchTips(); }
     document.querySelectorAll(".dash-table-container").forEach(function (c) {
       stickHeads(c);
+      if (c.id && typeof menuFilters === "function") { menuFilters(c); }
       if (c.id && !known.has(c)) {
         known.add(c);
         render(c.id, widths(c.id));
@@ -260,6 +265,128 @@
       window.dash_clientside.set_props(id, out);
     }
   }, true);
+
+  // ------------------------------------------------------------------ menu filters
+  function clauses(q) {
+    return (q || "").split(/\s+&&\s+/).filter(function (c) { return c.trim(); });
+  }
+  function clauseCol(c) { var m = /^\s*\{([^}]+)\}/.exec(c); return m ? m[1] : null; }
+  function clauseValue(c) {
+    var m = /^\s*\{[^}]+\}\s+\S+\s+([\s\S]*)$/.exec(c);
+    if (!m) { return ""; }
+    var v = m[1].trim();
+    if (v.charAt(0) === '"') { v = v.slice(1, -1).replace(/\\(.)/g, "$1"); }
+    return v;
+  }
+  function picked(id, col) {
+    var props = tableState(id) || {};
+    var c = clauses(props.filter_query).filter(function (x) { return clauseCol(x) === col; })[0];
+    return c ? clauseValue(c).split(",").map(function (v) { return v.trim(); })
+                             .filter(function (v) { return v; }) : [];
+  }
+  function setPicked(id, col, values) {
+    var props = tableState(id) || {};
+    var keep = clauses(props.filter_query).filter(function (x) { return clauseCol(x) !== col; });
+    if (values.length) { keep.push("{" + col + "} contains " + JSON.stringify(values.join(", "))); }
+    if (window.dash_clientside && window.dash_clientside.set_props) {
+      window.dash_clientside.set_props(id, {filter_query: keep.join(" && ")});
+    }
+  }
+  function menuText(cfg, vals) {
+    if (!vals.length) { return "any"; }
+    return vals.map(function (v) {
+      var o = (cfg.options || []).filter(function (x) { return String(x.value) === v; })[0];
+      return o ? o.label : v;
+    }).join(", ");
+  }
+  var menu = null;
+  function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+  function openMenu(btn, id, col, cfg) {
+    closeMenu();
+    var vals = picked(id, col);
+    menu = document.createElement("div");
+    menu.className = "ddf-menu";
+    menu.opened = Date.now();
+    function item(label, value, on) {
+      var it = document.createElement("div");
+      it.className = "ddf-item" + (on ? " on" : "");
+      if (cfg.multi && value !== null) {
+        var box = document.createElement("span");
+        box.className = "ddf-box";
+        it.appendChild(box);
+      }
+      it.appendChild(document.createTextNode(label));
+      it.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var now = picked(id, col);
+        if (value === null) { now = []; }
+        else if (!cfg.multi) { now = [String(value)]; }
+        else if (now.indexOf(String(value)) >= 0) { now.splice(now.indexOf(String(value)), 1); }
+        else { now.push(String(value)); }
+        setPicked(id, col, now);
+        if (!cfg.multi || value === null) { closeMenu(); }
+        else { it.classList.toggle("on"); }
+        btn.firstChild.textContent = menuText(cfg, now);
+      });
+      menu.appendChild(it);
+    }
+    item("any", null, !vals.length);
+    (cfg.options || []).forEach(function (o) {
+      item(o.label, o.value, vals.indexOf(String(o.value)) >= 0);
+    });
+    document.body.appendChild(menu);
+    var r = btn.getBoundingClientRect();
+    menu.style.minWidth = Math.max(r.width, 160) + "px";
+    var below = window.innerHeight - r.bottom;
+    if (below < 200 && r.top > below) {
+      menu.style.bottom = (window.innerHeight - r.top + 2) + "px";
+      menu.style.maxHeight = Math.min(320, r.top - 12) + "px";
+    } else {
+      menu.style.top = (r.bottom + 2) + "px";
+      menu.style.maxHeight = Math.min(320, below - 12) + "px";
+    }
+    menu.style.left = Math.min(r.left, window.innerWidth - Math.max(r.width, 160) - 8) + "px";
+  }
+  document.addEventListener("pointerdown", function (ev) {
+    if (menu && !menu.contains(ev.target) && !(ev.target.closest && ev.target.closest(".ddf-btn"))) {
+      closeMenu();
+    }
+  }, true);
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { closeMenu(); } });
+  window.addEventListener("scroll", function (ev) {
+    // (not the scroll that brought the button into view as it was clicked)
+    if (menu && !menu.contains(ev.target) && Date.now() - menu.opened > 400) { closeMenu(); }
+  }, true);
+  function menuFilters(container) {
+    var props = tableState(container.id + "-ddf");
+    var cfgs = props && props.data;
+    if (!cfgs) { return; }
+    Object.keys(cfgs).forEach(function (col) {
+      var cfg = cfgs[col];
+      var th = container.querySelector("th.dash-filter[data-dash-column=\"" + CSS.escape(col) + "\"]");
+      if (!th) { return; }
+      var btn = th.querySelector(":scope > .ddf-btn");
+      if (!btn) {
+        th.classList.add("ddf-on");
+        if (getComputedStyle(th).position === "static") { th.style.position = "relative"; }
+        btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ddf-btn";
+        btn.dataset.col = col;
+        btn.appendChild(document.createElement("span"));
+        btn.addEventListener("click", function (ev) {
+          ev.stopPropagation(); ev.preventDefault();
+          var c = (tableState(container.id + "-ddf") || {}).data || {};
+          if (menu) { closeMenu(); return; }
+          openMenu(btn, container.id, col, c[col] || cfg);
+        });
+        th.appendChild(btn);
+      }
+      var text = menuText(cfg, picked(container.id, col));
+      if (btn.firstChild.textContent !== text) { btn.firstChild.textContent = text; }
+      btn.title = "Show only the rows with " + (cfg.multi ? "any of the picked values" : "this value");
+    });
+  }
 
   // ------------------------------------------------------------------ watch the page
   var pending = false;

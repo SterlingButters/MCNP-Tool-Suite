@@ -72,12 +72,19 @@ def set_material_keyword(text: str, mat: int, key: str, value: str | None) -> st
 
 
 def set_card_comment(text: str, block: str, number: int, comment: str) -> str:
-    """Put ``$ comment`` on the first line of cell (``block`` "cells") or surface
-    ("surfaces") card ``number``; an empty comment removes it."""
+    """Put ``$ comment`` on the first line of cell (``block`` "cells"), surface
+    ("surfaces") or material ("materials": the M card, whose $ comment names the
+    material) card ``number``; an empty comment removes it."""
     b = syntax.blocks(text)
     lines = b.lines
-    card = next((c for c in syntax.cards(lines, *(b.surfaces if block == "surfaces" else b.cells))
-                 if re.fullmatch(rf"[*+]?{number}", (lines[c.start].split() or [""])[0])), None)
+    if block == "materials":
+        card = next((c for c in (syntax.cards(lines, *b.data) if b.data else [])
+                     if c.name == "M" and c.number == number), None)
+    else:
+        card = next((c for c in syntax.cards(lines, *(b.surfaces if block == "surfaces"
+                                                     else b.cells))
+                     if re.fullmatch(rf"[*+]?{number}", (lines[c.start].split() or [""])[0])),
+                    None)
     if card is None:
         raise ValueError(f"{block[:-1]} {number} not found")
     comment = " ".join((comment or "").split())

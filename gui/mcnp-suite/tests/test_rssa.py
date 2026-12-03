@@ -69,3 +69,24 @@ def test_from_scratch_file(tmp_path):
     g = rssa.read(p)
     assert g.header.np1 == -n and len(g.records) == n
     assert len(rssa.header_records(g.header, g.records)[1]) == 8 + 5 + 8 + 19 + 19 + 128 + 4
+
+
+def test_written_in_pieces_is_the_same_file(tmp_path):
+    """A big source is written a piece at a time (memory: one piece); the file is the one
+    written at once, 96 bytes a track."""
+    h = rssa.new_header([rssa.SurfaceRecord(9999, rssa.KST["so"], [1.0])], title="t")
+    rng = np.random.default_rng(1)
+    n = 1000
+    cols = {k: rng.random(n) for k in ("x", "y", "z", "u", "v", "w", "erg")}
+    whole = rssa.encode(h, **cols, ptype=2, surface=9999)
+    one = rssa.write(tmp_path / "one", h, whole)
+    cuts = [0, 300, 301, 1000]
+    pieces = (rssa.encode(h, **{k: c[a:b] for k, c in cols.items()}, ptype=2, surface=9999,
+                          history=np.arange(a + 1, b + 1, dtype=float))
+              for a, b in zip(cuts[:-1], cuts[1:]))
+    two = rssa.write_pieces(tmp_path / "two", h, pieces, histories=n)
+    assert Path(one).read_bytes() == Path(two).read_bytes()
+    assert not (tmp_path / "two.part").exists()
+    assert rssa.track_size(h) == 96
+    head = len(Path(one).read_bytes()) - 96 * n
+    assert 0 < head < 1024

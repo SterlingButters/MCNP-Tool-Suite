@@ -86,11 +86,6 @@ def section():
         html.Div("SDEF entries use these as Dn (ERG=D1). The deck's are listed first, then "
                  "your library's (kept even when no deck uses them). Pick one to see its "
                  "values and curve; New or Edit to define one.", className="hint"),
-        html.Div([html.Button("New", id="dl-new"),
-                  html.Button("Edit", id="dl-edit", disabled=True),
-                  html.Button("Add to the deck", id="dl-add", disabled=True),
-                  html.Button("Delete", id="dl-del", disabled=True)],
-                 className="row wrap lib-toolbar"),
         html.Div([
             html.Div([
                 html.Div(className="lib-head"),
@@ -113,6 +108,14 @@ def section():
                              style=HIDE)], className="lib-body"),
             ], className="lib-right"),
         ], className="lib-split lib-align"),
+        # what to do with the distribution picked on the left: under both tables
+        html.Div([
+            html.Div([html.Button("Edit", id="dl-edit", disabled=True),
+                      html.Button("Add to Deck", id="dl-add", disabled=True),
+                      html.Button("Delete", id="dl-del", disabled=True)],
+                     className="lib-acts"),
+            html.Button("New distribution", id="dl-new", className="lib-new"),
+        ], className="lib-actions"),
         # ------------------------------------------------------------- the editor
         html.Div([
             html.Div(id="dl-ed-title", className="subhead"),
@@ -297,7 +300,7 @@ def list_rows(text, lib, tab, _view):
 @callback(Output("dl-names", "children"), Input("dl-list", "data"), prevent_initial_call=True)
 def names(rows):
     """The distributions the SDEF fields offer: the deck's only (a library one is added to
-    the deck first, with "Add to the deck")."""
+    the deck first, with "Add to Deck")."""
     return [html.Option(value=r["name"].split(" · ")[0], label=f"{r['name']} · {r['type']}")
             for r in rows or [] if r["origin"] == "deck"]
 
