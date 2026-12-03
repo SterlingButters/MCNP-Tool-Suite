@@ -44,7 +44,7 @@
 @external tokens cardnames from "./tokens.js" {
   GeometryCard, TransformCard, MaterialCard, CompositionCard, PhysicsCard, SourceCard,
   TallyCard, PerturbCard, MeshCard, VarianceCard, ControlCard, MiscCard, UnknownCard,
-  LabelCard, VerticalMark
+  LabelCard, VerticalMark, ReadName
 }
 @external tokens surfaces from "./tokens.js" { SurfaceType, MacrobodyType, UnknownSurface }
 @external tokens words    from "./tokens.js" {
@@ -59,8 +59,12 @@ CellBlock    { cellItem (newCard cellItem)* }
 SurfaceBlock { surfaceItem (newCard surfaceItem)* }
 DataBlock    { dataItem (newCard dataItem)* }
 
-cellItem    { CellCard | Stray }
-surfaceItem { SurfaceCard | Stray }
+cellItem    { CellCard | ReadCard | Stray }
+surfaceItem { SurfaceCard | ReadCard | Stray }
+
+// READ FILE=name [NOECHO] [ENCODE] [DECODE=...]: the cards of another file, in any block
+// (in the data block it is an ordinary data card).
+ReadCard { ReadName arg* Assign* }
 dataItem    { DataCard | Composition | VerticalHeader | VerticalRow | Stray }
 
 // A card the grammar has no place for: kept, highlighted as plain text, and

@@ -855,6 +855,11 @@ folds. `tests/test_help.py` fails if a control, column, section or card field ha
 
 ## The MCNP manual
 
+**READ cards** (`READ FILE=name`, in any block) are followed: the views, the cell and
+material lists and the checks see the file's cards (relative to the deck's folder; one
+that can't be read is a warning). Cards that come from a file are listed but not edited
+here — edit the file. Cell parameters without "=" (`imp:p 1`) are read too.
+
 The **MCNP Manual** tab (the book at the bottom of the rail) shows the 6.3 manual's PDF in
 the whole left half (the editor steps aside while it is open), drawn in the page by pdf.js
 (`static/pdfjs`, pdf.js 4.10, Apache-2.0; `assets/manual.js`). It opens fitting one page to

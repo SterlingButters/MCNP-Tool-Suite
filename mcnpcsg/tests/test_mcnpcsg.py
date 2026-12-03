@@ -81,3 +81,25 @@ def test_material_names():
     assert m.material_names == {1: "light water", 2: "carbon steel"}
     assert m.material_label(2) == "carbon steel" and m.material_label(3) == "m3"
     assert C.MCNPModel.from_string(DECK).material_names == {}
+
+
+def test_read_cards_and_parameters_without_equals(tmp_path):
+    """READ FILE= brings in a file's cards in any block (relative to the deck's folder),
+    recursively; one that can't be read stays a comment and a warning. Cell parameters
+    may leave out "=" (imp:p 1, u 3)."""
+    from mcnpcsg import reads
+    (tmp_path / "cells").write_text("2 1 -1.0 -1 u=5 imp:n 1 $ in a file\nREAD file=more\n")
+    (tmp_path / "more").write_text("3 0 1 imp:n 0\n")
+    (tmp_path / "mats").write_text("m1 1001 2 8016 1 $ water\n")
+    deck = ("t\n1 0 -2 fill 5 imp:n 1\nREAD file=cells noecho\n\n1 so 1\n2 so 5\n\n"
+            "mode n\nREAD FILE=mats\nREAD file=missing\nnps 1\n")
+    m = C.MCNPModel.from_string(deck, folder=str(tmp_path))
+    assert sorted(m.cells) == [1, 2, 3]
+    assert m.cells[2].universe == 5 and m.cells[1].fill is not None
+    assert m.cells[2].importance == {"n": 1.0} and m.material_names == {1: "water"}
+    assert any("missing" in w for w in m.warnings)
+    text, notes = reads.expand(deck, str(tmp_path))
+    assert "c READ file=missing   (not read:" in text and len(notes) == 1
+    (tmp_path / "loop").write_text("READ file=loop\n")
+    _, notes = reads.expand("t\nREAD file=loop\n", str(tmp_path))
+    assert "reads itself" in notes[0]

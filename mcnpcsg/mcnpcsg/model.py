@@ -91,7 +91,7 @@ def _parse_params(text: str) -> Dict[str, str]:
     ms = list(_KEY_RE.finditer(text))
     for i, m in enumerate(ms):
         end = ms[i + 1].start() if i + 1 < len(ms) else len(text)
-        out[m.group(1).lower()] = text[m.end():end].strip()
+        out[(m.group(1) or m.group(2)).lower()] = text[m.end():end].strip()
     return out
 
 
@@ -233,11 +233,16 @@ class MCNPModel:
     # -- construction -------------------------------------------------------
     @classmethod
     def from_file(cls, path: Union[str, Path]) -> "MCNPModel":
-        return cls.from_string(Path(path).read_text(errors="replace"))
+        return cls.from_string(Path(path).read_text(errors="replace"),
+                               folder=str(Path(path).resolve().parent))
 
     @classmethod
-    def from_string(cls, text: str) -> "MCNPModel":
+    def from_string(cls, text: str, folder: Optional[str] = None) -> "MCNPModel":
+        """The deck's model; READ cards bring in their files (``reads.expand``: relative
+        to ``folder``, else ``reads.FOLDER``)."""
+        from . import reads
         m = cls()
+        text, notes = reads.expand(text, folder)
         title, cell_lines, surf_lines, data_lines = split_input(text)
         m.title = title.strip()
         data_cards = _cards(data_lines)
@@ -253,6 +258,7 @@ class MCNPModel:
         m._add_trcl_surfaces()
         m._build_universes()
         m._collect_warnings()
+        m.warnings[:0] = notes
         return m
 
     # -- cell parameters -------------------------------------------------------

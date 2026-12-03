@@ -90,6 +90,7 @@ export const mcnpHighlighting = styleTags({
   VarianceCard: c.varianceCard,
   ControlCard: c.controlCard,
   MiscCard: c.miscCard,
+  ReadName: c.miscCard,
   LabelCard: c.labelCard,
   VerticalMark: c.verticalMark,
   UnknownCard: t.variableName,

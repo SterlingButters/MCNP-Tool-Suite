@@ -241,7 +241,16 @@ def dispatch(**v):
                 out = t.edit(trig, prop, text, v)
     except ValueError as err:
         out = {"message": str(err)}
+    if out and "file" in out:            # READ cards: read relative to the deck's folder
+        _read_folder(out["file"].get("path"))
     return {k: no_update for k in OUTPUTS} | (out or {})
+
+
+def _read_folder(path):
+    """Where READ cards' files are looked for (mcnpcsg.reads.FOLDER): the open deck's
+    folder (none: the working directory). Set before the new text reaches any view."""
+    from mcnpcsg import reads
+    reads.FOLDER = os.path.dirname(os.path.abspath(os.path.expanduser(path))) if path else None
 
 
 def _opened(trig, v):
@@ -365,6 +374,7 @@ def save(_n, text, name, efile):
             fh.write(text or "")
     except OSError as err:
         return no_update, no_update, f"✕ could not save {path}: {err}"
+    _read_folder(path)
     return no_update, {"path": path, "saved": project_browser.text_hash(text)}, f"Saved {path}"
 
 

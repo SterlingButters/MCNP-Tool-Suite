@@ -24,7 +24,7 @@ from .mesh import MeshResult
 # the data cards a drawing of the deck reads: transformations, materials (colours and
 # names), importances (zero-importance cells are hidden), cell parameters given as data
 # cards, embedded meshes, and MODE (which importances count)
-DRAWN_CARDS = {"TR", "M", "IMP", "U", "LAT", "FILL", "TRCL", "EMBED", "MODE"}
+DRAWN_CARDS = {"TR", "M", "IMP", "U", "LAT", "FILL", "TRCL", "EMBED", "MODE", "READ"}
 
 
 def drawn_text(text: str) -> str:
@@ -39,6 +39,9 @@ def drawn_text(text: str) -> str:
             if c.name in DRAWN_CARDS:
                 named = c.start > b.data[0] and syntax.COMMENT.match(lines[c.start - 1])
                 out += lines[c.start - 1 if named else c.start:c.end + 1]
+    from mcnpcsg import reads
+    if reads.has_reads(text):                 # READ: the files read in, as they are now
+        out.append(reads.expand(text)[0])
     return "\n".join(out)
 
 

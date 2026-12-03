@@ -28,6 +28,14 @@ section("unrecognized syntax is reported, softly")
   check("'c------' gets the comment-card hint", c.length > 0 && c.every(d => /not a comment card/.test(d.message)), JSON.stringify(c.slice(0, 1)))
 }
 
+section("READ in the cell and surface blocks is a card, not unrecognized")
+{
+  const deck = "t\n1 0 -1 imp:n=1\nREAD file=repeated noecho\n2 0 1 imp:n=0\n\n1 so 5\nread file=s\n\nREAD file=materials noecho\nmode n"
+  const s = stateOf(deck)
+  check("no error nodes", errorsIn(s) === 0)
+  check("nothing is reported as unrecognized", strayDiagnostics(s).length === 0, JSON.stringify(strayDiagnostics(s)))
+}
+
 section("decks with more than three blocks")
 {
   const deck = ["t", "1 0 -1", "", "1 so 5", "", "mode n", "", "extra 1", "", "extra 2", "", "extra 3"].join("\n")

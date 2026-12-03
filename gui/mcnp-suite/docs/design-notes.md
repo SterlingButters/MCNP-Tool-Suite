@@ -973,6 +973,27 @@ dim and take no clicks while they redraw.
   isotropic). Checked: the deck's point source written as variables gives the SDEF
   answer within the point-source treatment (first-collision vs voxel).
 
+## GitHub feedback 2026-12-03: READ cards, voxel phantoms
+
+- **READ FILE=** (any block): `mcnpcsg.reads.expand(text, folder)` puts each file's lines
+  where its card is (recursively, ≤ 10 deep, a loop refused); a file that can't be read
+  stays a comment and a model warning. `MCNPModel.from_string(text, folder)` expands
+  first, so every view (solids, ray trace, slices, mesh, volumes, source sampling) sees
+  the cells / surfaces / materials of the files. Relative names: the open deck's folder,
+  `reads.FOLDER`, set where a deck is opened or saved (`app._read_folder`, before the
+  new text reaches any callback).
+- `deck.parse` takes cells, surfaces and materials from the expanded deck (those from a
+  file marked `included`: listed, but the edits that write this text can't reach them);
+  tallies stay this text's own (their line numbers are this text's). `drawn_text`
+  includes the files, so a changed file redraws.
+- Highlighter: READ is a card in the cell and surface blocks too (`ReadCard` in the
+  grammar, a contextual `ReadName` token), not "unrecognized syntax".
+- Cell parameters without "=" (`imp:p 1`, `u 3`, `fill 5`): mcnpcsg's keyword pattern
+  takes the known cell keywords followed by a value; before, the whole tail was one bad
+  U= value and the lattice universes were lost.
+- A 60 × 40 × 50 lattice (120 000 voxels, fill array in a READ file): parse 0.3 s,
+  slices 0.3 s, ray trace 0.2 s per picture.
+
 ## Feedback 2026-12-02 (4): Emits any-of, past fermium, manual links, Table 2.2
 
 - **Emits, several at once**: the decay catalog filters on the server now

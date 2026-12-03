@@ -10,7 +10,13 @@ from .common import MCNPParseError
 _COMMENT_RE = re.compile(r"^ {0,4}[cC](?:\s|$)")
 _SHORT_RE = re.compile(r"^(\d*)([rRiI])$")
 _PARAM_START = re.compile(r"^[A-Za-z*]")
-_KEY_RE = re.compile(r"(\*?[A-Za-z][A-Za-z0-9_]*(?::[A-Za-z0-9#,]+)?)\s*=")
+# a cell parameter's keyword: any word before "=", or a known cell keyword before its value
+# without the "=" (MCNP lets it out: "imp:p 1", "u 3", "fill 2")
+_CELL_KEYS = (r"imp|vol|pwt|ext|fcl|wwn\d*|dxc\d*|nonu|pd\d*|tmp\d*|u|trcl|lat|fill|"
+              r"elpt|cosy|bflcl|unc|mat|rho")
+_KEY_RE = re.compile(r"(?:(?<=\s)|^)(\*?[A-Za-z][A-Za-z0-9_]*(?::[A-Za-z0-9#,]+)?)\s*=|"
+                     r"(?:(?<=\s)|^)(\*?(?:" + _CELL_KEYS + r")(?::[A-Za-z0-9#,]+)?)(?=\s+[-+\d.(*])",
+                     re.I)
 _SURF_ID = re.compile(r"^([*+]?)(\d+)$")
 
 

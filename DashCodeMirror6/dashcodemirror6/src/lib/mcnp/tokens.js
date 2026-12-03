@@ -24,7 +24,7 @@ import {ExternalTokenizer} from "@lezer/lr"
 import {
   Message, Title, ContinueTitle, Post, newCard, blockBreak, tailBreak, lineSkip, Comment, FreeText,
   GeometryCard, TransformCard, MaterialCard, CompositionCard, PhysicsCard, SourceCard, TallyCard,
-  PerturbCard, MeshCard, VarianceCard, ControlCard, MiscCard, UnknownCard, LabelCard, VerticalMark,
+  PerturbCard, MeshCard, VarianceCard, ControlCard, MiscCard, UnknownCard, LabelCard, VerticalMark, ReadName,
   SurfaceType, MacrobodyType, UnknownSurface,
   CellKey, ParamName, Name, LibraryId, Shorthand, VoidMaterial, Like, But,
   EnumValue, ParticleName, ParticleList, SenseNeg, SensePos, UnionOp, ComplementOp,
@@ -318,7 +318,14 @@ export const cardnames = new ExternalTokenizer((input, stack) => {
     if (stack.canShift(VerticalMark) && inFirstFiveColumns(input)) input.acceptToken(VerticalMark, 1)
     return
   }
-  if (!isLetter(ch) || !stack.canShift(UnknownCard)) return
+  if (!isLetter(ch)) return
+  if (stack.canShift(ReadName) && !stack.canShift(UnknownCard)) {      // READ in cells / surfaces
+    let k = 0
+    while (isLetter(input.peek(k))) k++
+    if (k === 4 && input.read(input.pos, input.pos + 4).toLowerCase() === "read") input.acceptToken(ReadName, 4)
+    return
+  }
+  if (!stack.canShift(UnknownCard)) return
   let n = 0
   while (isLetter(input.peek(n))) n++
   const letters = input.read(input.pos, input.pos + n).toLowerCase()

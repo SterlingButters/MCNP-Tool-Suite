@@ -149,11 +149,32 @@ def parse(text: str) -> dict:
             _PARSED.move_to_end(text)
             return model
     model = _parse(text)
+    model = _with_reads(text, model)
     with _PARSED_LOCK:
         _PARSED[text] = model
         while len(_PARSED) > 8:
             _PARSED.popitem(last=False)
     return model
+
+
+def _with_reads(text: str, model: dict) -> dict:
+    """A deck with READ cards: its cells, surfaces and materials are those of the deck
+    with the files read in (mcnpcsg.reads; relative to the open deck's folder), the ones
+    from a file marked ``included`` (shown, but not edited here: they aren't in this
+    text). Tallies and the rest stay this text's own (their lines are this text's)."""
+    from mcnpcsg import reads
+    if not reads.has_reads(text):
+        return model
+    full, notes = reads.expand(text)
+    fm = _parse(full)
+    if not fm["ok"]:
+        return model
+    out = dict(model)
+    for key in ("cells", "surfaces", "materials"):
+        own = {x.get("id") for x in model.get(key, [])}
+        out[key] = [x if x.get("id") in own else {**x, "included": True} for x in fm[key]]
+    out["reads"] = notes
+    return out
 
 
 def _parse(text: str) -> dict:

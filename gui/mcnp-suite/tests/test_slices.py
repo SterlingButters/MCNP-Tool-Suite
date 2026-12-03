@@ -126,3 +126,23 @@ def test_material_names_in_the_legend_and_read_out():
     fig = sv.figure([{"n": [0, 0, 1], "f": 0.5, "k": 1}])
     assert [t["name"] for t in fig["data"] if t["type"] == "scatter"] == ["UO2 fuel", "m2", "water"]
     assert "cell 20 · UO2 fuel 10.4 g/cm³" in sv.at(0, 1.26, 0.0)
+
+
+def test_read_cards_are_read_from_the_decks_folder(tmp_path):
+    """A deck whose cells and materials are in READ files: the suite's model and the
+    slices see them (relative to the open deck's folder)."""
+    from mcnpcsg import reads
+    from mcnp_suite import deck
+    (tmp_path / "cells").write_text("2 1 -1.0 -1 imp:n 1 $ ball\n")
+    (tmp_path / "mats").write_text("m1 1001 2 8016 1 $ water\n")
+    text = "t\nREAD file=cells noecho\n3 0 1 imp:n 0\n\n1 so 5\n\nmode n\nREAD file=mats\n"
+    old, reads.FOLDER = reads.FOLDER, str(tmp_path)
+    try:
+        md = deck.parse(text)
+        assert [c["id"] for c in md["cells"]] == [2, 3] and md["cells"][0]["included"]
+        assert [m["label"] for m in md["materials"]] == ["water"]
+        sv = slices.SliceView(text)
+        sv.figure([{"n": [0, 0, 1], "f": 0.5, "k": 1}])
+        assert "water" in sv.at(0, 0.5, 0.5)
+    finally:
+        reads.FOLDER = old
