@@ -239,7 +239,8 @@ input.mono, .mono input, textarea.mono, .mono textarea { font-family: var(--mono
    pick (radio) is square too, with a filled square instead of a tick */
 .dash-spreadsheet { --sel: 26px; }
 .dash-spreadsheet td.dash-select-cell, .dash-spreadsheet th.dash-select-header {
-  width: calc(var(--sel) + 12px); }
+  box-sizing: border-box; width: calc(var(--sel) + 10px) !important;
+  min-width: calc(var(--sel) + 10px) !important; max-width: calc(var(--sel) + 10px) !important; }
 .dash-spreadsheet td.dash-select-cell input, .dash-spreadsheet th.dash-select-header input {
   -webkit-appearance: none; appearance: none; box-sizing: border-box; margin: 0;
   width: var(--sel); height: var(--sel); vertical-align: middle; cursor: pointer;
@@ -519,7 +520,8 @@ body.col-dragging, body.col-dragging * { user-select: none !important; }
 #tally-table tr:first-child th.dash-select-header::after { content: "In deck"; font-size: 10px;
   text-transform: uppercase; letter-spacing: 0.04em; color: var(--text2); font-weight: 500; }
 #tally-table th.dash-select-header, #tally-table td.dash-select-cell { width: 68px !important;
-  min-width: 68px !important; max-width: 68px !important; text-align: center; padding: 4px !important; }
+  min-width: 68px !important; max-width: 68px !important; text-align: center !important;
+  padding: 4px !important; }
 /* dropdown cells cut long values like the other cells */
 .dash-spreadsheet td.dropdown { overflow: hidden; }
 .dash-spreadsheet td.dropdown .Select-value-label { overflow: hidden; text-overflow: ellipsis;
@@ -712,7 +714,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--secondary); }
 /* Row-select cells: no ellipsis beside the box (the cell is narrower than the table's
    padding plus the checkbox) */
 .dash-spreadsheet td.dash-select-cell, .dash-spreadsheet th.dash-select-header {
-  text-overflow: clip !important; padding: 0 6px !important; text-align: center !important; }
+  text-overflow: clip !important; padding: 0 0 0 4px !important; text-align: left !important; }
 
 /* Cross-section explorer: the line style of each reaction, under its toggles */
 .xs-key { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px;
