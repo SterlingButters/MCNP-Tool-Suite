@@ -32,7 +32,7 @@ TABLE_STYLE = dict(
                   "borderBottom": "1px solid var(--border)", "textTransform": "uppercase",
                   "fontSize": "10.5px", "letterSpacing": "0.04em", "padding": "5px 8px"},
     style_cell={"fontFamily": "Inter, system-ui, sans-serif", "fontSize": "12.5px",
-                "padding": "4px 8px", "textAlign": "left", "border": "none",
+                "padding": "5.5px 8px 2.5px", "textAlign": "left", "border": "none",
                 "borderBottom": "1px solid var(--tinted)", "background": "transparent",
                 "color": "var(--text)",
                 "whiteSpace": "nowrap", "minWidth": "40px", "maxWidth": "240px",
@@ -49,6 +49,8 @@ COMPACT_CSS = [                  # about half the usual row height
     {"selector": ".dash-spreadsheet", "rule": "--sel: 20px;"},     # row selectors (style.css)
     # the header as tall as a full-size table's, so two tables side by side line up
     {"selector": "tr:first-of-type", "rule": "height: 30px !important; min-height: 30px !important;"},
+    # (Inter's figures and capitals sit a pixel low in a 22 px line: lift them to centre)
+    {"selector": "td.dash-cell .dash-cell-value", "rule": "position: relative; top: -1px;"},
     *({"selector": sel,
        "rule": "height: 22px !important; padding-top: 0 !important; padding-bottom: 0 !important; "
                "font-size: 12px !important; line-height: 21px;"}
