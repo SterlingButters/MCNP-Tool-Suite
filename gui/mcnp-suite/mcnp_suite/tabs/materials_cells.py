@@ -149,10 +149,12 @@ def _word_test(rows: list, col: str, word: str):
     return lambda r: w in str(r.get(col) or "").lower()
 
 
-def filtered(rows: list, flt: dict) -> list:
+def filtered(rows: list, flt: dict, contains=()) -> list:
     """Rows that pass every column's filter (``filters``): Cell and Universe any of the
     numbers or ranges typed (or > n …); Surfaces every surface typed; the other columns
-    any of the words typed (comma-separated, case ignored: "M1, void", "pseudo")."""
+    any of the words typed (comma-separated, case ignored: "M1, void", "pseudo"); in the
+    ``contains`` columns a word is found anywhere in the value (the decay catalog's Emits:
+    "γ β⁻ n")."""
     tests = []
     for col, (op, text) in flt.items():
         if not text.strip():
@@ -162,6 +164,10 @@ def filtered(rows: list, flt: dict) -> list:
         elif col == "surfaces":
             want = set(_numbers(text))
             tests.append(lambda r, w=want: w <= set(_numbers(r["surfaces"])))
+        elif col in contains:
+            words = [w.strip().lower() for w in text.split(",") if w.strip()]
+            tests.append(lambda r, c=col, ws=words: any(w in str(r.get(c) or "").lower()
+                                                        for w in ws))
         else:
             words = [_word_test(rows, col, w) for w in text.split(",") if w.strip()]
             tests.append(lambda r, ws=words: any(t(r) for t in ws))

@@ -108,7 +108,7 @@
       return r.promise.then(function () {
         var tl = document.createElement("div");
         tl.className = "textLayer";
-        var old = p.div.querySelectorAll("canvas, .textLayer");
+        var old = p.div.querySelectorAll("canvas, .textLayer, .linkLayer");
         p.div.appendChild(c);
         p.div.appendChild(tl);
         old.forEach(function (o) { o.remove(); });
@@ -116,13 +116,64 @@
         return page.getTextContent().then(function (tc) {
           return new V.lib.TextLayer({textContentSource: tc, container: tl,
                                       viewport: vp}).render();
-        });
+        }).then(function () { return links(p, page, vp); });
       });
     }).catch(function () { /* a cancelled or failed page: left as it was */ })
       .then(function () {
         p.task = null;
         if (p.visible && p.drawn !== V.scale) { draw(p); }   // zoomed meanwhile
       });
+  }
+
+  // ---------------------------------------------------------------- links
+  // The page's link annotations as boxes over it (in % of the page, so they follow a
+  // zoom): a section, figure or citation link goes to its place, a web link opens.
+  function links(p, page, vp) {
+    return page.getAnnotations({intent: "display"}).then(function (anns) {
+      var layer = document.createElement("div");
+      layer.className = "linkLayer";
+      anns.forEach(function (a) {
+        if (a.subtype !== "Link" || !(a.dest || a.url)) { return; }
+        var r = vp.convertToViewportRectangle(a.rect);
+        var x0 = Math.min(r[0], r[2]), x1 = Math.max(r[0], r[2]);
+        var y0 = Math.min(r[1], r[3]), y1 = Math.max(r[1], r[3]);
+        var l = document.createElement("a");
+        l.style.left = (100 * x0 / vp.width) + "%";
+        l.style.top = (100 * y0 / vp.height) + "%";
+        l.style.width = (100 * (x1 - x0) / vp.width) + "%";
+        l.style.height = (100 * (y1 - y0) / vp.height) + "%";
+        if (a.url) {
+          l.href = a.url; l.target = "_blank"; l.rel = "noopener"; l.title = a.url;
+        } else {
+          l.href = "#";
+          l.addEventListener("click", function (ev) {
+            ev.preventDefault(); ev.stopPropagation();
+            toDest(a.dest);
+          });
+        }
+        layer.appendChild(l);
+      });
+      p.div.querySelectorAll(".linkLayer").forEach(function (o) { o.remove(); });
+      p.div.appendChild(layer);
+    });
+  }
+
+  function toDest(dest) {
+    var d = typeof dest === "string" ? V.doc.getDestination(dest) : Promise.resolve(dest);
+    d.then(function (arr) {
+      if (!arr) { return null; }
+      var ref = arr[0];
+      var idx = typeof ref === "number" ? Promise.resolve(ref) : V.doc.getPageIndex(ref);
+      return idx.then(function (i) {
+        var top = (arr[1] && arr[1].name === "XYZ" && arr[3] != null) ? arr[3] : null;
+        var box = view(), div = V.pages[i].div;
+        var y = div.offsetTop - GAP;
+        if (top !== null) {             // PDF y runs up from the bottom of the page
+          y = div.offsetTop + (V.base.height - top) * V.scale - GAP;
+        }
+        box.scrollTop = Math.max(0, y);
+      });
+    }).catch(function () { /* a broken link: nothing */ });
   }
 
   function prune() {
@@ -133,7 +184,7 @@
     var lo = Math.min.apply(null, near) - 3, hi = Math.max.apply(null, near) + 3;
     V.pages.forEach(function (p, i) {
       if ((i < lo || i > hi) && p.drawn && !p.task) {
-        p.div.querySelectorAll("canvas, .textLayer").forEach(function (o) { o.remove(); });
+        p.div.querySelectorAll("canvas, .textLayer, .linkLayer").forEach(function (o) { o.remove(); });
         p.drawn = 0;
       }
     });

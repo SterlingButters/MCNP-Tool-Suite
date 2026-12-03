@@ -13,7 +13,7 @@ from ..nucdata import xsdir, xsview
 from ..tallies import edit as tally_edit
 from ..tallies import chains
 from ..tallies import details as tdetails
-from ..tallies import tallycheck, tallyrows
+from ..tallies import definitions, tallycheck, tallyrows
 from ..ui import drawn, widgets
 from ..ui.widgets import GLYPH, HIDE, MISSING, WARN, card_preview, section, table
 from . import tally_assign
@@ -141,7 +141,9 @@ def panel():
                                                "value": "chain"}])],
                      id="rs-mode-row", className="row tight top-gap"),
             html.Div(id="tally-on-note", className="muted status-line"), _chain_builder(),
-            mesh_fields),
+            mesh_fields,
+            # what the picked kind scores and estimates (manual Table 2.2)
+            html.Div(_math(4), id="tally-math", className="tally-math")),
         section("Tallies", html.Div([
             html.Div(["Tick ", html.B("In deck"), " to put a tally in the deck; unticked tallies "
                       "stay here (as c ~ comment cards) for later. Edit Cells / surfaces in "
@@ -552,3 +554,17 @@ def chain_levels(*args):
             "" if top == 0 else " · the last level isn't in the real world yet: add the "
                                 "cell holding it")
     return (*opts, *rows, *els, text_, text_ or "—", note)
+
+
+@callback(Output("tally-math", "children"), Input("tally-type", "value"),
+          prevent_initial_call=True)
+def tally_math(kind):
+    """The picked tally kind's score and the quantity it estimates (Table 2.2)."""
+    return _math(kind)
+
+
+def _math(kind):
+    # a new Markdown per kind (its own id): MathJax typesets a fresh one, it doesn't
+    # mix the last kind's formulas into this one's
+    return dcc.Markdown(definitions.definition(kind), mathjax=True,
+                        id={"type": "tally-math-md", "kind": str(kind)})

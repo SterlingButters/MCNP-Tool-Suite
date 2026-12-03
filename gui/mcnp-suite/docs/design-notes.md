@@ -973,6 +973,26 @@ dim and take no clicks while they redraw.
   isotropic). Checked: the deck's point source written as variables gives the SDEF
   answer within the point-source treatment (first-collision vs voxel).
 
+## Feedback 2026-12-02 (4): Emits any-of, past fermium, manual links, Table 2.2
+
+- **Emits, several at once**: the decay catalog filters on the server now
+  (`filter_action="custom"`, `materials_cells.filtered(..., contains=("emits",))`: any
+  of the symbols picked). A filtered table's data changes, so its ticks are rebuilt from
+  the source (`source_decay.ticks`) and an untick only removes what is shown: a nuclide
+  the filter hides stays in the source.
+- **Past fermium**: `nuclide_chart.cells()` adds AME2020's nuclides with Z > 100 (mode
+  "no data", grey; the hover says why). Picked, they get "⚠ no decay data" and a warning
+  in the preview; `matdb.decay_composition` keeps them as given (bateman treats a
+  nuclide without data as stable). The chart now reaches N 177 (Og-294's neighbours).
+- **Manual links**: pdf.js draws pages, not the browser's viewer, so the PDF's links
+  were gone. Each drawn page now gets a link layer from `page.getAnnotations()`: boxes in
+  % of the page (they follow a zoom); a destination (named or explicit, XYZ top) scrolls
+  there, a URL opens in a new window.
+- **Table 2.2 in New tally**: `tallies/definitions.py` (score, physical quantity, units,
+  symbols) as Markdown + MathJax under the New tally row. The Markdown is a new component
+  per kind (its id carries the kind): updating one in place let MathJax keep the last
+  kind's typeset formulas.
+
 ## Feedback 2026-12-02 (3): materials, menu filters, the decay source's binning, RSSA size
 
 - **Material names**: `mcnpcsg.MCNPModel.material_names` — the M card's `$` comment, else

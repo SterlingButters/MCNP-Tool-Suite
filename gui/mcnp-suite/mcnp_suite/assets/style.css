@@ -1092,3 +1092,14 @@ th.ddf-on input[type="text"], th.ddf-on .dash-filter--case { visibility: hidden;
 .ddf-item.on .ddf-box { background: var(--secondary); border-color: var(--secondary); }
 .ddf-item.on .ddf-box::after { content: ""; width: 4px; height: 7px; border: solid var(--surface);
   border-width: 0 2px 2px 0; transform: translate(0, -1px) rotate(45deg); }
+
+/* the manual's links (assets/manual.js): boxes over the page, above its text layer */
+.linkLayer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.linkLayer a { position: absolute; pointer-events: auto; cursor: pointer; border-radius: 2px; }
+.linkLayer a:hover { background: color-mix(in srgb, var(--secondary) 18%, transparent); }
+
+/* Tallies › New tally: the kind's score and quantity (manual Table 2.2) */
+.tally-math { margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--surface); font-size: 12.5px; color: var(--text2); }
+.tally-math p { margin: 4px 0; }
+.tally-math mjx-container[display="true"] { margin: 8px 0 !important; }

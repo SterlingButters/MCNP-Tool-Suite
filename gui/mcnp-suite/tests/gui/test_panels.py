@@ -342,6 +342,13 @@ def test_decay_source(app):
     assert app.prop("dk-catalog", "filter_query") == '{emits} contains "α"'
     shown = app.page.locator('#dk-catalog td[data-dash-column="emits"]').all_inner_texts()
     assert shown and all("α" in x for x in shown)
+    menu_filter(app, "dk-catalog", "emits", "n")             # several: any of them
+    assert app.prop("dk-catalog", "filter_query") == '{emits} contains "α, n"'
+    both = rows(app, "dk-catalog")
+    assert len(both) > len(shown) and all("α" in r["emits"] or " n" in " " + r["emits"]
+                                          for r in both)
+    # the source keeps what the filter hides
+    assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
     menu_filter(app, "dk-catalog", "emits")
     assert not app.prop("dk-catalog", "filter_query")
     # the catalog is beside the source's table, not above it

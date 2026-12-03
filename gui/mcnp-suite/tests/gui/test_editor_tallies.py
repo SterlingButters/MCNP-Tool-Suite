@@ -78,6 +78,17 @@ def test_add_tally(app):
     assert rows(app)[-1]["names"] == "water sphere"
 
 
+def test_new_tally_shows_what_it_scores(app):
+    """New tally: the kind's score and the quantity it estimates (manual Table 2.2), as
+    the kind changes."""
+    md = app.page.locator("#tally-math")
+    assert "F4" in md.inner_text() and "cell fluence" in md.inner_text()
+    app.pick("tally-type", "F6")
+    app.wait_idle(500)
+    assert "energy deposition" in md.inner_text() and "MeV/g" in md.inner_text()
+    assert md.locator("mjx-container").count() >= 2          # typeset by MathJax
+
+
 def test_surfaces_off_the_geometry_cannot_be_picked(app):
     app.set_editor(app.editor_text().replace("2  so  50", "2  so  50\n7  px  3   $ loose"))
     app.pick("tally-type", "F1")

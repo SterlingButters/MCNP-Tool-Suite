@@ -98,6 +98,8 @@ def _seconds(age, unit):
 
 
 def _hl(n):
+    if nuclide_chart.no_data(n):
+        return "⚠ no decay data"
     s = decay.half_life(n)
     return nuclide_chart.half_life_text(s)
 
@@ -207,6 +209,7 @@ def preview(rows, basis, age, unit, style):
         return html.Div(f"✕ {e}", className="err"), None, True
     m = {"rows": comp}
     act = matdb.specific_activity(m)
+    nodata = [n for n, _ in parts if nuclide_chart.no_data(n)]
     top = sorted(comp, key=lambda r: -r["a"])[:12]
     head = (f"{len(comp)} nuclides" + (f" after {age:g} {unit}" if t else "")
             + (f" · {act:.4g} Bq/g" if act else " · not radioactive"))
@@ -216,7 +219,9 @@ def preview(rows, basis, age, unit, style):
     lines = ["c " + "material preview (the number is set when it is added to a deck)"]
     lines += [f"M?   {r['zaid']:>6} {r['a']:.6e}" if i == 0 else
               f"     {r['zaid']:>6} {r['a']:.6e}" for i, r in enumerate(comp)]
-    return [html.Div(head, className="muted"), body], \
+    warn = (html.Div(f"⚠ {', '.join(nodata)}: " + nuclide_chart.NO_DATA, className="warn")
+            if nodata else None)
+    return [html.Div(head, className="muted"), warn, body], \
         card_preview(lines, limit=14, title="As an M card"), False
 
 

@@ -71,3 +71,20 @@ def test_decay_source_from_a_library_material(lib):
     with pytest.raises(ValueError, match="mass"):
         source_decay.compute("material", [], deck, 1, 100.0, 0, "d", ["p"], 0,
                             {"mid": mid, "mass": 0})
+
+
+def test_chart_goes_past_fermium_without_decay_data():
+    """Past fermium the chart has AME2020's nuclides, greyed: no decay data, so a material
+    keeps them as given."""
+    from mcnp_suite.materials import matdb, nuclide_chart
+    cs = {c["name"]: c for c in nuclide_chart.cells()}
+    assert max(c["Z"] for c in cs.values()) == 118 and cs["Og-294"]["mode"] == "no data"
+    assert cs["Fm-257"]["mode"] != "no data" and nuclide_chart.no_data("Rf-261")
+    assert not nuclide_chart.no_data("Co-60")
+    fig = nuclide_chart.figure("mode")
+    assert "no data" in [t.get("name") for t in fig["data"]]
+    hl = nuclide_chart.figure("half-life")
+    assert len(hl["data"]) == 3                       # values, stable, no data
+    comp = matdb.decay_composition([("Rf-261", 1.0), ("Co-60", 1.0)], "a", 864000)
+    rf = next(r for r in comp if r["zaid"] == 104261)
+    assert abs(rf["a"] - 0.5) < 1e-9                  # kept as given

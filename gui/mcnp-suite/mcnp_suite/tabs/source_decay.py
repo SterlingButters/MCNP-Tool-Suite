@@ -21,6 +21,7 @@ Written through ``card-edit`` (so ``dispatch`` stays the editor's only writer).
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
 import numpy as np
 from dash import Input, Output, State, callback, ctx, dash_table, dcc, html, no_update
@@ -76,8 +77,8 @@ def section():
             html.Div([
                 html.Div("Radionuclides · tick the ones in the source", className="subhead lib-head"),
                 table("dk-catalog", CATALOG_COLUMNS, fit=True, page_action="none",
-                      filter_action="native", sort_action="native",
-                      filter_options={"case": "insensitive"}, row_selectable="multi",
+                      filter_action="custom", filter_query="", sort_action="native",
+                      row_selectable="multi",
                       selected_rows=[], selected_row_ids=[],
                       style_cell_conditional=[
                           {"if": {"column_id": c}, "width": w}
@@ -94,7 +95,7 @@ def section():
             ], className="lib-right"),
         ], id="dk-nuclides-box", className="lib-split lib-align"),
         # the Emits column's filter: a menu in the table's filter row (assets/tables.js)
-        dcc.Store(id="dk-catalog-ddf", data={"emits": {"multi": False, "options": [
+        dcc.Store(id="dk-catalog-ddf", data={"emits": {"multi": True, "options": [
             {"label": sym, "value": sym} for sym in [s for _, s in EMITS] + ["SF n"]]}}),
         html.Div([
             # what emits, when it isn't the nuclides table: a library material or a cell;
@@ -399,10 +400,27 @@ def to_binnings(n):
 
 
 # --------------------------------------------------------------------------- callbacks
-@callback(Output("dk-catalog", "data"), Input("dk-mode", "value"))
-def catalog(_mode):
-    """The radionuclides with emission data."""
+@callback(Output("dk-catalog", "data"), Input("dk-catalog", "filter_query"))
+def catalog(query):
+    """The radionuclides with emission data that the filter row lets through (Emits: any
+    of those picked in its menu)."""
+    from .materials_cells import filtered, filters
+    return filtered(_catalog(), filters(query), contains=("emits",))
+
+
+@lru_cache(maxsize=1)
+def _catalog():
     return catalog_rows()
+
+
+@callback(Output("dk-catalog", "selected_rows"), Output("dk-catalog", "selected_row_ids"),
+          Input("dk-catalog", "data"), State("dk-nucs", "data"), prevent_initial_call=True)
+def ticks(shown, rows):
+    """The ticks of the rows shown: the nuclides in the source (a filter hides rows but
+    keeps them in the source)."""
+    have = {r["nuclide"] for r in rows or []}
+    pos = [i for i, r in enumerate(shown or []) if r["id"] in have]
+    return pos, [shown[i]["id"] for i in pos]
 
 
 @callback(Output("dk-nuclides-box", "style"), Output("dk-libmat-field", "style"),
@@ -477,13 +495,15 @@ def matsel(mid, mass):
 
 
 @callback(Output("dk-nucs", "data"), Input("dk-catalog", "selected_row_ids"),
-          State("dk-nucs", "data"), prevent_initial_call=True)
-def in_source(ticked, rows):
+          State("dk-catalog", "data"), State("dk-nucs", "data"), prevent_initial_call=True)
+def in_source(ticked, shown, rows):
     """The radionuclides ticked in the catalog are the source's: a tick adds one (1 Ci, or
-    1 g of a stable nuclide), an untick takes it out; the amounts typed stay."""
+    1 g of a stable nuclide), an untick takes it out (those the filter hides stay); the
+    amounts typed stay."""
     ticked = list(ticked or [])
+    seen = {r["id"] for r in shown or []}
     have = {r["nuclide"]: r for r in rows or []}
-    out = [have[n] for n in have if n in ticked]
+    out = [have[n] for n in have if n in ticked or n not in seen]
     for n in ticked:
         if n not in have:
             out.append({"nuclide": n, "amount": 1.0,

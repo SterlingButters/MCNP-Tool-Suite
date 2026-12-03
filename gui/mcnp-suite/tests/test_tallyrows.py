@@ -144,3 +144,14 @@ def test_definitions_follow_the_tally_particle():
     # attenuators: neutron and photon tallies only
     assert [v for v, a, _l in tallyrows.choices(e, "attenuator", model)] == [tallyrows.NONE]
     assert tallyrows.choices(e, "attenuator", model)[0][1] is None
+
+
+def test_tally_definitions_follow_table_2_2():
+    """New tally shows what each kind scores and estimates (manual Table 2.2)."""
+    from mcnp_suite.tallies import definitions as D
+    for k in (1, 2, 4, 5, 6, 7, 8, "mesh"):
+        md = D.definition(k)
+        assert md and md.count("$") % 2 == 0, k
+    assert r"\dfrac{W}{|\mu| A}" in D.definition(2) and "particles/cm²" in D.definition(2)
+    assert r"e^{-\lambda}" in D.definition(5) and "MeV/g" in D.definition(6)
+    assert "pulses" in D.definition(8) and D.definition(99) == ""

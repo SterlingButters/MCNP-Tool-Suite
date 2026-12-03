@@ -1,7 +1,7 @@
 """The chart of nuclides (Z up, N across) as a Plotly heatmap, for picking a material's
 nuclides: every radionuclide with decay data (ICRP-107 chains, ground states and isomers
-listed with their ground state's square) and every stable nuclide (IUPAC 2016 natural
-abundances).
+listed with their ground state's square), every stable nuclide (IUPAC 2016 natural
+abundances) and, past fermium, AME2020's nuclides (no decay data: greyed, kept as given).
 
 Colour schemes:
     mode        the main decay mode (stable, β⁻, β⁺/EC, α, IT, SF)
@@ -23,8 +23,10 @@ from ..nucdata.elements import SYMBOLS, natural
 from ..source import decay
 from ..ui import plots
 
-MODES = ["stable", "β⁻", "β⁺/EC", "α", "IT", "SF"]
-MODE_COLORS = ["#1d1d1f", "#3f7fe0", "#e0533f", "#e8b20e", "#2bb3a3", "#9b59d0"]
+MODES = ["stable", "β⁻", "β⁺/EC", "α", "IT", "SF", "no data"]
+MODE_COLORS = ["#1d1d1f", "#3f7fe0", "#e0533f", "#e8b20e", "#2bb3a3", "#9b59d0", "#8a9097"]
+NO_DATA = ("no decay data (ICRP-107 ends at fermium, Z = 100): it can be put in a "
+           "material, but it is kept as given — it won't decay")
 _MODE_OF = {"β-": "β⁻", "β+ & EC": "β⁺/EC", "EC": "β⁺/EC", "α": "α", "IT": "IT", "SF": "SF"}
 SCHEMES = [("mode", "decay mode"), ("half-life", "half-life"), ("abundance", "abundance")]
 ZOOM_TEXT = 32                  # names in the squares when the view is narrower than this (N)
@@ -52,10 +54,17 @@ def cells() -> Tuple[dict, ...]:
         c = by.setdefault(key, {"Z": Z, "N": A - Z, "A": A, "name": f"{SYMBOLS[Z]}-{A}",
                                 "hl": math.inf, "modes": [], "isomers": []})
         c["abundance"] = f
+    # past fermium, the nuclides of AME2020 (no decay data: shown greyed, kept as given)
+    from ..materials.matdb import isotope_masses
+    for Z, A in isotope_masses():
+        if Z > 100 and Z < len(SYMBOLS) and (Z, A - Z) not in by:
+            by[(Z, A - Z)] = {"Z": Z, "N": A - Z, "A": A, "name": f"{SYMBOLS[Z]}-{A}",
+                              "hl": math.nan, "modes": [], "isomers": [], "nodata": True}
     out = []
     for c in by.values():
         c.setdefault("abundance", 0.0)
-        c["mode"] = ("stable" if not math.isfinite(c["hl"]) else
+        c["mode"] = ("no data" if c.get("nodata") else
+                     "stable" if not math.isfinite(c["hl"]) else
                      _MODE_OF.get(c["modes"][0], "β⁻") if c["modes"] else "stable")
         out.append(c)
     return tuple(sorted(out, key=lambda c: (c["Z"], c["N"])))
@@ -67,6 +76,11 @@ def at(Z: int, N: int) -> Optional[str]:
         if c["Z"] == Z and c["N"] == N:
             return c["name"]
     return None
+
+
+def no_data(name: str) -> bool:
+    """Whether a nuclide is on the chart without decay data (past fermium)."""
+    return name in {c["name"] for c in cells() if c.get("nodata")}
 
 
 def half_life_text(s: float) -> str:
@@ -93,10 +107,9 @@ def window(Z: Optional[int] = None, N: Optional[int] = None, half: int = 9):
     return [N - half - 0.5, N + half + 0.5], [Z - half * 0.6 - 0.5, Z + half * 0.6 + 0.5]
 
 
-# the chart's extent: every element (Og, Z = 118) and the heaviest N of the decay data
-# (Fm-257, N = 157). ICRP-107 stops at fermium (Z = 100), so the rows above are empty:
-# nothing heavier has decay data to pick or to decay
-ZMAX, NMAX = 118, 157
+# the chart's extent: every element (Og, Z = 118) and the heaviest N there (N = 177).
+# ICRP-107 stops at fermium (Z = 100): the nuclides above are AME2020's, without decay data
+ZMAX, NMAX = 118, 177
 
 
 def _grid(value, empty=None):
@@ -121,7 +134,9 @@ def figure(scheme: str = "mode", xr=None, yr=None, picked: Optional[List[str]] =
     symbol and A when it is narrow); ``picked``: nuclides outlined (the material's)."""
     zoomed = xr is not None and (xr[1] - xr[0]) <= ZOOM_TEXT
     hover = _grid(lambda c: f"{c['name']}<br>Z = {c['Z']}, N = {c['N']}<br>"
-                  + half_life_text(c["hl"]) + (f" · {', '.join(c['modes'])}" if c["modes"] else "")
+                  + ("⚠ " + NO_DATA.replace(": ", ":<br>") if c.get("nodata") else
+                     half_life_text(c["hl"]))
+                  + (f" · {', '.join(c['modes'])}" if c["modes"] else "")
                   + (f"<br>abundance {100 * c['abundance']:.4g} %" if c["abundance"] else "")
                   + (f"<br>isomers: {', '.join(c['isomers'])}" if c["isomers"] else ""))
     label = _grid(lambda c: f"{SYMBOLS[c['Z']]}{c['A']}", "") if zoomed else None
@@ -137,12 +152,13 @@ def figure(scheme: str = "mode", xr=None, yr=None, picked: Optional[List[str]] =
         traces.append(dict(base, z=z, colorscale="Viridis", zmin=-6, zmax=18,
                            colorbar=dict(title=dict(text="log₁₀ t½ (s)", side="right"),
                                          thickness=12, len=0.8)))
-        zs = _grid(lambda c: 1 if not math.isfinite(c["hl"]) else None)
-        over = dict(base, z=zs, colorscale=[[0, "#1d1d1f"], [1, "#1d1d1f"]], showscale=False)
-        if zoomed:              # its names only on its own squares (not over the others')
-            over["text"] = _grid(lambda c: "" if math.isfinite(c["hl"])
-                                 else f"{SYMBOLS[c['Z']]}{c['A']}", "")
-        traces.append(over)
+        for mode, col in (("stable", "#1d1d1f"), ("no data", MODE_COLORS[-1])):
+            zs = _grid(lambda c: 1 if c["mode"] == mode else None)
+            over = dict(base, z=zs, colorscale=[[0, col], [1, col]], showscale=False)
+            if zoomed:          # its names only on its own squares (not over the others')
+                over["text"] = _grid(lambda c: f"{SYMBOLS[c['Z']]}{c['A']}"
+                                     if c["mode"] == mode else "", "")
+            traces.append(over)
     elif scheme == "abundance":
         z = _grid(lambda c: 100 * c["abundance"] if c["abundance"] else
                   (-1 if not math.isfinite(c["hl"]) else -1))

@@ -121,7 +121,9 @@ Folding the panel keeps what is shown.
   **New tally** picks its cells / surfaces from a list of the ones the deck defines (with
   their $ comments); those that can't score because they aren't part of the geometry — a
   surface no cell uses, a cell of a universe nothing fills — are listed but greyed out. A
-  point detector (F5) takes its point instead. **On: inside repeated structures** builds
+  point detector (F5) takes its point instead. Under the row, what the kind scores per
+  event and the quantity that estimates, with its units and symbols (manual Table 2.2,
+  typeset with MathJax: e.g. F2 scores W / (|μ| A) for φS). **On: inside repeated structures** builds
   a repeated-structure bin instead (§5.9.1.5): the cells to tally (cells of a universe),
   then level by level the cells holding them — each level offers only the cells that
   fill the level before (FILL= or a lattice's array), with lattice elements in brackets
@@ -201,7 +203,8 @@ Folding the panel keeps what is shown.
   otherwise tallies stay per source particle and the total rate is in the comment above
   SDEF. What emits: *Nuclides*: a table of all 1913 radionuclides with emission data
   (UKAEA decay_2012 lines: half-life, and what each emits — γ, x, β⁻, β⁺/EC, e⁻, α, n,
-  SF n; the Emits column filters with a menu in the table's filter row); tick the ones in
+  SF n; the Emits column filters with a menu in the table's filter row: any of those
+  picked); tick the ones in
   the source (untick: out again) and each gets an amount in Bq, Ci, g or atoms in the
   table beside it. *Cell material*: the cell's M card and density (natural
   elements expanded, weight or atom fractions) × the cell's VOL (Geometry › Volumes and
@@ -291,8 +294,10 @@ Folding the panel keeps what is shown.
   (Plotly heatmap, N across, Z up: every radionuclide with decay data and every stable
   nuclide; coloured by decay mode, half-life or natural abundance; drag to pan, scroll to
   zoom, names written in the squares when zoomed in; **Z =** / **N =** move the view
-  there; the view stops at N 157 and Z 118 — the decay data, ICRP-107, ends at fermium,
-  Z = 100, so the rows above are empty). Click a square to add the nuclide (stable ones
+  there; the view stops at N 177 and Z 118). ICRP-107's decay data ends at fermium
+  (Z = 100): past it the chart has AME2020's nuclides, greyed as *no data* — they can be
+  put in a material, with a warning, and are kept as given (they don't decay). Click a
+  square to add the nuclide (stable ones
   too), or type one in the table's empty last row (isomers too, Tc-99m); give fractions
   (atom or weight) and optionally **Decay for** a time: the composition saved is the one
   the nuclides would have after decaying that long, daughters grown in (ICRP-107 chains,
@@ -853,8 +858,9 @@ folds. `tests/test_help.py` fails if a control, column, section or card field ha
 The **MCNP Manual** tab (the book at the bottom of the rail) shows the 6.3 manual's PDF in
 the whole left half (the editor steps aside while it is open), drawn in the page by pdf.js
 (`static/pdfjs`, pdf.js 4.10, Apache-2.0; `assets/manual.js`). It opens fitting one page to
-the view; only the pages on screen are drawn (a canvas and a text layer each, so text can
-be selected and found), and pages far off screen are freed. Zoom with − / + or the zoom
+the view; only the pages on screen are drawn (a canvas, a text layer, so text can be
+selected and found, and the page's links: a section, table or reference link goes to its
+place, a web link opens), and pages far off screen are freed. Zoom with − / + or the zoom
 box, Fit page / Fit width, Ctrl/⌘ + wheel or a trackpad pinch (about the pointer), Ctrl/⌘
 + = / − / 0 over the page; a zoom stretches what is drawn at once and redraws it sharp
 when the zooming pauses. The panel is the table of contents (the PDF's 455 bookmarks,
