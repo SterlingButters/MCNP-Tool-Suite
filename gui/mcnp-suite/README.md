@@ -12,7 +12,7 @@ is the plain local server, for development: `--debug` turns on Dash's developer 
 (the error / callback bar at the bottom right) and reloading on code changes.
 
 The Geometry tab uses the sibling packages in the MCNP Tool Suite folder (`mcnpcsg`,
-`cadcsg`, `tetforge`, `mcnpviz`; the decay sources age nuclides with `bateman`); they are found next to `gui/` without installing them, or
+`cadcsg`, `tetforge`, `mcnpviz`; the Bateman tab decays inventories with `bateman`); they are found next to `gui/` without installing them, or
 installed ones are used (`pip install -e ../../cadcsg` etc.). Their dependencies are in
 `requirements.txt` (OpenCASCADE comes as `cadquery-ocp`, from pip; conda users can
 `conda install -c conda-forge ocp`). Without them the rest of the app works and the tab
@@ -93,7 +93,7 @@ Folding the panel keeps what is shown.
   **Shift-click** a box to set every row from the last box clicked to it (in the order
   shown, filters and sorting included) the same way. Row ticks (and a table's single
   pick) are squares about 90 % of the row's height. Some columns filter with a menu in
-  the filter row (Cell assignments' Material, Universe and Kind; the decay source's
+  the filter row (Cell assignments' Material, Universe and Kind; the Bateman tab's
   Emits) instead of typed text.
 - **Tallies**: every tally in one table, the core only: **In deck** (the row's checkbox),
   the tally, its **Cells / surfaces** (edit in place), **Names** (their $ comments),
@@ -156,8 +156,9 @@ Folding the panel keeps what is shown.
   for every particle in the file (keeping the card's other entries; 5 3 5 0 where empty),
   says which WWE / WWT / WWN cards the file now overrides, and shows the command line
   that reads it (`mcnp6 i=deck.i wwinp=deck.ww`, relative to the deck when it can).
-- **Source** tab order: the source cards (SDEF …), Distributions, KSRC points in the fuel,
-  the decay source, and the arbitrary (RSSA) source last. The cards start folded (SDEF
+- **Source** tab order: the source cards (SDEF …), Distributions (decay sources made in
+  the Bateman tab among them), KSRC points in the fuel, and the arbitrary (RSSA) source
+  last. The cards start folded (SDEF
   too); one opened or closed stays so while the deck changes. SDEF's **PAR** is picked
   from the deck's MODE particles (n · neutron, p · photon …).
 - **Sources › Distributions**: the deck's distributions (Dn, named by their SC card) and
@@ -196,39 +197,45 @@ Folding the panel keeps what is shown.
   nearest its centroid (or a few, spread along its longest direction), with a `$` comment
   giving its cell and lattice path so each point traces back to the geometry. Preview the
   card, then write it (it replaces the deck's KSRC).
-- **Sources › Decay source**: the particles and energies of radioactive decay, written as
-  the SDEF's **PAR** and **ERG** (and **WGT** if asked); where particles start is left as
-  the SDEF has it (its fields, or a Distributions entry of the kind *within a cell*).
-  **WGT = emission rate** (at the top) makes every tally per second of this source;
-  otherwise tallies stay per source particle and the total rate is in the comment above
-  SDEF. What emits: *Nuclides*: a table of all 1913 radionuclides with emission data
-  (UKAEA decay_2012 lines: half-life, and what each emits — γ, x, β⁻, β⁺/EC, e⁻, α, n,
-  SF n; the Emits column filters with a menu in the table's filter row: any of those
-  picked); tick the ones in
-  the source (untick: out again) and each gets an amount in Bq, Ci, g or atoms in the
-  table beside it. *Cell material*: the cell's M card and density (natural
-  elements expanded, weight or atom fractions) × the cell's VOL (Geometry › Volumes and
-  areas estimates and writes it; without one the section says so). *Library material*:
-  your materials (e.g. made in Materials › New material and decayed there) with their
-  activity in Bq/g (below 1 Bq/g greyed out). The sample's **mass** is shown beside what
-  emits in every mode: typed for a library material, the nuclides' masses summed
-  (activities converted by their half-lives) or the cell's density × VOL otherwise (read
-  only). An optional **age** decays the inventory with daughter ingrowth (ICRP-107
-  chains, CRAM-48 as in OpenMC) — e.g. natural uranium grows Pa-234m's 1001 keV line,
-  Cs-137 its Ba-137m 662 keV line. Particles: photons (γ, x-rays, 511 keV annihilation
-  unless positrons are started too), neutrons (spontaneous fission with MCNP's own Listing
-  5.29 data — the nuclides and Watt spectra of `PAR=SF` — plus delayed-neutron lines),
-  electrons (β⁻ continua computed with the allowed shape, CE and Auger lines), positrons,
-  alphas. **Energy spectrum**: *Emission lines* writes every line at its energy (SI L;
-  continua as their own histograms); *Histogram* bins each particle's lines and continua
-  together on an energy **Binning** of Modifiers › Binning (its upper bounds, as on an E
-  card; **Binnings in Modifiers ›** goes there to make one) — one SI H per particle,
-  nothing lost, the empty bins at both ends left out. A
-  Plotly preview shows what will be written. **Write** replaces only the SDEF's PAR / ERG
-  (and WGT), the distributions only they used and its own earlier comment block, after a
-  confirmation when the deck had its own (`PAR=Dn ERG=FPAR=Dm`, one SI/SP pair per
-  component). Data and terms: `data/decay/README.md` (ICRP-107 chains are licensed for
-  educational, research and not-for-profit use).
+- **Bateman** tab (rail, after Source): an inventory decayed from 0 to an end time,
+  daughters grown in (the `bateman` package: Bateman equations over the ICRP-107 chains,
+  CRAM-48 as in OpenMC), and everything shown **At** any time from 0 to the end (solved
+  there exactly, not interpolated). **Inventory** — *Nuclides*: a table of all 1913
+  radionuclides with emission data (UKAEA decay_2012 lines: half-life, and what each
+  emits — γ, x, β⁻, β⁺/EC, e⁻, α, n, SF n; the Emits column filters with a menu in the
+  table's filter row: any of those picked); tick the ones in the inventory (untick: out
+  again) and each gets an amount in Bq, Ci, g or atoms in the table beside it. *Cell
+  material*: the cell's M card and density (natural elements expanded) × the cell's VOL
+  (Geometry › Volumes and areas estimates and writes it). *Library material*: a mass of
+  one of your materials, with its activity in Bq/g (below 1 Bq/g greyed out); its natural
+  elements stay as they are. The sample's **mass** is shown in every mode. **Time**:
+  *Solve to* and *At* (each with its unit); the line under them gives the chain's size and
+  the activity at 0 and at At. **Over time**: activity, atoms or mass of the eight largest
+  nuclides and the total, log-log, a dashed line at At. **Transitions**: a Sankey of every
+  decay from 0 to At (atoms per link; starting nuclides blue, radioactive red, stable
+  green; flows below 1e-3 … 1e-12 of the largest hidden). **Emissions** at At: photons
+  (γ, x-rays, 511 keV annihilation unless positrons are started too), neutrons
+  (spontaneous fission with MCNP's own Listing 5.29 data — the nuclides and Watt spectra
+  of `PAR=SF` — plus delayed-neutron lines), electrons (β⁻ continua computed with the
+  allowed shape, CE and Auger lines), positrons, alphas; written as *Emission lines*
+  (every line at its energy, SI L; continua as their own histograms) or a *Histogram* on
+  an energy **Binning** of Modifiers › Binning (**Binnings in Modifiers ›** goes there),
+  with a summary per particle and a Plotly picture of exactly what is written. **Top
+  contributors**: the nuclides emitting a particle in an energy window (MeV) at At,
+  largest first — rate, share, half-life and the starting nuclides their atoms came from
+  (exact: the equations are linear, so each starting nuclide is followed on its own).
+  **Keep**: a name (empty: one made from the inventory and At), **WGT = emission rate**,
+  and **Add to source distributions** — the decay source at At goes to the distribution
+  library (its spectra, WGT or not, what it was made from), where **Add to Deck** sets
+  the SDEF's PAR and ERG (and WGT) from it, replacing only those, the distributions only
+  they used and its own earlier comment block, after a confirmation when the deck had its
+  own (`PAR=Dn ERG=FPAR=Dm`, one SI/SP pair per spectrum); where particles start is left
+  as the SDEF has it (its fields, or a Distributions entry *within a cell*). Without WGT
+  tallies stay per source particle and the total rate is in the comment above SDEF. **Add
+  to material library** saves the composition at At as a new material (atom fractions;
+  no density). Data and terms: `data/decay/README.md` (ICRP-107 chains are licensed for
+  educational, research and not-for-profit use). Irradiation steps (an FMESH flux per
+  region) come later: docs/design-notes.md, "Bateman tab".
 - **Sources › Distributions › New, kind *within a cell***: positions spread uniformly over
   a cell, sampled the way MCNP samples the shape exactly when it is one: a ball or a
   spherical shell (`POS` + `RAD`, SP −21 2: p(r) ∝ r²), a cylinder or an annulus (RCC, or
@@ -299,13 +306,10 @@ Folding the panel keeps what is shown.
   put in a material, with a warning, and are kept as given (they don't decay). Click a
   square to add the nuclide (stable ones
   too), or type one in the table's empty last row (isomers too, Tc-99m); give fractions
-  (atom or weight) and optionally **Decay for** a time: the composition saved is the one
-  the nuclides would have after decaying that long, daughters grown in (ICRP-107 chains,
-  CRAM-48) — a material that is already that old, unlike the Source tab's decay source,
-  which makes the particles a material emits — e.g. Co-60 and Fe-56 decayed 10 days,
-  named "slurry 10days". No density: a cell's is set when the material is assigned to
-  it. The preview gives the composition, activity (Bq/g) and the M card. **Create** saves
-  it to your library, where the Source tab's decay source can use it.
+  (atom or weight). No density: a cell's is set when the material is assigned to it. The
+  preview gives the composition, activity (Bq/g) and the M card. **Create** saves it to
+  your library, where the Bateman tab can decay it (a material as it is some time later
+  is made there: Add to material library).
 - **Materials**: **Material library**: left, all materials (built-in rows grey, yours in
   italics; the 411 of PNNL-15870 Rev. 2) with name/density filters and sorting in the
   table header and a composition filter above it (`Fe >= 0.5, B-10 > 1e-3 atom, Gd > 0`;
@@ -1286,11 +1290,12 @@ and drives it in headless Chromium: the three panes and the fold, both splitters
 limits, double-click, keys, remembered sizes), the drawer, a small window, every tab, the
 editor (typing, folding, Open, Save), the Tallies table (add, dropdown picks, ticked rows,
 filter, sort), Materials (library filter, composition filter, user copies, into the deck),
-Modifiers / Responses (new binning, E722 import), Source (distributions, decay source with
-its confirm, surface source preview / write / SSR link), source points in the plotter (the suite's
+Modifiers / Responses (new binning, E722 import), Source (distributions, a decay source
+added to the deck with its confirm, surface source preview / write / SSR link), source points in the plotter (the suite's
 sample, the count, the cut, MCNP's own points from a stand-in MCNP, its errors), Physics / VR cards, the project browser (tree, guard, save to disk), Outputs
 and Geometry (deck replace with confirm / cancel, CAD), distributions (equation, presets,
-library, SDEF fields), New material on the chart of nuclides and its decay source,
+library, SDEF fields), New material on the chart of nuclides, the Bateman tab (an
+inventory, its views, kept as a decay source and as a material),
 collisions, the new-tally picker and stray modifiers, dependents / renumbering, KSRC,
 repeated structures (pins, lattices, drag and drop, fill), the Run tab (here, and on a
 stand-in cluster), boundary conditions, transformations, volumes, the MT card, tally
@@ -1362,7 +1367,8 @@ parameters once (`deck.cardio`), however many views ask.
         __init__.py     the rail (tab, label, module) and the tabs that write through dispatch
         geometry.py     + geometry_lattices.py, geometry_bounds.py, geometry_refs.py, source_points.py (plotter layer)
         materials.py    + materials_cells.py, materials_new.py, materials_xs.py
-        source.py       + source_distributions.py, source_ksrc.py, source_decay.py, source_arbitrary.py
+        source.py       + source_distributions.py, source_ksrc.py, source_arbitrary.py
+        bateman.py      the Bateman tab (inventory, time, views, keep)
         tallies.py + tally_assign.py (what applies to each tally)   modifiers.py (Modifiers + Responses)
         physics.py   variance_reduction.py
         deterministic.py   parameterization.py   reports.py   run.py
@@ -1372,7 +1378,8 @@ parameters once (`deck.cardio`), however many views ask.
                         cardio, cardspec, refs, reports, study
       geometry/         cad, mesh, umesh, lattices, axial, boundaries, views, slices, tritrace
       source/           sdef, functions, sampling, mcnp_sample, distributions, equations,
-                        decay, ksrc, arbitrary, rssa, generic, joint (tables, Rosenblatt)
+                        decay, inventory (Bateman solves), ksrc, arbitrary, rssa, generic,
+                        joint (tables, Rosenblatt)
       tallies/          tallycheck, units, reactions, tallyrows, edit, collisions,
                         special (FT configurations), details (FS SD SF CF FQ TF),
                         attenuators, rebin

@@ -1,0 +1,907 @@
+"""The Bateman tab: an inventory of nuclides decayed (daughters grown in) from 0 to an end
+time, looked at any time in between — what is there (over time), what decayed into what
+(a Sankey), what it emits and which nuclides emit it (and from which starting nuclides) —
+and kept: as a decay source in the distribution library (PAR / ERG, WGT if ticked: Source ›
+Distributions › Add to Deck writes it to the SDEF) or as a material in the material library.
+
+* Inventory: radionuclides with amounts (Bq, Ci, g or atoms), a cell's material (its M card
+  and density × its VOL) or a mass of a library material.
+* Solve to / At: the solve runs from 0 to the end; everything else is shown at At (0 ≤ At ≤
+  the end), re-solved there exactly. The physics is ``source.inventory`` (the ``bateman``
+  package fed the ICRP-107 chains) and ``source.decay`` (emissions and their cards).
+* Later, irradiation: steps with reaction rates per region from an FMESH flux (see
+  ``inventory`` and docs/design-notes.md, "Bateman tab").
+"""
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+
+import numpy as np
+from dash import Input, Output, State, callback, ctx, dash_table, dcc, html, no_update
+from dash.exceptions import PreventUpdate
+
+from .. import deck as deckmod
+from ..source import decay, inventory
+from ..ui import themes, widgets
+from ..ui.widgets import GRAPH_CONFIG, HIDE, TABLE_STYLE, card_preview, field, num, table
+from .parameterization import deck_model
+
+TAB = "Bateman"
+VIEW = f"view-{TAB}"                 # (app.py: set while the tab is open)
+
+UNITS = ["Bq", "Ci", "g", "atoms"]
+TIME_UNITS = list(decay.TIME_UNITS)
+PARTICLE_OPTS = [{"label": "photons (γ, x-ray)", "value": "p"},
+                 {"label": "neutrons (SF, delayed)", "value": "n"},
+                 {"label": "electrons (β⁻, CE, Auger)", "value": "e"},
+                 {"label": "positrons (β⁺)", "value": "f"},
+                 {"label": "alphas", "value": "a"}]
+CATALOG_COLUMNS = [{"name": "Nuclide", "id": "nuclide"}, {"name": "Half-life", "id": "hl"},
+                   {"name": "Emits", "id": "emits"}]
+TOP_COLUMNS = [{"name": "Nuclide", "id": "nuclide"}, {"name": "Rate (/s)", "id": "rate"},
+               {"name": "Share", "id": "share"}, {"name": "Half-life", "id": "hl"},
+               {"name": "From (starting nuclides)", "id": "from"}]
+# what a nuclide's data holds -> the symbol shown in the catalog's Emits column
+EMITS = (("g", "γ"), ("x", "x"), ("b-", "β⁻"), ("ec", "β⁺/EC"), ("e", "e⁻"), ("a", "α"),
+         ("n", "n"))
+QUANTITY_OPTS = [{"label": "Activity (Bq)", "value": "activity"},
+                 {"label": "Atoms", "value": "atoms"}, {"label": "Mass (g)", "value": "mass"}]
+SANKEY_MIN = [{"label": f"below 1e-{k} of the largest", "value": 10.0 ** -k}
+              for k in (3, 6, 9, 12)]
+SHOWN = 8                    # nuclides drawn over time (the largest), besides the total
+
+DEFAULT_BINNING = "Energy photon 50 log 0.01 to 10 MeV"     # (a built-in: library.py)
+ACTIVE_BQ_PER_G = 1.0         # library materials below this are greyed out (natural K, U, Th
+                              # in concrete and rock is ~0.1–1 Bq/g)
+
+
+def panel():
+    """The Bateman tab."""
+    return html.Div([
+        _inventory_section(),
+        widgets.section(
+            "Time",
+            html.Div([
+                field("Solve to", html.Div([
+                    num("bt-end", 10, "10", "90px", min=0),
+                    dcc.Dropdown(id="bt-end-unit", options=TIME_UNITS, value="y",
+                                 clearable=False, searchable=False, className="unit")],
+                    className="row"), "the solve runs from 0 (the inventory as given) to this"),
+                field("At", html.Div([
+                    num("bt-at", 1, "0", "90px", min=0),
+                    dcc.Dropdown(id="bt-at-unit", options=TIME_UNITS, value="y",
+                                 clearable=False, searchable=False, className="unit")],
+                    className="row"), "any time from 0 to the end: what is shown below, and "
+                                      "what is kept, is the inventory then"),
+            ], className="row wrap top"),
+            html.Div(id="bt-status", className="muted top-gap"),
+            id="bt-time"),
+        widgets.section(
+            "Over time",
+            dcc.RadioItems(id="bt-quantity", value="activity", inline=True,
+                           className="segmented", options=QUANTITY_OPTS),
+            dcc.Graph(id="bt-conc", config=GRAPH_CONFIG, style=HIDE),
+            id="bt-over"),
+        widgets.section(
+            "Transitions",
+            html.Div([html.Span("Hide flows", className="muted"),
+                      dcc.Dropdown(id="bt-sankey-min", options=SANKEY_MIN, value=1e-6,
+                                   clearable=False, searchable=False,
+                                   style={"width": "220px"})], className="row"),
+            html.Div(id="bt-sankey-note", className="muted"),
+            dcc.Graph(id="bt-sankey", config=GRAPH_CONFIG, style=HIDE),
+            html.Div("Atoms that went from each nuclide to the next, 0 to At (blue: starting "
+                     "nuclides, red: radioactive, green: stable).", className="hint"),
+            id="bt-flows"),
+        _emissions_section(),
+        widgets.section(
+            "Top contributors",
+            html.Div([
+                field("Particle", dcc.Dropdown(id="bt-cp", options=PARTICLE_OPTS, value="p",
+                                               clearable=False, searchable=False),
+                      style={"flex": "0 1 260px", "minWidth": 0}),
+                field("Energy from (MeV)", num("bt-lo", 0, "0", "100px", min=0)),
+                field("to (MeV)", num("bt-hi", None, "∞", "100px", min=0)),
+            ], className="row wrap bottom"),
+            html.Div(id="bt-top-note", className="muted"),
+            table("bt-top", TOP_COLUMNS, fit=True, page_action="none",
+                  style_cell_conditional=[
+                      {"if": {"column_id": c}, "width": w}
+                      for c, w in (("nuclide", "14%"), ("rate", "16%"), ("share", "11%"),
+                                   ("hl", "17%"), ("from", "42%"))]),
+            id="bt-top-section"),
+        widgets.section(
+            "Keep",
+            html.Div([
+                field("Name", dcc.Input(id="bt-name", debounce=True, className="grow",
+                                        placeholder=""),
+                      style={"flex": "1 1 320px", "minWidth": 0}),
+                dcc.Checklist(id="dk-wgt", value=[], className="chips left",
+                              style={"marginBottom": "7px"},       # (level with the box)
+                              options=[{"label": "WGT = emission rate (tallies per second)",
+                                        "value": "on"}]),
+            ], className="row wrap bottom"),
+            html.Div(id="dk-cards"),
+            html.Div([html.Button("Add to source distributions", id="bt-to-dist",
+                                  className="primary"),
+                      html.Button("Add to material library", id="bt-to-mat"),
+                      html.Span(id="bt-msg", className="muted")], className="row wrap top-gap"),
+            html.P("A decay source goes to the distribution library: Source › Distributions "
+                   "› Add to Deck sets the SDEF's PAR and ERG (and WGT if ticked) from it; "
+                   "where the particles start stays as the SDEF has it. A material goes to "
+                   "the material library with the composition at At (no density: a cell's "
+                   "is set when the material is assigned to it).", className="hint"),
+            html.P("Data: emission lines UKAEA decay_2012 (FISPACT-II); chains ICRP-107; "
+                   "spontaneous fission MCNP 6.3.2 Listing 5.29 (as PAR=SF). β spectra are "
+                   "computed (allowed shape, relativistic Fermi function): forbidden "
+                   "transitions (e.g. Cs-137) differ — the summary shows the computed and "
+                   "tabulated mean energies. MCNP's own PAR=SD/SP/SF sample a cell's "
+                   "material without ingrowth.", className="hint"),
+            id="bt-keep"),
+        dcc.Store(id="dk-matsel"), dcc.Store(id="dk-libmass", data=1.0),
+    ], id=f"panel-{TAB}", className="panel", style=HIDE)
+
+
+def _inventory_section():
+    nuc_cols = [{"name": "Nuclide", "id": "nuclide", "editable": False},
+                {"name": "Amount", "id": "amount", "type": "numeric", "editable": True},
+                {"name": "Unit", "id": "unit", "presentation": "dropdown", "editable": True},
+                {"name": "Half-life", "id": "hl", "editable": False}]
+    return widgets.section(
+        "Inventory",
+        html.Div([html.Span("Start from", className="muted"),
+                  dcc.RadioItems(id="dk-mode", value="nuclides", inline=True,
+                                 className="segmented",
+                                 options=[{"label": "Nuclides", "value": "nuclides"},
+                                          {"label": "Cell material", "value": "cell"},
+                                          {"label": "Library material", "value": "material"}])],
+                 className="row"),
+        html.Div([
+            # every radionuclide with emission data on the left (filter, sort; tick the
+            # ones in the inventory), the inventory's nuclides and amounts on the right
+            html.Div([
+                html.Div("Radionuclides · tick the ones in the inventory",
+                         className="subhead lib-head"),
+                table("dk-catalog", CATALOG_COLUMNS, fit=True, page_action="none",
+                      filter_action="custom", filter_query="", sort_action="native",
+                      row_selectable="multi",
+                      selected_rows=[], selected_row_ids=[],
+                      style_cell_conditional=[
+                          {"if": {"column_id": c}, "width": w}
+                          for c, w in (("nuclide", "28%"), ("hl", "32%"), ("emits", "40%"))]),
+            ], className="lib-left"),
+            html.Div([
+                html.Div("In the inventory", className="subhead lib-head"),
+                html.Div([
+                    table("dk-nucs", nuc_cols, fit=True,
+                          dropdown={"unit": {"options": [{"label": u, "value": u}
+                                                         for u in UNITS],
+                                             "clearable": False}}),
+                    html.Div(id="dk-nucs-empty", className="muted")], className="lib-body"),
+            ], className="lib-right"),
+        ], id="dk-nuclides-box", className="lib-split lib-align"),
+        # the Emits column's filter: a menu in the table's filter row (assets/tables.js)
+        dcc.Store(id="dk-catalog-ddf", data={"emits": {"multi": True, "options": [
+            {"label": sym, "value": sym} for sym in [s for _, s in EMITS] + ["SF n"]]}}),
+        html.Div([
+            # what is decayed, when it isn't the nuclides table: a library material or a
+            # cell; then the sample's mass, typed for a library material, worked out otherwise
+            field("Library material", dcc.Dropdown(
+                id="dk-libmat", options=[], searchable=True,
+                placeholder="a library material (greyed: no activity to speak of)"),
+                  style={"flex": "0 1 380px", "minWidth": 0}, id="dk-libmat-field"),
+            field("Cell", dcc.Dropdown(id="dk-cell", options=[], placeholder="pick a cell",
+                                       searchable=True),
+                  style={"flex": "0 1 380px", "minWidth": 0}, id="dk-cell-field"),
+            field("Mass (g)", num("dk-mass", None, "g", "120px")),
+        ], className="row wrap bottom dk-what"),
+        html.Div([html.Div(id="dk-mass-note"), html.Div(id="dk-mat-info"),
+                  html.Div(id="dk-cell-info")], className="muted"),
+        id="dk-section")
+
+
+def _emissions_section():
+    return widgets.section(
+        "Emissions",
+        dcc.Checklist(id="dk-particles", options=PARTICLE_OPTS, value=["p"], inline=True,
+                      className="chips left"),
+        html.Div([
+            field("Energy spectrum", dcc.RadioItems(
+                id="dk-spectrum", value="lines", inline=True, className="segmented",
+                options=[{"label": "Emission lines", "value": "lines",
+                          "title": "every line at its energy (SI L), continua as their own "
+                                   "histograms"},
+                         {"label": "Histogram", "value": "histogram",
+                          "title": "each particle's lines and continua binned together "
+                                   "(SI H): fewer entries, energies spread over a bin"}]),
+                  "how each particle's energies are written: lines exactly, or binned"),
+            field("Drop lines below", html.Div(num("dk-cut", 1e-6, "1e-6", "90px"),
+                                               className="row"),
+                  "fraction of the particle's line emission rate (MCNP's 1 keV cut-off "
+                  "always applies)"),
+            html.Div([
+                field("Binning", dcc.Dropdown(id="dk-binning", options=binning_options(),
+                                              value=DEFAULT_BINNING,
+                                              clearable=False, searchable=True),
+                      "an energy binning of Modifiers › Binning (its upper bounds, as on "
+                      "an E card): each particle's lines and continua are binned on it",
+                      style={"flex": "0 1 340px", "minWidth": 0}),
+                html.Button("Binnings in Modifiers ›", id="dk-to-binning",
+                            title="Open Modifiers › Binning to see or make energy binnings"),
+            ], id="dk-bins-box", className="row bottom", style=HIDE),
+        ], className="row wrap top"),
+        html.Div(id="dk-summary", className="detail"),
+        dcc.Graph(id="dk-plot", config=GRAPH_CONFIG, style=HIDE),
+        id="bt-emissions")
+
+
+# --------------------------------------------------------------------------- helpers
+def catalog_rows() -> list[dict]:
+    """Every radionuclide with emission data (Z, A order): half-life and what it emits."""
+    lines, sf = decay.line_data(), decay.sf_data()
+    out = []
+    for n in decay.names():
+        d = lines[n]
+        emits = [sym for key, sym in EMITS if d.get(key)] + (["SF n"] if n in sf else [])
+        out.append({"id": n, "nuclide": n, "hl": _fmt_hl(decay.half_life(n)),
+                    "emits": " ".join(emits)})
+    return out
+
+
+def _fmt_hl(s: float) -> str:
+    if not math.isfinite(s):
+        return "stable"
+    for unit, k in (("y", decay.YEAR), ("d", 86400.0), ("h", 3600.0), ("min", 60.0),
+                    ("s", 1.0)):
+        if s >= k or unit == "s":
+            return f"{s / k:.4g} {unit}"
+    return f"{s:.3g} s"
+
+
+def _seconds(value, unit) -> float:
+    return float(value or 0) * decay.TIME_UNITS.get(unit or "s", 1.0)
+
+
+def _atoms(mode, rows, text, cell, volume, mat=None):
+    """atoms per nuclide, and a note on where they came from."""
+    if mode == "material":
+        return _material_atoms(mat or {})
+    if mode == "nuclides":
+        out = {}
+        for r in rows or []:
+            if r.get("amount") in (None, "") or not r.get("nuclide"):
+                continue
+            n = r["nuclide"]
+            out[n] = out.get(n, 0.0) + decay.atoms_from(float(r["amount"]), r.get("unit") or "Bq", n)
+        return out, None
+    model = deckmod.parse(text or "")
+    c = next((x for x in model.get("cells", []) if x["id"] == cell), None)
+    if c is None:
+        raise ValueError("pick a cell")
+    if not c.get("mat"):
+        raise ValueError(f"cell {cell} is void")
+    if not volume:
+        volume = decay.cell_volume(text or "", int(cell))
+    if not volume or float(volume) <= 0:
+        raise ValueError(f"cell {cell} has no VOL: estimate the volumes in Geometry › "
+                         "Volumes and areas and write them (VOL ← estimate)")
+    atoms = decay.material_atoms(text, c["mat"], c.get("rho"), float(volume))
+    unit = "g/cm3" if (c.get("rho") or 0) < 0 else "atoms/b-cm"
+    return atoms, f"cell {cell}: M{c['mat']} at {c.get('rho')} {unit}, {float(volume):.6g} cm3"
+
+
+def _material_rows(mat):
+    """A library material's rows as (nuclide or None, atom fraction, zaid), and the mass
+    (g) asked for."""
+    from ..materials import matdb
+    m = matdb.get((mat or {}).get("mid"))
+    if m is None:
+        raise ValueError("pick a library material")
+    g = float((mat or {}).get("mass") or 0)
+    if not g > 0:
+        raise ValueError("give the mass of the material (g)")
+    return m, [(decay.nuclide(r["zaid"]), r["a"], r["zaid"]) for r in m["rows"]], g
+
+
+def _material_atoms(mat):
+    """A library material's nuclides: a mass of it (its natural elements left out: they
+    have no decay to follow; ``_inert`` keeps them for a material made from it)."""
+    from ..materials import matdb
+    m, rows, g = _material_rows(mat)
+    comp = [(n, a) for n, a, _ in rows if n is not None]
+    mbar = _mbar(rows)
+    if not comp or mbar <= 0:
+        raise ValueError(f"{m['name']} has no nuclides to follow")
+    total = g / mbar * decay.N_A
+    atoms = {}
+    for n, a in comp:
+        atoms[n] = atoms.get(n, 0.0) + a * total
+    return atoms, f"{m['name']}, {g:g} g"
+
+
+def _mbar(rows):
+    from ..materials import matdb
+    return sum(a * (matdb.mass(z) or (decay.mass_u(n) if n else 0.0)) for n, a, z in rows)
+
+
+def _inert(mode, mat) -> list:
+    """A library material's natural-element rows as (zaid, atoms), for a material made
+    from its inventory (none in the other modes: a cell's material is expanded to its
+    nuclides)."""
+    if mode != "material":
+        return []
+    _m, rows, g = _material_rows(mat)
+    total = g / _mbar(rows) * decay.N_A
+    return [(z, a * total) for n, a, z in rows if n is None]
+
+
+def solve(mode, rows, text, cell, mat, end, end_unit):
+    """(the solve, its starting atoms, a note on them) of the form's inventory."""
+    atoms, note = _atoms(mode, rows, text, cell, None, mat)
+    if not atoms:
+        raise ValueError("add a nuclide with an amount")
+    T = _seconds(end, end_unit)
+    if not T > 0:
+        raise ValueError("give the time to solve to (> 0)")
+    return inventory.solve(atoms, [inventory.Step("decay", T)]), atoms, note
+
+
+def at_time(sol, at, unit) -> float:
+    t = _seconds(at, unit)
+    if not 0 <= t <= sol.end * (1 + 1e-12):
+        raise ValueError(f"At must be between 0 and the end ({_fmt_t(sol.end)})")
+    return min(t, sol.end)
+
+
+def _fmt_t(s: float) -> str:
+    if s <= 0:
+        return "0"
+    return _fmt_hl(s)
+
+
+def emissions(sol, t, particles, cut):
+    """The atoms at t and what they emit."""
+    atoms = sol.atoms_at(t)
+    em = decay.emissions(atoms, tuple(particles or ()), min_rate_fraction=float(cut or 0))
+    return atoms, em
+
+
+def default_name(mode, rows, mat, cell, at, unit) -> str:
+    """What is kept is called this unless the name box says otherwise."""
+    if mode == "nuclides":
+        nucs = [r["nuclide"] for r in rows or [] if r.get("amount") not in (None, "")]
+        what = ", ".join(nucs[:3]) + (" ..." if len(nucs) > 3 else "") or "inventory"
+    elif mode == "material":
+        from ..materials import matdb
+        m = matdb.get((mat or {}).get("mid"))
+        what = m["name"] if m else "material"
+    else:
+        what = f"cell {cell}" if cell is not None else "cell"
+    return f"{what} at {float(at or 0):g} {unit or 's'}"
+
+
+def _themed() -> dict:
+    c = themes.figure_colors()
+    return {"plot_bgcolor": c["plot_bgcolor"], "paper_bgcolor": c["paper_bgcolor"],
+            "font": c["font"]}
+
+
+def _axis(**kw) -> dict:
+    return {**themes.figure_colors()["_axis"], **kw}
+
+
+def over_time_figure(sol, quantity: str, t: float, unit: str) -> dict:
+    """The largest nuclides (and the total) from just after 0 to the end, log-log, in the
+    end's unit; a line at At."""
+    times, series = sol.series(quantity)
+    k = decay.TIME_UNITS.get(unit or "s", 1.0)
+    keep = times > 0
+    x = (times[keep] / k).tolist()
+    peaks = {n: float(np.max(v[keep])) for n, v in series.items()}
+    top = [n for n in sorted(peaks, key=lambda n: -peaks[n]) if peaks[n] > 0][:SHOWN]
+    total = np.sum([v for v in series.values()], axis=0)[keep]
+    colors = themes.series()
+    ink = themes.plot_colors()["ink"]
+    label = {"activity": "Bq", "atoms": "atoms", "mass": "g"}[quantity]
+    traces = [{"type": "scatter", "mode": "lines", "x": x, "y": total.tolist(),
+               "name": "total", "line": {"color": ink, "width": 2, "dash": "dot"},
+               "hovertemplate": f"%{{x:.4g}} {unit}<br>total %{{y:.4g}} {label}<extra></extra>"}]
+    for i, n in enumerate(top):
+        traces.append({"type": "scatter", "mode": "lines", "x": x,
+                       "y": series[n][keep].tolist(), "name": n,
+                       "line": {"color": colors[i % len(colors)], "width": 1.6},
+                       "hovertemplate": f"%{{x:.4g}} {unit}<br>{n} %{{y:.4g}} {label}"
+                                        "<extra></extra>"})
+    peak = float(total.max()) if total.size else 0.0
+    yr = [math.log10(peak) - 9, math.log10(peak) + 0.4] if peak > 0 else None
+    shapes, notes = [], []
+    if t > 0:
+        shapes.append({"type": "line", "xref": "x", "yref": "paper", "x0": t / k, "x1": t / k,
+                       "y0": 0, "y1": 1, "line": {"color": ink, "width": 1, "dash": "dash"}})
+        notes.append({"xref": "x", "yref": "paper", "x": math.log10(t / k), "y": 1,
+                      "text": "At", "showarrow": False, "yanchor": "bottom",
+                      "font": {"size": 10}})
+    return {"data": traces, "layout": {
+        "height": 340, "margin": {"l": 64, "r": 12, "t": 36, "b": 44},
+        "xaxis": _axis(type="log", title={"text": f"Time ({unit})"}),
+        "yaxis": _axis(type="log", title={"text": dict(
+            activity="Activity (Bq)", atoms="Atoms", mass="Mass (g)")[quantity]},
+            **({"range": yr} if yr else {})),
+        "shapes": shapes, "annotations": notes,
+        "legend": {"orientation": "h", "x": 0, "y": 1.02, "yanchor": "bottom",
+                   "font": {"size": 10}},
+        **_themed()}}
+
+
+def sankey_figure(sol, t: float, min_fraction: float):
+    fig = inventory.sankey(sol, t, min_fraction)
+    if fig is None:
+        return None
+    fig.update_layout(title=None, template=None, height=440,
+                      margin={"l": 12, "r": 12, "t": 12, "b": 12}, **_themed())
+    fig.update_traces(textfont={"color": themes.plot_colors()["ink"], "size": 11})
+    return fig
+
+
+def figure(comps: list[dict]) -> dict:
+    """What a decay source writes (``decay.components``): lines as stems, a continuum's
+    own bins per MeV, a binned spectrum per bin, SF Watt spectra per MeV; log-log, one
+    colour per particle, ten decades below the largest value."""
+    def dens(c):
+        edges, rates = (np.asarray(v, float) for v in c["data"])
+        if c.get("binned"):
+            return edges, rates
+        w = np.diff(edges)
+        return edges, np.where(w > 0, rates / np.where(w > 0, w, 1), 0)
+
+    def watt(c):
+        a, b = c["data"]
+        E = np.geomspace(1e-3, 20, 200)
+        f = np.exp(-E / a) * np.sinh(np.sqrt(b * E))
+        return E, f / float(np.sum(0.5 * (f[1:] + f[:-1]) * np.diff(E))) * c["rate"]
+
+    peak = 0.0
+    for c in comps:
+        if c["kind"] == "L":
+            peak = max([peak] + [r for _, r in c["data"]])
+        elif c["kind"] == "H":
+            peak = max(peak, float(dens(c)[1].max(initial=0)))
+        else:
+            peak = max(peak, float(watt(c)[1].max()))
+    floor = peak * 1e-10 if peak else 1e-30
+    colors = themes.particle_colors()
+    traces, binned = [], False
+    for c in comps:
+        col = colors[c["particle"]]
+        if c["kind"] == "L":
+            xs, ys = [], []
+            for E, r in c["data"]:
+                xs += [E, E, None]
+                ys += [floor, r, None]
+            traces.append({"type": "scatter", "mode": "lines", "x": xs, "y": ys,
+                           "name": c["label"], "line": {"color": col, "width": 1.5},
+                           "hovertemplate": "%{x:.6g} MeV<br>%{y:.4g} /s<extra></extra>"})
+        elif c["kind"] == "H":
+            edges, v = dens(c)
+            binned = binned or bool(c.get("binned"))
+            xs = [float(x) for x in np.repeat(edges, 2)]
+            ys = [floor] + [float(max(y, floor)) for y in np.repeat(v, 2)] + [floor]
+            traces.append({"type": "scatter", "mode": "lines", "x": xs, "y": ys,
+                           "name": c["label"] + ("" if c.get("binned") else " (per MeV)"),
+                           "line": {"color": col, "width": 1.6,
+                                    "dash": None if c.get("binned") else "dot"},
+                           "hovertemplate": "%{x:.5g} MeV<br>%{y:.4g}"
+                                            + (" /s in the bin" if c.get("binned") else " /s/MeV")
+                                            + "<extra></extra>"})
+        else:
+            E, f = watt(c)
+            traces.append({"type": "scatter", "mode": "lines", "x": E.tolist(), "y": f.tolist(),
+                           "name": c["label"] + " (per MeV)",
+                           "line": {"color": col, "dash": "dash"}})
+    yr = [math.log10(peak) - 10, math.log10(peak) + 0.5] if peak > 0 else None
+    return {"data": traces, "layout": {
+        "height": 320, "margin": {"l": 60, "r": 12, "t": 40, "b": 44},
+        "xaxis": _axis(type="log", title={"text": "Energy (MeV)"}),
+        "yaxis": _axis(type="log", title={"text": "/s per bin · /s/MeV" if binned else
+                                                  "/s (lines) · /s/MeV"},
+                       **({"range": yr} if yr else {})),
+        "legend": {"orientation": "h", "x": 0, "y": 1.02, "yanchor": "bottom",
+                   "font": {"size": 10}},
+        **_themed()}}
+
+
+def summary(atoms, em, t) -> list:
+    """The emissions' summary: rates per particle and where they come from."""
+    rows = []
+    for p, e in em.items():
+        top = sorted(e.by_nuclide.items(), key=lambda kv: -kv[1])[:4]
+        rows.append({"particle": decay.PARTICLES[p], "rate": f"{e.rate:.4g}",
+                     "lines": len(e.lines), "from": ", ".join(f"{n} {v / e.rate:.0%}"
+                                                              for n, v in top if e.rate)})
+    acts = decay.activities(atoms)
+    total = sum(acts.values())
+    top = sorted(acts.items(), key=lambda kv: -kv[1])[:6]
+    head = [html.Div(f"Activity at {_fmt_t(t)}: {total:.4g} Bq ({total / 3.7e10:.4g} Ci): "
+                     + ", ".join(f"{n} {a:.3g}" for n, a in top))]
+    if "e" in em:
+        checks = [n for n in acts if decay.line_data().get(n, {}).get("b-")]
+        if checks:
+            n = max(checks, key=lambda k: acts[k])
+            c, d = decay.mean_beta_energy(n)
+            head.append(html.Div(f"β⁻ mean energy {n}: computed {c * 1e3:.4g} keV, tabulated "
+                                 f"{d * 1e3:.4g} keV", className="muted"))
+    rates = dash_table.DataTable(data=rows, columns=[{"name": a, "id": b} for a, b in (
+        ("Particle", "particle"), ("Rate (/s)", "rate"), ("Lines", "lines"),
+        ("Mostly from", "from"))], **TABLE_STYLE)
+    return head + ([rates] if rows else [html.Div("Nothing emitted for these particles.",
+                                                  className="warn")])
+
+
+def source_components(sol, t, particles, cut, spectrum, binning):
+    atoms, em = emissions(sol, t, particles, cut)
+    return decay.components(em, spectrum, _binning(binning) if spectrum == "histogram"
+                            else None)
+
+
+def _notes(note, rows, t):
+    what = note or ", ".join(f"{r['nuclide']} {r['amount']} {r.get('unit') or 'Bq'}"
+                             for r in rows or [] if r.get("amount") not in (None, ""))
+    return [what, f"at {_fmt_t(t)} (decay and ingrowth: ICRP-107 chains, CRAM-48)"]
+
+
+def _binning(name):
+    """The library binning of that name, for the histogram (None: none picked)."""
+    from .. import library
+    b = library.binnings().get(name or "")
+    return {"name": name, "bounds": b["bounds"]} if b else None
+
+
+def binning_options() -> list:
+    """The modifier library's energy binnings."""
+    from .. import library
+    return [{"label": f"{name} · {len(b['bounds'])} bins", "value": name}
+            for name, b in library.binnings().items() if b.get("axis") == "energy"]
+
+
+# --------------------------------------------------------------------------- callbacks
+INV = [Input("dk-mode", "value"), Input("dk-nucs", "data"), Input("dk-matsel", "data"),
+       Input("dk-cell", "value"), Input("bt-end", "value"), Input("bt-end-unit", "value"),
+       Input("bt-at", "value"), Input("bt-at-unit", "value"), Input(VIEW, "data")]
+
+
+def _quiet(err) -> html.Div:
+    return html.Div(str(err), className="muted")
+
+
+@callback(Output("bt-status", "children"), *INV, State("editor", "value"))
+def status(mode, rows, mat, cell, end, eu, at, au, _view, text):
+    """What was solved and the activity at 0 and at At."""
+    try:
+        sol, atoms, note = solve(mode, rows, text, cell, mat, end, eu)
+        t = at_time(sol, at, au)
+    except ValueError as err:
+        return str(err)
+    a0 = sum(decay.activities(atoms).values())
+    at_ = sum(decay.activities(sol.atoms_at(t)).values())
+    return ((f"{note} · " if note else "") + f"{len(sol.names)} nuclides in the chains · "
+            f"activity {a0:.4g} Bq at 0, {at_:.4g} Bq at {_fmt_t(t)}")
+
+
+@callback(Output("bt-conc", "figure"), Output("bt-conc", "style"), *INV,
+          Input("bt-quantity", "value"), State("editor", "value"))
+def over_time(mode, rows, mat, cell, end, eu, at, au, _view, quantity, text):
+    """The inventory over time."""
+    try:
+        sol, _, _ = solve(mode, rows, text, cell, mat, end, eu)
+        t = at_time(sol, at, au)
+    except ValueError:
+        return no_update, HIDE
+    return over_time_figure(sol, quantity or "activity", t, eu), {"display": "block"}
+
+
+@callback(Output("bt-sankey", "figure"), Output("bt-sankey", "style"),
+          Output("bt-sankey-note", "children"), *INV, Input("bt-sankey-min", "value"),
+          State("editor", "value"))
+def transitions(mode, rows, mat, cell, end, eu, at, au, _view, floor, text):
+    """What decayed into what, 0 to At."""
+    try:
+        sol, _, _ = solve(mode, rows, text, cell, mat, end, eu)
+        t = at_time(sol, at, au)
+    except ValueError as err:
+        return no_update, HIDE, str(err)
+    if t <= 0:
+        return no_update, HIDE, "At is 0: nothing has decayed yet."
+    fig = sankey_figure(sol, t, float(floor or 1e-6))
+    if fig is None:
+        return no_update, HIDE, "Nothing decayed by At."
+    return fig, {"display": "block"}, ""
+
+
+@callback(Output("dk-summary", "children"), Output("dk-plot", "figure"),
+          Output("dk-plot", "style"), *INV, Input("dk-particles", "value"),
+          Input("dk-cut", "value"), Input("dk-spectrum", "value"),
+          Input("dk-binning", "value"), State("editor", "value"))
+def emitted(mode, rows, mat, cell, end, eu, at, au, _view, particles, cut, spectrum, bins,
+            text):
+    """What the inventory emits at At: a summary and the spectra as they would be written."""
+    try:
+        sol, _, _ = solve(mode, rows, text, cell, mat, end, eu)
+        t = at_time(sol, at, au)
+        atoms, em = emissions(sol, t, particles, cut)
+    except ValueError as err:
+        return _quiet(err), no_update, HIDE
+    if not em:
+        return summary(atoms, em, t), no_update, HIDE
+    try:
+        comps = decay.components(em, spectrum, _binning(bins) if spectrum == "histogram"
+                                 else None)
+    except ValueError as err:
+        return summary(atoms, em, t) + [_quiet(err)], no_update, HIDE
+    return summary(atoms, em, t), figure(comps), {"display": "block"}
+
+
+@callback(Output("bt-top", "data"), Output("bt-top-note", "children"), *INV,
+          Input("bt-cp", "value"), Input("bt-lo", "value"), Input("bt-hi", "value"),
+          State("editor", "value"))
+def top(mode, rows, mat, cell, end, eu, at, au, _view, particle, lo, hi, text):
+    """The nuclides emitting the particle in the energy window at At, largest first."""
+    try:
+        sol, _, _ = solve(mode, rows, text, cell, mat, end, eu)
+        t = at_time(sol, at, au)
+        lo = float(lo or 0)
+        hi = float(hi) if hi not in (None, "") else math.inf
+        if hi <= lo:
+            raise ValueError("the window's top must be above its bottom")
+        out, total = inventory.contributors(sol, t, particle or "p", lo, hi)
+    except ValueError as err:
+        return [], str(err)
+    name = decay.PARTICLES.get(particle or "p", particle)
+    window = f"{lo:g} < E ≤ {hi:g} MeV" if math.isfinite(hi) else f"E > {lo:g} MeV"
+    if not out:
+        return [], f"No {name} with {window} at {_fmt_t(t)}."
+    return ([{"nuclide": r["nuclide"], "rate": f"{r['rate']:.4g}", "share": f"{r['share']:.2%}",
+              "hl": _fmt_hl(r["hl"]), "from": r["from"]} for r in out],
+            f"{name}, {window}, at {_fmt_t(t)}: {total:.4g} /s in all")
+
+
+@callback(Output("bt-name", "placeholder"), Input("dk-mode", "value"),
+          Input("dk-nucs", "data"), Input("dk-matsel", "data"), Input("dk-cell", "value"),
+          Input("bt-at", "value"), Input("bt-at-unit", "value"))
+def name_placeholder(mode, rows, mat, cell, at, au):
+    """What it is called unless a name is typed."""
+    return default_name(mode, rows, mat, cell, at, au)
+
+
+@callback(Output("dk-cards", "children"), *INV, Input("dk-particles", "value"),
+          Input("dk-cut", "value"), Input("dk-spectrum", "value"),
+          Input("dk-binning", "value"), Input("dk-wgt", "value"), State("editor", "value"))
+def cards_preview(mode, rows, mat, cell, end, eu, at, au, _view, particles, cut, spectrum,
+                  bins, wgt, text):
+    """The source cards the decay source would write (on a deck with no SDEF)."""
+    try:
+        sol, _, note = solve(mode, rows, text, cell, mat, end, eu)
+        t = at_time(sol, at, au)
+        comps = source_components(sol, t, particles, cut, spectrum, bins)
+    except (ValueError, TypeError):
+        return None
+    new = decay.write_components("", comps, _notes(note, rows, t), bool(wgt))
+    return card_preview(decay.written_block(new), limit=14, keep_end=2,
+                        title="The decay source's cards")
+
+
+@callback(Output("bt-msg", "children"), Output("dl-lib", "data", allow_duplicate=True),
+          Output("lib-version", "data", allow_duplicate=True),
+          Input("bt-to-dist", "n_clicks"), Input("bt-to-mat", "n_clicks"),
+          State("dk-mode", "value"), State("dk-nucs", "data"), State("dk-matsel", "data"),
+          State("dk-cell", "value"), State("bt-end", "value"), State("bt-end-unit", "value"),
+          State("bt-at", "value"), State("bt-at-unit", "value"),
+          State("dk-particles", "value"), State("dk-cut", "value"),
+          State("dk-spectrum", "value"), State("dk-binning", "value"),
+          State("dk-wgt", "value"), State("bt-name", "value"), State("editor", "value"),
+          State("dl-lib", "data"), State("lib-version", "data"), prevent_initial_call=True)
+def keep(_d, _m, mode, rows, mat, cell, end, eu, at, au, particles, cut, spectrum, bins,
+         wgt, name, text, lib, version):
+    """Add the decay source at At to the distribution library, or the inventory at At to
+    the material library."""
+    from .. import library
+    from ..materials import matdb
+    name = (name or "").strip() or default_name(mode, rows, mat, cell, at, au)
+    try:
+        sol, atoms, note = solve(mode, rows, text, cell, mat, end, eu)
+        t = at_time(sol, at, au)
+        if ctx.triggered_id == "bt-to-dist":
+            comps = source_components(sol, t, particles, cut, spectrum, bins)
+            saved = library.save_decay_source({"name": name, "decay": {
+                "components": comps, "wgt": bool(wgt), "note": _notes(note, rows, t)}})
+            total = sum(c["rate"] for c in comps)
+            return (f"Added '{saved}' to the source distributions ({total:.4g} particles/s"
+                    + (", WGT" if wgt else "") + "): Source › Distributions › Add to Deck "
+                    "writes it to the SDEF", (lib or 0) + 1, no_update)
+        at_atoms = sol.atoms_at(t)
+        total = sum(at_atoms.values())
+        kept = {n: f * total for n, f in inventory.material_parts(at_atoms)}
+        mid = matdb.from_inventory(name, kept, _inert(mode, mat), sorted(atoms.items()), t,
+                                   f"{float(at or 0):g} {au}")
+        return (f"Added '{matdb.get(mid)['name']}' to the material library ({len(kept)} "
+                "nuclides at At): Materials › Library", no_update, (version or 0) + 1)
+    except ValueError as err:
+        return html.Span(f"✕ {err}", className="err"), no_update, no_update
+
+
+@callback(Output("dk-binning", "options"), Input(VIEW, "data"), prevent_initial_call=True)
+def binnings(_view):
+    """The energy binnings (made in Modifiers › Binning: listed again when the tab opens)."""
+    return binning_options()
+
+
+@callback(Output("panel-tabs", "data", allow_duplicate=True),
+          Output("mod-kind", "value", allow_duplicate=True),
+          Input("dk-to-binning", "n_clicks"), prevent_initial_call=True)
+def to_binnings(n):
+    """Open Modifiers at its binnings."""
+    if not n:
+        raise PreventUpdate
+    return "Modifiers", "binning"
+
+
+@callback(Output("dk-bins-box", "style"), Input("dk-spectrum", "value"), prevent_initial_call=True)
+def bins_box(spectrum):
+    """The binning fields, for a binned spectrum."""
+    return {"display": "flex"} if spectrum == "histogram" else HIDE
+
+
+@callback(Output("dk-catalog", "data"), Input("dk-catalog", "filter_query"))
+def catalog(query):
+    """The radionuclides with emission data that the filter row lets through (Emits: any
+    of those picked in its menu)."""
+    from .materials_cells import filtered, filters
+    return filtered(_catalog(), filters(query), contains=("emits",))
+
+
+@lru_cache(maxsize=1)
+def _catalog():
+    return catalog_rows()
+
+
+@callback(Output("dk-catalog", "selected_rows"), Output("dk-catalog", "selected_row_ids"),
+          Input("dk-catalog", "data"), State("dk-nucs", "data"), prevent_initial_call=True)
+def ticks(shown, rows):
+    """The ticks of the rows shown: the nuclides in the inventory (a filter hides rows but
+    keeps them in the inventory)."""
+    have = {r["nuclide"] for r in rows or []}
+    pos = [i for i, r in enumerate(shown or []) if r["id"] in have]
+    return pos, [shown[i]["id"] for i in pos]
+
+
+@callback(Output("dk-nuclides-box", "style"), Output("dk-libmat-field", "style"),
+          Output("dk-cell-field", "style"), Output("dk-mat-info", "style"),
+          Output("dk-cell-info", "style"), Input("dk-mode", "value"))
+def mode_boxes(mode):
+    """What each mode asks for: the nuclides table, a library material or a cell."""
+    pick = {"flex": "0 1 380px", "minWidth": 0}
+    return ({"display": "grid"} if mode == "nuclides" else HIDE,
+            pick if mode == "material" else HIDE, pick if mode == "cell" else HIDE,
+            None if mode == "material" else HIDE, None if mode == "cell" else HIDE)
+
+
+@callback(Output("dk-mass", "value"), Output("dk-mass", "readOnly"),
+          Output("dk-mass", "className"), Output("dk-mass-note", "children"),
+          Input("dk-mode", "value"), Input("dk-nucs", "data"), Input("dk-cell", "value"),
+          Input(VIEW, "data"), State("dk-libmass", "data"), State("editor", "value"))
+def sample_mass(mode, rows, cell, _view, libmass, text):
+    """The sample's mass: typed for a library material; the nuclides' own (amounts in
+    activity converted by their half-lives) or the cell's density × VOL otherwise."""
+    if mode == "material":
+        return libmass, False, "", "typed: the mass of the library material"
+    try:
+        atoms, _ = _atoms(mode, rows, text, cell, None)
+    except (ValueError, TypeError) as err:
+        return None, True, "readonly", str(err)
+    if not atoms:
+        return None, True, "readonly", "add a nuclide with an amount"
+    g = decay.emitter_mass(atoms)
+    how = ("the nuclides' masses summed (activities and atoms converted)" if mode == "nuclides"
+           else f"the cell's density × its VOL ({decay.cell_volume(text or '', int(cell)):.6g} cm³)")
+    return float(f"{g:.6g}"), True, "readonly", how
+
+
+@callback(Output("dk-libmass", "data"), Input("dk-mass", "value"), State("dk-mode", "value"),
+          prevent_initial_call=True)
+def keep_libmass(mass, mode):
+    """The mass typed for a library material (kept while another mode shows its own)."""
+    if mode != "material":
+        raise PreventUpdate
+    return mass
+
+
+@callback(Output("dk-libmat", "options"), Input("dk-mode", "value"),
+          Input("lib-version", "data"), prevent_initial_call=True)
+def libmat_options(mode, _v):
+    """Library materials, the ones with no activity to speak of greyed out."""
+    if mode != "material":
+        raise PreventUpdate
+    from ..materials import matdb
+    out = []
+    for m in matdb.materials():
+        a = matdb.specific_activity(m)
+        out.append({"label": f"{m['name']} · " + (f"{a:.3g} Bq/g" if a else "inactive"),
+                    "value": m["id"], "disabled": a < ACTIVE_BQ_PER_G})
+    out.sort(key=lambda o: o["disabled"])
+    return out
+
+
+@callback(Output("dk-matsel", "data"), Output("dk-mat-info", "children"),
+          Input("dk-libmat", "value"), Input("dk-libmass", "data"))
+def matsel(mid, mass):
+    """The picked library material and its mass."""
+    from ..materials import matdb
+    m = matdb.get(mid)
+    info = ""
+    if m is not None:
+        info = (f"{m['source']} · "
+                + (f"{m['density']:g} g/cm³ · " if m.get("density") else "")
+                + f"{matdb.specific_activity(m):.4g} Bq/g")
+    return {"mid": mid, "mass": mass}, info
+
+
+@callback(Output("dk-nucs", "data"), Input("dk-catalog", "selected_row_ids"),
+          State("dk-catalog", "data"), State("dk-nucs", "data"), prevent_initial_call=True)
+def in_inventory(ticked, shown, rows):
+    """The radionuclides ticked in the catalog are the inventory's: a tick adds one (1 Ci,
+    or 1 g of a stable nuclide), an untick takes it out (those the filter hides stay); the
+    amounts typed stay."""
+    ticked = list(ticked or [])
+    seen = {r["id"] for r in shown or []}
+    have = {r["nuclide"]: r for r in rows or []}
+    out = [have[n] for n in have if n in ticked or n not in seen]
+    for n in ticked:
+        if n not in have:
+            out.append({"nuclide": n, "amount": 1.0,
+                        "unit": "Ci" if decay.decay_constant(n) else "g",
+                        "hl": _fmt_hl(decay.half_life(n))})
+    if [r["nuclide"] for r in out] == [r["nuclide"] for r in rows or []]:
+        raise PreventUpdate
+    return out
+
+
+@callback(Output("dk-nucs-empty", "children"), Input("dk-nucs", "data"))
+def empty_note(rows):
+    """What to do while the inventory has no nuclides."""
+    return "" if rows else "None yet: tick radionuclides on the left."
+
+
+@callback(Output("dk-cell", "options"), State("editor", "value"), State("study-preview", "value"),
+          Input(VIEW, "data"), prevent_initial_call=True)
+def cell_options(text_, preview_, _view):
+    """The deck's cells (void ones too, listed as such)."""
+    model = deck_model(text_, preview_)
+    mats = {m["id"]: m for m in (model or {}).get("materials", [])}
+    out = []
+    for c in (model or {}).get("cells", []):
+        if not c.get("mat"):
+            out.append({"label": f"cell {c['id']} · void", "value": c["id"]})
+            continue
+        m = mats.get(c["mat"])
+        lab = f"cell {c['id']} · M{c['mat']}" + (f" {m['label']}" if m and m.get("label") else "")
+        out.append({"label": lab + f" · {c.get('rho')}", "value": c["id"]})
+    return out
+
+
+@callback(Output("dk-cell-info", "children"),
+          Input("dk-cell", "value"), State("editor", "value"), prevent_initial_call=True)
+def cell_info(cell, text):
+    """What the picked cell's material holds."""
+    if cell is None:
+        raise PreventUpdate
+    c = next((x for x in deckmod.parse(text or "").get("cells", []) if x["id"] == cell), {})
+    if not c.get("mat"):
+        return f"cell {cell} is void: nothing to follow"
+    try:
+        atoms = decay.material_atoms(text, c.get("mat"), c.get("rho"), 1.0)
+    except ValueError as err:
+        return f"✕ {err}"
+    radio = [n for n in atoms if decay.decay_constant(n) > 0]
+    return (f"M{c.get('mat')}: {len(atoms)} nuclides"
+            + (f", radioactive: {', '.join(radio[:8])}" if radio else ", none radioactive "
+               "(decay can't create any: activation is not modelled yet)"))

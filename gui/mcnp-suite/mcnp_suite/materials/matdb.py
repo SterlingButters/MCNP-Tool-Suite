@@ -307,6 +307,34 @@ def create(name: str, density: float | None, parts: list[tuple[str, float]], bas
     return new["id"]
 
 
+def from_inventory(name: str, atoms: dict[str, float], inert=(), start=(),
+                   seconds: float = 0.0, label: str = "") -> str:
+    """A new material of an inventory at some time (the Bateman tab): ``atoms``
+    {nuclide: atoms}, plus ``inert`` [(zaid, atoms)] rows kept as they were (a library
+    material's natural elements); ``start`` [(nuclide, atoms)] and ``seconds`` / ``label``:
+    what it was made from and when (shown as how it was made). No density: a cell's is set
+    when the material is assigned to it."""
+    name = _check_unique(name)
+    merged: dict[int, float] = {}
+    for n, v in atoms.items():
+        if v > 0:
+            z = zaid_of(n)
+            merged[z] = merged.get(z, 0.0) + float(v)
+    for z, v in inert:
+        if v > 0:
+            merged[int(z)] = merged.get(int(z), 0.0) + float(v)
+    rows = _sync([{"zaid": z, "a": v, "w": v} for z, v in merged.items()], "a")
+    if not rows:
+        raise ValueError("the inventory is empty at that time")
+    new = {"id": f"user-{uuid.uuid4().hex[:8]}", "name": name, "density": None,
+           "formula": "", "based_on": None, "rows": rows}
+    if start:
+        new["decay"] = {"from": [[n, float(v)] for n, v in start], "basis": "a",
+                        "seconds": float(seconds), "label": label or f"{seconds:g} s"}
+    _write(new)
+    return new["id"]
+
+
 def specific_activity(m: dict) -> float:
     """Bq per gram of a material (its radionuclides as listed)."""
     from ..nucdata.elements import SYMBOLS

@@ -120,6 +120,7 @@ button.primary:disabled { background: var(--primary-disabled); border-color: var
 .ico-geometry { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3 3 7.5v9L12 21l9-4.5v-9z'/><path d='M3 7.5 12 12l9-4.5M12 12v9'/></svg>"); }
 .ico-materials { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M9 3h6M10 3v6L4.6 18.8A1.5 1.5 0 0 0 5.9 21h12.2a1.5 1.5 0 0 0 1.3-2.2L14 9V3M7 15h10'/></svg>"); }
 .ico-sources { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='2.5'/><path d='M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M15.9 15.9l2.8 2.8M5.3 18.7l2.8-2.8M15.9 8.1l2.8-2.8'/></svg>"); }
+.ico-bateman { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 3v17h17'/><path d='M6 5c2.5 7 6 11 14 12.5'/><path d='M6 15.5c2-4 4.5-6 7-6s4.5 3 7 4.5' stroke-dasharray='2 2'/></svg>"); }
 .ico-tallies { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 20h16M7 16v-5M12 16V6M17 16V9'/></svg>"); }
 .ico-modifiers { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0'/><circle cx='16' cy='6' r='2'/><circle cx='10' cy='12' r='2'/><circle cx='18' cy='18' r='2'/></svg>"); }
 .ico-responses { --ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 4v16h16'/><path d='M7 17c3 0 3.5-10 6.5-10S16 13 19 13'/></svg>"); }
@@ -457,11 +458,9 @@ html body .dash-table-container .dash-spreadsheet-container .dash-spreadsheet-in
 .stage-tools .segmented { flex: none; }
 .geo-refresh { flex: none; padding: 0 9px; height: 28px; font-size: 15px; line-height: 1; }
 
-/* Sources › Decay source */
-.dk-box { flex-direction: column; gap: 8px; margin-top: 6px; }
-#dk-section .chips { margin-top: 8px; }
-/* the decay source's rows: 10 px apart at least (the WGT chip, the emitter, …) */
-#dk-section > :not(summary) + :not(summary) { margin-top: 10px; }
+/* Bateman: a section's rows 10 px apart at least (the WGT chip, the inventory, …) */
+#panel-Bateman .chips { margin-top: 8px; }
+#panel-Bateman details > :not(summary) + :not(summary) { margin-top: 10px; }
 
 /* Outputs › Weight windows from FMESH: one option per row (label | control | hint) */
 .wwg-options { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }

@@ -973,6 +973,57 @@ dim and take no clicks while they redraw.
   isotropic). Checked: the deck's point source written as variables gives the SDEF
   answer within the point-source treatment (first-collision vs voxel).
 
+## Bateman tab (2026-12-04)
+
+The user: Bateman solves get their own tab on the rail; every decay-source mechanic moves
+there, with the solver's other views (concentration over time, Sankey, top contributors
+in an energy window); at the bottom, Add to source distribution (WGT respected) and Add
+to material library (the isotopics at the selected time, replacing New material's
+"Decay for"); any time between 0 and the end; later an FMESH flux per region.
+
+- **One solve, any time.** `source/inventory.solve(atoms, steps)` runs the `bateman`
+  package (ICRP-107 chains from `decay.bateman_data`, CRAM-48) from 0 to the end over 160
+  log-spaced output times (the series), cached on (atoms, steps) with a lock (the tab's
+  six views ask at once; one solves). `Solve.atoms_at(t)` / `by_origin(t)` re-solve at t
+  exactly (bateman's `Result.state`, kept per time), so At is never interpolated. At is
+  checked against the end (0 ≤ At ≤ end).
+- **Who emits what.** `contributors(sol, t, particle, lo, hi)`: each nuclide's rate in
+  the window per atom (its lines, continua and Watt spectra from `decay.emissions` of one
+  atom, a continuum's bins split linearly, a Watt spectrum by its CDF) × its atoms from
+  each starting nuclide (`by_origin`: the equations are linear, so each is followed on
+  its own) — rate, share and "from" are exact, not apportioned afterwards.
+- **What is kept.** A decay source is `decay.components(em, spectrum, binning)` — the
+  spectra as they are written (L / H / W, JSON) — saved by `library.save_decay_source`
+  as a distribution-library item `{name, decay: {components, wgt, note, total}}`. The
+  distribution list shows it as "decay source · particles · rate (· WGT)", its spectra as
+  rows, the same figure (`bateman.figure(comps)`) and its cards; Edit is off (made in the
+  Bateman tab); Add to Deck is `decay.write_components` (PAR / ERG / WGT, confirmed over
+  the SDEF's own). A material is `matdb.from_inventory`: the atoms at At (the 1e-14
+  floor of `material_parts`, active nuclides kept), a library material's natural
+  elements added back as they were, "decayed <At> from N nuclides" as how it was made.
+- **Removed**: Source › Decay source (its section and Write button) and New material's
+  Decay for (and its age in `create`'s callers). One way to do each thing.
+- **FMESH irradiation (planned, not built).** A history is a list of `Step`s; today only
+  `Step("decay", s)`. An irradiation step carries reaction rates: `Step("irradiate", s,
+  rates=((nuclide, reaction, 1/s), …))` → `bateman.Irradiate(rates=…)` (already wired in
+  `inventory._solve`). The rates per spatial region come from an MCNP transport solution:
+  1. read the FMESH tally (flux per energy group on its mesh, `outputs` already reads
+     meshtal) and build a 3D interpolator of the group fluxes (regular grid; cylindrical
+     meshes in r–z–θ);
+  2. regions = the deck's cells (or cell × mesh voxels for a finer burn): each region's
+     volume-averaged group flux from the interpolator sampled at points inside it (the
+     source-sampling code already samples a cell's volume);
+  3. one-group rates per nuclide and reaction: Σ_g φ_g σ_g with σ from the ACE tables the
+     Materials › Cross sections view reads (collapsed on the FMESH groups), scaled by the
+     source strength (per-second normalisation, as WGT does for decay sources);
+  4. initial isotopics per region from its material and density (`decay.material_atoms`
+     × volume, as the Cell-material inventory does now);
+  5. solve each region (irradiate / decay steps, the power history like BURN's), then
+     write the materials back: one new M card per region at the chosen time (cells that
+     shared a material get their own), through `card-edit` as every other edit.
+  The tab's views stay per region (a region picker above them); the Keep buttons then
+  act per region or for all.
+
 ## GitHub feedback 2026-12-03: READ cards, voxel phantoms
 
 - **READ FILE=** (any block): `mcnpcsg.reads.expand(text, folder)` puts each file's lines

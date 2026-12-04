@@ -1,6 +1,6 @@
-"""Materials › New material: nuclides picked on the chart of nuclides (``nuclide_chart``),
-their fractions, an optional decay time (daughters grown in, ``matdb.create``), saved to
-the user's material library — where the Source tab's decay source can use its spectra.
+"""Materials › New material: nuclides picked on the chart of nuclides (``nuclide_chart``)
+and their fractions, saved to the user's material library (``matdb.create``). A material as
+it is after decaying for a while is made in the Bateman tab (Add to material library).
 """
 from __future__ import annotations
 
@@ -58,17 +58,9 @@ def editor():
                                         {"label": "weight fractions", "value": "w"}]),
                 html.Span("(normalized)", className="muted"),
             ], className="row"),
-            html.Div([
-                html.Span("Decay for", className="muted"), num("nm-age", 0, "0", "80px", min=0),
-                dcc.Dropdown(id="nm-age-unit", options=list(decay.TIME_UNITS), value="d",
-                             clearable=False, searchable=False, className="unit"),
-                html.Span("0 = as given", className="muted"),
-            ], className="row wrap top-gap"),
-            html.Div("The material saved is the composition these nuclides would have "
-                     "after decaying this long, daughters grown in (ICRP-107 chains, "
-                     "CRAM-48): a material that is already that old. The Source tab's "
-                     "decay source is different: it makes the particles a material emits "
-                     "and leaves the material as it is.", className="hint"),
+            html.Div("A material as it will be after decaying for a while (daughters "
+                     "grown in) is made in the Bateman tab: Add to material library.",
+                     className="hint"),
         ], className="lib-under"),
         html.Div(id="nm-card"),
         html.Div([html.Button("Create", id="nm-create", className="primary"),
@@ -91,10 +83,6 @@ def _parts(rows):
             raise ValueError(f"give {n} a fraction")
         out.append((n, float(f)))
     return out
-
-
-def _seconds(age, unit):
-    return float(age or 0) * decay.TIME_UNITS.get(unit or "s", 1.0)
 
 
 def _hl(n):
@@ -194,24 +182,22 @@ def parts(_new, click, _ts, rows):
 @callback(Output("nm-preview", "children"), Output("nm-card", "children"),
           Output("nm-create", "disabled"),
           Input("nm-parts", "data"), Input("nm-basis", "value"),
-          Input("nm-age", "value"), Input("nm-age-unit", "value"),
           Input("nm-editor", "style"))
-def preview(rows, basis, age, unit, style):
-    """The material the parts make (after decay, if asked) and its M card."""
+def preview(rows, basis, style):
+    """The material the parts make and its M card."""
     if style == HIDE or not any((r.get("nuclide") or "").strip() for r in rows or []):
         return html.Div("No nuclides yet: click some on the chart.", className="muted"), \
             None, True
     try:
         parts = _parts(rows)
-        t = _seconds(age, unit)
-        comp = matdb.decay_composition(parts, basis or "a", t)
+        comp = matdb.decay_composition(parts, basis or "a", 0)
     except (ValueError, KeyError) as e:
         return html.Div(f"✕ {e}", className="err"), None, True
     m = {"rows": comp}
     act = matdb.specific_activity(m)
     nodata = [n for n, _ in parts if nuclide_chart.no_data(n)]
     top = sorted(comp, key=lambda r: -r["a"])[:12]
-    head = (f"{len(comp)} nuclides" + (f" after {age:g} {unit}" if t else "")
+    head = (f"{len(comp)} nuclides"
             + (f" · {act:.4g} Bq/g" if act else " · not radioactive"))
     body = html.Table([html.Tr([html.Th("Nuclide"), html.Th("atom fraction")])] + [
         html.Tr([html.Td(matdb.label(r["zaid"])), html.Td(f"{r['a']:.4e}")]) for r in top],
@@ -231,15 +217,12 @@ def preview(rows, basis, age, unit, style):
           Output("lib-sel", "data", allow_duplicate=True),
           Input("nm-create", "n_clicks"), State("nm-name", "value"),
           State("nm-parts", "data"),
-          State("nm-basis", "value"), State("nm-age", "value"),
-          State("nm-age-unit", "value"), State("lib-version", "data"),
+          State("nm-basis", "value"), State("lib-version", "data"),
           prevent_initial_call=True)
-def create(_n, name, rows, basis, age, unit, version):
+def create(_n, name, rows, basis, version):
     """Save the new material to the library."""
     try:
-        t = _seconds(age, unit)
-        mid = matdb.create(name or "", None, _parts(rows), basis or "a", t,
-                           f"{age:g} {unit}" if t else "")
+        mid = matdb.create(name or "", None, _parts(rows), basis or "a")
     except ValueError as e:
         return html.Span(f"✕ {e}", className="err"), no_update, no_update, no_update
     return f"Created '{name}'", (version or 0) + 1, HIDE, mid

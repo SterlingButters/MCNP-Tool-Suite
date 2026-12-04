@@ -10,8 +10,8 @@ from mcnp_suite.tabs import modifiers as M  # noqa: E402
 
 
 def test_rail_order():
-    assert A.PANELS[:9] == ["Geometry", "Materials", "Sources", "Tallies", "Modifiers",
-                            "Responses", "Physics", "Deterministic", "VR"]
+    assert A.PANELS[:10] == ["Geometry", "Materials", "Sources", "Bateman", "Tallies",
+                             "Modifiers", "Responses", "Physics", "Deterministic", "VR"]
     assert A.PANELS[-4:] == ["Reports", "Run", "Outputs", "Manual"]
 
 

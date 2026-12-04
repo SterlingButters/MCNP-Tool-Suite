@@ -181,6 +181,7 @@ def section():
                   className="wide-plot"),
         html.Div(id="dl-card"),
         html.Datalist(id="dl-names"),          # SDEF fields offer these
+        dcc.ConfirmDialog(id="dl-confirm", message=""),
         dcc.Store(id="dl-sel"), dcc.Store(id="dl-recipe"), dcc.Store(id="dl-editing"),
         dcc.Store(id="dl-lib", data=0),
         id="dl-section")
@@ -203,12 +204,50 @@ def _rows(text, _lib):
                      "type": typ, "used": src.serves.get(n, ""), "origin": "deck"})
     for name, it in library.items("distribution").items():
         try:
-            typ = distributions.describe(distributions.build(it["recipe"]))
+            typ = (_decay_type(it["decay"]) if "decay" in it else
+                   distributions.describe(distributions.build(it["recipe"])))
         except (distributions.DistError, KeyError, equations.EquationError):
             typ = "?"
         rows.append({"id": f"lib:{name}", "name": name, "type": typ, "used": "library",
                      "origin": "library"})
     return rows
+
+
+def _decay_type(d) -> str:
+    """A decay source's row: its particles and rate (and WGT)."""
+    from ..source import decay
+    ps = list(dict.fromkeys(decay.PARTICLES[c["particle"]] for c in d["components"]))
+    return (f"decay source · {', '.join(ps)} · {d['total']:.3g} /s"
+            + (" · WGT" if d.get("wgt") else ""))
+
+
+def _decay_of(sel):
+    """The picked row's decay source (a library item from the Bateman tab), or None."""
+    kind, _, key = (sel or "").partition(":")
+    if kind != "lib":
+        return None
+    return (library.items("distribution").get(key) or {}).get("decay")
+
+
+DECAY_COLUMNS = [{"name": "#", "id": "i"}, {"name": "Particle", "id": "particle"},
+                 {"name": "Spectrum", "id": "label"}, {"name": "Rate (/s)", "id": "rate"}]
+
+
+def _decay_view(d):
+    """A decay source's spectra as rows, a description, its figure and its cards."""
+    from ..source import decay
+    from .bateman import figure
+    comps = d["components"]
+    rows = [{"i": i + 1, "particle": decay.PARTICLES[c["particle"]], "label": c["label"],
+             "rate": f"{c['rate']:.4g}"} for i, c in enumerate(comps)]
+    detail = (f"{_decay_type(d)} · " + "; ".join(d.get("note") or [])
+              + " · Add to Deck sets the SDEF's PAR and ERG" + (" and WGT" if d.get("wgt")
+                                                                 else ""))
+    cards = decay.written_block(decay.write_components("", comps, d.get("note"),
+                                                       bool(d.get("wgt"))))
+    return rows, detail, figure(comps), card_preview(cards, limit=14, keep_end=2,
+                                                     title="Its cards (as Add to Deck "
+                                                           "writes them)")
 
 
 def _raw_type(d, text="", n=None) -> str:
@@ -291,8 +330,9 @@ def _params(latex, var, rows):
 @callback(Output("dl-list", "data"), State("editor", "value"), Input("dl-lib", "data"),
           State("panel-tabs", "data"), Input(VIEW, "data"), prevent_initial_call=True)
 def list_rows(text, lib, tab, _view):
-    """The deck's distributions, then the library's."""
-    if tab != "Sources":
+    """The deck's distributions, then the library's (a library change is listed even while
+    the tab is closed: the Bateman tab adds decay sources from elsewhere)."""
+    if tab != "Sources" and ctx.triggered_id != "dl-lib":
         raise PreventUpdate
     return _rows(text, lib)
 
@@ -318,7 +358,7 @@ def select(cell, rows, sel):
     if sel not in ids:
         sel = None
     lib = bool(sel and sel.startswith("lib:"))
-    return sel, not sel, not lib, not sel
+    return sel, not sel or _decay_of(sel) is not None, not lib, not sel
 
 # ---- opening the editor: its fields from a recipe
 fields = ["dl-name", "dl-si-from", "dl-si-opt", "dl-lo", "dl-hi", "dl-count", "dl-spacing",
@@ -619,6 +659,11 @@ def view(sel, rec, text, editing, name, _view, ds, kind):
                              title="Its cards (as written)"), None,
                 f"Write to the deck as D{n}", HIDE)
     kind_, _, key = (sel or "").partition(":")
+    dk = None if editing else _decay_of(sel)
+    if dk is not None:
+        rows, detail, fig, card = _decay_view(dk)
+        return (rows, DECAY_COLUMNS, detail, fig, {"display": "block"}, card, None,
+                no_update, HIDE)
     if not editing and kind_ == "deck":
         d = dependent.from_deck(text, int(key))
         if d is not None:
@@ -672,11 +717,12 @@ def _target_n(editing, sel, text):
           Output("dl-editing", "data", allow_duplicate=True),
           Input("dl-write", "n_clicks"), Input("dl-save", "n_clicks"),
           Input("dl-add", "n_clicks"), Input("dl-del", "n_clicks"),
+          Input("dl-confirm", "submit_n_clicks"),
           State("dl-recipe", "data"), State("dl-editing", "data"),
           State("dl-name", "value"), State("dl-sel", "data"), State("editor", "value"),
           State("dl-lib", "data"), State("dl-ds-recipe", "data"), State("dl-kind", "value"),
           State("dl-cell", "value"), prevent_initial_call=True)
-def act(_w, _s, _a, _d, rec, editing, name, sel, text, lib, ds_rec, kind, cell):
+def act(_w, _s, _a, _d, _ok, rec, editing, name, sel, text, lib, ds_rec, kind, cell):
     """Write the distribution to the deck, save it to the library, add the picked one, or
     delete it."""
     trig = ctx.triggered_id
@@ -695,6 +741,8 @@ def act(_w, _s, _a, _d, rec, editing, name, sel, text, lib, ds_rec, kind, cell):
                 raise ValueError(f"D{n} is used by {used}: change that first")
             return {"text": distributions.remove(text, n), "message": f"Removed D{n}"}, \
                 f"Removed D{n}", no_update, no_update
+        if trig in ("dl-add", "dl-confirm") and _decay_of(sel) is not None:
+            return _add_decay(trig, sel, text) + (no_update, no_update)
         if trig == "dl-add":
             r, nm, _why = _recipe_of(sel, text)
             if r is None:
@@ -739,6 +787,24 @@ def act(_w, _s, _a, _d, rec, editing, name, sel, text, lib, ds_rec, kind, cell):
             f"Written as D{n}", no_update, {**editing, "kind": "deck", "key": str(n)}
     except (ValueError, KeyError, equations.EquationError) as e:
         return no_update, html.Span(f"✕ {e}", className="err"), no_update, no_update
+
+
+def _add_decay(trig, sel, text):
+    """(card-edit, message) for Add to Deck of a decay source: the SDEF's PAR and ERG (and
+    WGT) set from it, after asking (set_props: the dialog) when the SDEF has its own."""
+    from dash import set_props
+    from ..source import decay, sdefedit
+    d, key = _decay_of(sel), sel.partition(":")[2]
+    own = {k for k, _v in sdefedit.pairs(text) if k in ("PAR", "ERG")}
+    if trig == "dl-add" and own and decay.TAG not in text:
+        set_props("dl-confirm", {"displayed": True, "message":
+                  f"Replace the SDEF's {' and '.join(sorted(own))} (and the distributions "
+                  f"only they use) with the decay source {key}? Where particles start "
+                  "stays as it is."})
+        return no_update, ""
+    new = decay.write_components(text, d["components"], d.get("note"), bool(d.get("wgt")))
+    return ({"text": new, "message": f"Decay source {key} written to the SDEF"},
+            f"{key}: PAR, ERG" + (", WGT" if d.get("wgt") else "") + " set on the SDEF")
 
 
 def _used(text):

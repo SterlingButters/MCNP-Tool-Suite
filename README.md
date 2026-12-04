@@ -21,8 +21,8 @@ never disagree.
 - **Materials and cross sections**: the PNNL-15870 material compendium, an xsdir reader
   that says which tables load, cross-section plots from your ACE data, a chart of nuclides.
 - **Sources and tallies**: SDEF distributions from equations, uniform sampling in any
-  cell, decay sources (aged with a Bateman solver), arbitrary sources written as MCNP
-  surface-source files; tallies with binnings, multipliers, dose responses and a units
+  cell, decay sources from a Bateman tab (any inventory, decayed and looked at any time),
+  arbitrary sources written as MCNP surface-source files; tallies with binnings, multipliers, dose responses and a units
   checker.
 - **A deterministic solver** (`ordinates`, discrete ordinates on voxels or tet meshes):
   forward estimates of your tallies, and CADIS / FW-CADIS weight windows and source biasing
@@ -171,14 +171,16 @@ microscopic and macroscopic cross sections from your ACE tables.
   the way MCNP samples its shape exactly (a ball or shell with `POS` + `RAD`, a cylinder
   or annulus with `AXS` + `RAD` + `EXT`, a box with `X Y Z`), or a box hugging any other
   cell with `CEL`.
-- **Decay sources**: the particles and energies of decaying nuclides, a cell's material
-  or a library material, aged with `bateman` (photon lines, β spectra,
-  spontaneous-fission neutrons), written as the SDEF's `PAR` and `ERG`, optionally with
-  `WGT` set to the emission rate so tallies come out per second. The sample's mass is
-  shown whatever emits (typed for a library material, worked out for nuclides and for a
-  cell's material).
+- **Bateman tab**: an inventory (nuclides, a cell's material or a library material)
+  decayed with `bateman` (ICRP-107 chains, CRAM-48) and looked at any time up to the end:
+  activity, atoms or mass over time, a Sankey of what decayed into what, its emissions
+  (photon lines, β spectra, spontaneous-fission neutrons) and the nuclides emitting a
+  particle in an energy window, with the starting nuclides they came from. Kept as a decay
+  source in the distribution library (written to the SDEF as `PAR` and `ERG`, optionally
+  with `WGT` set to the emission rate so tallies come out per second) or as a new material
+  with the composition at that time.
 
-  ![The decay source: Co-60 and Cs-137 and their lines](docs/screenshots/decay.png)
+  ![The Bateman tab: Co-60, Cs-137 and Ra-226 over ten years](docs/screenshots/bateman.png)
 - **Arbitrary sources**: any joint distribution written as variables (independent PDFs or
   discrete values, dependent equations, joint tables from `.npz`), sampled by inverse
   transform with your choice of random or quasi-random numbers, and written as an MCNP

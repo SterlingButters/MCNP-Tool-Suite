@@ -156,3 +156,33 @@ def test_histogram_keeps_the_rates_and_writes_si_h():
     assert len(his) == 2                                   # one histogram per particle
     lines_mode = decay.write_source(DECK, em, ["t"])
     assert len(re.findall(r"^SI\d+ L\b", lines_mode, re.M)) == 3   # PAR + 2
+
+
+def test_inventory_at_any_time_with_who_emits_what():
+    """The Bateman tab's solve: the state at any time in it, the series, the photon
+    emitters in a window with the starting nuclides they came from, and the flows."""
+    from mcnp_suite.source import inventory as inv
+    Y = decay.YEAR
+    sol = inv.solve({"Co-60": 1e20, "Cs-137": 1e20}, [inv.Step("decay", 10 * Y)])
+    assert inv.solve({"Cs-137": 1e20, "Co-60": 1e20}, [inv.Step("decay", 10 * Y)]) is sol
+    at = sol.atoms_at(decay.half_life("Co-60"))
+    assert at["Co-60"] == pytest.approx(0.5e20, rel=1e-6)
+    times, series = sol.series("activity")
+    assert times[0] == 0 and times[-1] == pytest.approx(10 * Y)
+    assert series["Co-60"][0] == pytest.approx(1e20 * decay.decay_constant("Co-60"))
+    with pytest.raises(ValueError, match="between 0 and the end"):
+        sol.atoms_at(11 * Y)
+    # 0.6–0.7 MeV: Cs-137's 662 keV line, emitted by Ba-137m, which came from Cs-137
+    rows, total = inv.contributors(sol, Y, "p", 0.6, 0.7)
+    assert rows[0]["nuclide"] == "Ba-137m" and rows[0]["from"] == "Cs-137 100%"
+    assert rows[0]["share"] == pytest.approx(1.0, abs=1e-6)
+    cs = sol.atoms_at(Y)["Cs-137"] * decay.decay_constant("Cs-137")
+    assert total == pytest.approx(cs * 0.851, rel=0.01)
+    # above 1 MeV: Co-60's two lines
+    rows, total = inv.contributors(sol, Y, "p", 1.0)
+    assert [r["nuclide"] for r in rows] == ["Co-60"]
+    fig = inv.sankey(sol, Y)
+    assert {"Co-60", "Ni-60", "Ba-137m"} <= set(fig.data[0].node.label)
+    assert inv.sankey(sol, 0) is None
+    parts = dict(inv.material_parts(sol.atoms_at(Y)))
+    assert sum(parts.values()) == pytest.approx(1.0) and parts["Ni-60"] > 0

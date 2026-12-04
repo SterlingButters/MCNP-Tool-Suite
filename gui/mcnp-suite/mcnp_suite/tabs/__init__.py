@@ -6,7 +6,7 @@ through the app's single writer (``app.dispatch``) also have ``EDIT_INPUTS`` /
 ``EDIT_STATE`` (what dispatch listens to and reads for them) and ``edit()``; the others
 send their edits as text through the ``card-edit`` store, which dispatch writes.
 """
-from . import (deterministic, geometry, history, manual, materials, modifiers, outputs,
+from . import (bateman, deterministic, geometry, history, manual, materials, modifiers, outputs,
                parameterization, physics, reports, run, source, tallies, tally_assign,
                variance_reduction)
 
@@ -16,6 +16,7 @@ RAIL = [
     ("Geometry", "Geometry", geometry),
     ("Materials", "Materials", materials),
     ("Sources", "Source", source),
+    ("Bateman", "Bateman", bateman),
     ("Tallies", "Tallies", tallies),
     ("Modifiers", "Modifiers", modifiers),
     ("Responses", "Responses", modifiers),

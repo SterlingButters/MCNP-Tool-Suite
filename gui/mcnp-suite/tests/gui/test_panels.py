@@ -323,8 +323,12 @@ def add_radionuclide(app, name):
     app.wait_idle()
 
 
-def test_decay_source(app):
-    app.tab("Source")
+def test_bateman_inventory(app):
+    """The Bateman tab: tick radionuclides into the inventory (the Emits menu filter), solve
+    to an end, look at it at a time in between, and keep the decay source there in the
+    distribution library, whose Add to Deck writes it to the SDEF (asking first)."""
+    app.tab("Source")                      # (opened before: the list must still catch up)
+    app.tab("Bateman")
     assert len(rows(app, "dk-catalog")) > 1000
     co = next(r for r in rows(app, "dk-catalog") if r["nuclide"] == "Co-60")
     assert "γ" in co["emits"] and "β⁻" in co["emits"] and co["hl"].endswith(" y")
@@ -332,7 +336,7 @@ def test_decay_source(app):
     assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
     add_radionuclide(app, "Cs-137")
     assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60", "Cs-137"]
-    add_radionuclide(app, "Cs-137")                    # unticked: out of the source
+    add_radionuclide(app, "Cs-137")                    # unticked: out of the inventory
     assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
     # the Emits column filters with a menu in the table's filter row
     f = app.page.locator('#dk-catalog th.dash-filter[data-dash-column="nuclide"] input[type=text]')
@@ -347,31 +351,72 @@ def test_decay_source(app):
     both = rows(app, "dk-catalog")
     assert len(both) > len(shown) and all("α" in r["emits"] or " n" in " " + r["emits"]
                                           for r in both)
-    # the source keeps what the filter hides
+    # the inventory keeps what the filter hides
     assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
     menu_filter(app, "dk-catalog", "emits")
     assert not app.prop("dk-catalog", "filter_query")
-    # the catalog is beside the source's table, not above it
+    # the catalog is beside the inventory's table, not above it
     assert app.box("#dk-nucs")["x"] > app.box("#dk-catalog")["x"] + 100
+    # solved to 10 y, shown at 1 y: over time (a line at At), the flows, the emissions
+    assert "activity 3.7e+10 Bq at 0" in app.page.locator("#bt-status").inner_text()
+    conc = app.prop("bt-conc", "figure")
+    assert [t["name"] for t in conc["data"]][:2] == ["total", "Co-60"]
+    assert conc["layout"]["shapes"][0]["x0"] == pytest.approx(1.0)
+    labels = app.prop("bt-sankey", "figure")["data"][0]["node"]["label"]
+    assert set(labels) == {"Co-60", "Ni-60"}
     assert app.visible("#dk-plot")
     summary = app.page.locator("#dk-summary").inner_text()
-    assert "1.17" in summary or "1.173" in summary or "photon" in summary.lower()
-    app.page.locator("#dk-write").click()          # the deck has an SDEF: asks first
+    assert "Activity at 1 y: 3.2" in summary, summary
+    # who emits above 1 MeV: Co-60, from Co-60
+    _fill(app, "bt-lo", "1")
+    top = rows(app, "bt-top")
+    assert [r["nuclide"] for r in top] == ["Co-60"] and top[0]["from"] == "Co-60 100%"
+    # At past the end: said so
+    _fill(app, "bt-at", "20")
+    assert "between 0 and the end" in app.page.locator("#bt-status").inner_text()
+    _fill(app, "bt-at", "0")
+    assert "At is 0" in app.page.locator("#bt-sankey-note").inner_text()
+    # kept as a decay source, then written to the SDEF from the distribution library
+    assert app.page.locator("#bt-name").get_attribute("placeholder") == "Co-60 at 0 y"
+    app.page.locator("#bt-to-dist").click()
+    app.wait_idle()
+    assert "Added 'Co-60 at 0 y' to the source distributions" in \
+        app.page.locator("#bt-msg").inner_text()
+    app.tab("Source")
+    pick_row(app, "dl-list", "Co-60 at 0 y")
+    assert app.page.locator("#dl-edit").is_disabled()
+    assert "decay source · photons · 7.39e+10 /s" in app.page.locator("#dl-detail").inner_text()
+    assert app.visible("#dl-plot")
+    before = app.editor_text()
+    app.answer = False                              # the deck has an SDEF: asks first
+    app.page.locator("#dl-add").click()
+    app.page.wait_for_timeout(500)
+    app.wait_idle()
+    assert app.dialogs and app.editor_text() == before
+    app.answer = True
+    app.page.locator("#dl-add").click()
     app.page.wait_for_timeout(500)
     app.wait_idle()
     app.settle_editor()
-    assert app.dialogs and "SDEF" in app.dialogs[-1].upper()
+    assert "SDEF" in app.dialogs[-1].upper()
     text = app.editor_text()
     assert "1.173" in text and "1.332" in text, text
     assert re.search(r"^sdef\b.*erg\s*=\s*d\d+", text, re.M | re.I), text
 
 
-def test_decay_source_as_a_histogram(app):
-    app.tab("Source")
+def _fill(app, id, value):
+    box = app.page.locator(f"#{id}")
+    box.fill(value)
+    box.press("Enter")
+    app.wait_idle(600)
+
+
+def test_bateman_source_as_a_histogram(app):
+    app.tab("Bateman")
     add_radionuclide(app, "Co-60")
     assert not app.visible("#dk-bins-box")                  # lines: no bins to set
     names = [t["name"] for t in app.prop("dk-plot", "figure")["data"]]
-    assert names == ["photons lines"]
+    assert names == ["photons: 8 lines"], names
     app.radio("dk-spectrum", "Histogram")
     assert app.visible("#dk-bins-box")
     # binned on an energy binning of Modifiers › Binning (its bins that hold something)
@@ -380,15 +425,10 @@ def test_decay_source_as_a_histogram(app):
     app.pick("dk-binning", "Energy decades")
     app.wait_idle(600)
     names = [t["name"] for t in app.prop("dk-plot", "figure")["data"]]
-    assert names == ["photons: 4 bins", "photons lines (binned)"], names
-    app.page.locator("#dk-write").click()
-    app.page.wait_for_timeout(500)
-    app.wait_idle()
-    app.settle_editor()
-    text = app.editor_text()
-    assert "4-bin histogram (Energy decades 1e-9 to 20 MeV)" in text, text
-    si = re.search(r"^SI(\d+) H\b", text, re.M)
-    assert si and re.search(rf"^SDEF\b.*ERG=D{si.group(1)}", text, re.M | re.I), text
+    assert names and names[0].startswith("photons: 4-bin histogram"), names
+    cards = app.page.locator("#dk-cards").inner_text()
+    assert "4-bin histogram (Energy decades 1e-9 to 20 MeV)" in cards, cards
+    assert re.search(r"^SI1 H\b", cards, re.M), cards
     # the binnings are made in Modifiers: a button goes there
     app.page.locator("#dk-to-binning").click()
     app.wait_idle()
@@ -396,21 +436,10 @@ def test_decay_source_as_a_histogram(app):
     assert app.prop("mod-kind", "value") == "binning"
 
 
-def test_decay_source_cancel_keeps_deck(app):
-    app.tab("Source")
-    add_radionuclide(app, "Cs-137")
-    before = app.editor_text()
-    app.answer = False
-    app.page.locator("#dk-write").click()
-    app.page.wait_for_timeout(500)
-    app.wait_idle()
-    assert app.editor_text() == before
-
-
-def test_decay_from_cell(app):
+def test_bateman_from_a_cell(app):
     app.set_editor(app.editor_text().replace("m1   1001 2  8016 1   $ light water",
                                              "m1   27060 1"))
-    app.tab("Source")
+    app.tab("Bateman")
     app.radio("dk-mode", "Cell material")
     assert app.visible("#dk-cell-field") and not app.visible("#dk-nuclides-box")
     app.pick("dk-cell", "cell 1")
@@ -428,8 +457,8 @@ def test_decay_from_cell(app):
     rho = float(re.search(r"^1\s+1\s+(\S+)", text, re.M).group(1))
     assert mass == pytest.approx(abs(rho) * 4188.79, rel=1e-3)
     assert app.page.locator("#dk-mass").evaluate("e => e.readOnly")
-    assert "1.17" in app.page.locator("#dk-summary").inner_text() \
-        or app.visible("#dk-plot")
+    assert "cell 1: M1" in app.page.locator("#bt-status").inner_text()
+    assert app.visible("#dk-plot")
 
 
 def test_source_card_field(app):

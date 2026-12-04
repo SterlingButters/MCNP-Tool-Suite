@@ -113,13 +113,37 @@ SECTIONS = {
         "SBn: a biased version, sampled instead, with the weight corrected so the "
         "answer stays unbiased.\n"
         "Recipes saved here can be written into any deck.",
+    # ---------------------------------------------------------------- Bateman
     "dk-section":
-        "The particles and energies of radioactive decay: the photons (and β, neutrons from "
-        "spontaneous fission) a set of radionuclides emits per second, written as the "
-        "SDEF's PAR and ERG with discrete lines and spectra. Where particles start is the "
-        "SDEF's own (its fields, or a Within a cell distribution). The total rate goes into "
-        "a comment, or into WGT so tallies come out per second. The sample's mass is shown "
-        "whatever emits.",
+        "What you start with at time 0: radionuclides with amounts (Bq, Ci, g or atoms), a "
+        "cell's material (its M card and density × its VOL), or a mass of a library "
+        "material. The sample's mass is shown whatever it is.",
+    "bt-time":
+        "The inventory is decayed from 0 to the end (Bateman equations over the ICRP-107 "
+        "chains, solved with CRAM-48: daughters grow in). Everything below is shown at At, "
+        "any time from 0 to the end, solved there exactly; what you keep (a decay source, "
+        "a material) is the inventory at At.",
+    "bt-over":
+        "Activity, atoms or mass of the largest nuclides (and the total) from just after 0 "
+        "to the end, log-log. The dashed line is At.",
+    "bt-flows":
+        "A Sankey of every decay from 0 to At: each link is the number of atoms that went "
+        "from one nuclide to the next (branchings split them). Starting nuclides blue, "
+        "radioactive ones red, stable ones green.",
+    "bt-emissions":
+        "What the inventory at At emits per second: photons (γ, x-rays), β⁻ / β⁺ and "
+        "conversion / Auger electrons, alphas and spontaneous-fission neutrons, with each "
+        "particle's spectrum as it would be written (lines exactly, or binned on an energy "
+        "binning).",
+    "bt-top-section":
+        "Which nuclides emit a particle in an energy window at At, largest first, and the "
+        "starting nuclides their atoms came from (exact: every starting nuclide's atoms are "
+        "followed on their own).",
+    "bt-keep":
+        "Keep what is there at At: as a decay source in the distribution library (its "
+        "PAR / ERG spectra, WGT = the total rate if ticked; Source › Distributions › Add to "
+        "Deck writes it to the SDEF), or as a material in the material library (its "
+        "composition then, natural elements of a library material kept as they were).",
     "ss-section":
         "An arbitrary source file (RSSA) that MCNP reads with SSR (§5.8.9), sampled from "
         "variables you define — for sources SDEF can't express. Each variable is "
@@ -411,8 +435,11 @@ TIPS.update({
     "rail:Materials": "Materials — the xsdir (which data tables load), the material library, "
                       "the deck's M / MT cards, cell assignments, depletion (BURN), cross "
                       "sections.",
-    "rail:Sources": "Source — SDEF and its distributions, criticality (KCODE / KSRC), decay "
-                    "sources, arbitrary surface sources (SSR).",
+    "rail:Sources": "Source — SDEF and its distributions (decay sources among them), "
+                    "criticality (KCODE / KSRC), arbitrary surface sources (SSR).",
+    "rail:Bateman": "Bateman — decay an inventory (daughters grown in) and look at it any "
+                    "time: over time, what decayed into what, what it emits and who emits it; "
+                    "keep it as a decay source or a material.",
     "rail:Tallies": "Tallies — what MCNP measures (F1–F8, FMESH), with their bins, "
                     "multipliers, responses, units and modifier cards.",
     "rail:Modifiers": "Modifiers — the library of binnings, multipliers, attenuators and "
@@ -670,10 +697,6 @@ TIPS.update({
     "nm-z": "Proton number Z: moves the chart's pick (click the chart too).",
     "nm-n": "Neutron number N (A = Z + N).",
     "nm-basis": "Whether the fractions below are atom or weight fractions.",
-    "nm-age": "Save the composition the nuclides would have after decaying this long "
-              "(daughters grown in), e.g. a sample 10 days after irradiation. Unlike the "
-              "Source tab's decay source, this changes the material itself.",
-    "nm-age-unit": "Unit of the decay time.",
     "nm-create": "Add the material to your library (then Add to the deck from there).",
     "nm-cancel": "Close without creating.",
     # burn
@@ -750,8 +773,8 @@ TIPS.update({
     "ks-go": "Search the geometry (with repeated structures) for every fuel cell instance.",
     "ks-write": "Write the KSRC card with the points found (each labelled with its cell and "
                 "lattice path).",
-    "dk-mode": "What emits: nuclides you list with amounts; a cell's material (its volume × "
-               "density); or a library material (e.g. one you decayed).",
+    "dk-mode": "What the inventory is: nuclides you list with amounts; a cell's material (its "
+               "volume × density); or a mass of a library material.",
     "dk-libmat": "A library material with radionuclides (greyed: < 1 Bq/g, no activity to "
                  "speak of).",
     "man-page": "The page in view; type a page number and press Enter to go there.",
@@ -760,15 +783,27 @@ TIPS.update({
     "dk-mass": "The sample's mass (g). Library material: type it. Nuclides: their masses "
                "summed (activities converted by the half-lives). Cell material: the cell's "
                "density × its VOL (estimate VOL in Geometry › Volumes and areas).",
-    "dk-cell": "The cell whose material emits: its density × its VOL gives the atoms.",
-    "dk-wgt": "Ticked: SDEF WGT = the total emission rate (particles/s), so every tally comes "
-              "out per second of this source. Unticked: tallies are per source particle.",
-    "dk-particles": "Which emissions to include as source particles: photons, β⁻ / β⁺, "
+    "dk-cell": "The cell whose material is the inventory: its density × its VOL gives the "
+               "atoms.",
+    "dk-wgt": "Ticked: the decay source sets SDEF WGT = its total emission rate (particles/s), "
+              "so every tally comes out per second of this source. Unticked: tallies are per "
+              "source particle.",
+    "dk-particles": "Which emissions are source particles: photons, β⁻ / β⁺, "
                     "spontaneous-fission neutrons … MCNP samples one particle type per "
                     "history with the right probabilities.",
-    "dk-write": "Set the SDEF's PAR and ERG (and WGT if ticked) with their distributions, "
-                "replacing the deck's after you confirm; where particles start is left "
-                "as it is.",
+    "bt-quantity": "What is drawn over time: activity (Bq), atoms, or mass (g).",
+    "bt-sankey-min": "Flows smaller than this fraction of the largest are left out (a long "
+                     "chain's are tiny next to its parent's).",
+    "bt-cp": "The particle whose emitters are listed.",
+    "bt-lo": "Lower end of the energy window (MeV): emissions above it count.",
+    "bt-hi": "Upper end of the energy window (MeV), included; empty = no upper end.",
+    "bt-name": "What the decay source or the material is called in its library (empty: the "
+               "name shown, from the inventory and At).",
+    "bt-to-dist": "Add the decay source at At (the particles ticked, their spectra as "
+                  "written, WGT if ticked) to the distribution library. Source › "
+                  "Distributions › Add to Deck then sets the SDEF's PAR and ERG from it.",
+    "bt-to-mat": "Add the inventory at At to the material library as a new material "
+                 "(atom fractions; no density: a cell's is set when it is assigned).",
     "ss-par": "The particle type written into the file.",
     "ss-n": "How many particles to sample into the file. MCNP reuses or subsamples them "
             "to match NPS (with the weight corrected).",
@@ -1277,14 +1312,25 @@ COLUMNS = {
     "dl-values": {"i": "Row.", "si": "SI: a value (bin bound, density point or discrete "
                                      "value).",
                   "sp": "SP: its probability (or density).", "sb": "SB: its biased "
-                                                                   "probability."},
+                                                                   "probability.",
+                  # (a decay source's spectra, when one is picked)
+                  "particle": "The particle of this spectrum.",
+                  "label": "The spectrum: lines, a continuum, a histogram or a Watt "
+                           "spectrum.",
+                  "rate": "Particles per second in it (its share of PAR's probabilities)."},
     "dl-sp-params": {"name": "Parameter of the equation.", "value": "Its value."},
     "dl-sb-params": {"name": "Parameter of the bias equation.", "value": "Its value."},
-    "dk-catalog": {"nuclide": "Radionuclide (click to add it).", "hl": "Half-life.",
+    "dk-catalog": {"nuclide": "Radionuclide (tick it to add it to the inventory).",
+                   "hl": "Half-life.",
                    "emits": "What it emits (γ photons, β, SF neutrons …)."},
-    "dk-nucs": {"nuclide": "Radionuclide in the source.",
-                "amount": "How much: activity or amount, in the unit beside.",
+    "dk-nucs": {"nuclide": "Radionuclide in the inventory.",
+                "amount": "How much at time 0: activity or amount, in the unit beside.",
                 "unit": "Bq, Ci, g, atoms …", "hl": "Half-life."},
+    "bt-top": {"nuclide": "The emitting nuclide.",
+               "rate": "Particles per second it emits in the window at At.",
+               "share": "Its share of all the particles in the window.",
+               "hl": "Its half-life.",
+               "from": "The starting nuclides its atoms came from (shares of its rate)."},
     "tally-table": {"tally": "Tally number and particle (Fn:p). Tick In deck to keep it in "
                              "the deck; unticked tallies are kept as comments.",
                     "on": "Cells / surfaces (bins) tallied — editable.",

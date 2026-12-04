@@ -1,7 +1,7 @@
 """The three panes, the rail, the splitters and the project drawer."""
 import pytest
 
-TABS = ["Geometry", "Materials", "Source", "Tallies", "Modifiers", "Responses", "Physics",
+TABS = ["Geometry", "Materials", "Source", "Bateman", "Tallies", "Modifiers", "Responses", "Physics",
         "Deterministic Solve", "Variance Reduction", "Parameterization", "Reports", "Run",
         "Outputs"]
 PANEL = {"Source": "Sources", "Responses": "Modifiers", "Variance Reduction": "VR",

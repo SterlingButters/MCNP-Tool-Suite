@@ -1,11 +1,11 @@
-"""New materials from nuclides (decayed), the chart of nuclides, and the decay source made
-from a library material."""
+"""New materials from nuclides (decayed), the chart of nuclides, and the Bateman tab's
+inventories: a library material decayed, kept as a decay source and as a material."""
 import math
 
 import pytest
 
 from mcnp_suite.materials import matdb, nuclide_chart
-from mcnp_suite.tabs import source_decay
+from mcnp_suite.tabs import bateman
 
 
 @pytest.fixture
@@ -56,21 +56,64 @@ def test_create_and_specific_activity(lib):
         matdb.create("slurry 10days", 1.2, [("Co-60", 1)])         # the name is taken
 
 
-def test_decay_source_from_a_library_material(lib):
+def test_bateman_from_a_library_material(lib):
+    """A mass of a library material (its natural iron kept aside), decayed for 30 y: half
+    its Cs-137 left; kept as a decay source (PAR / ERG / WGT on Add to Deck) and as a
+    material (the iron back in, Ba-137 grown in)."""
+    from mcnp_suite import library
+    from mcnp_suite.source import decay
     mid = matdb.create("hot", 2.0, [("Cs-137", 1)])
+    m = matdb.get(mid)
+    matdb.update(mid, rows=m["rows"] + [{"zaid": 26000, "a": 1.0, "w": 1.0}])
+    mat = {"mid": mid, "mass": 0.5}
+    atoms, note = bateman._atoms("material", [], "", None, None, mat)
+    assert note == "hot, 0.5 g" and list(atoms) == ["Cs-137"]
+    rows = matdb.get(mid)["rows"]
+    cs = next(r for r in rows if r["zaid"] == 55137)
+    mbar = sum(r["a"] * matdb.mass(r["zaid"]) for r in rows)
+    assert atoms["Cs-137"] == pytest.approx(cs["a"] * 0.5 / mbar * 6.02214076e23, rel=1e-6)
+    sol, _, _ = bateman.solve("material", [], "", None, mat, 60, "y")
+    t = bateman.at_time(sol, decay.half_life("Cs-137") / decay.YEAR, "y")    # one half-life
+    at = sol.atoms_at(t)
+    assert at["Cs-137"] == pytest.approx(atoms["Cs-137"] / 2, rel=1e-6)
+    with pytest.raises(ValueError, match="between 0 and the end"):
+        bateman.at_time(sol, 61, "y")
+    comps = bateman.source_components(sol, t, ["p"], 0, "lines", None)
+    library.save_decay_source({"name": "hot at 30 y", "decay": {"components": comps,
+                                                                "wgt": True, "note": [note]}})
+    item = library.items("distribution")["hot at 30 y"]["decay"]
+    assert item["wgt"] and item["total"] == pytest.approx(sum(c["rate"] for c in comps))
     deck = "t\n1 1 -1 -1 imp:p=1\n2 0 1 imp:p=0\n\n1 so 5\n\nm1 1001 1\nsdef pos=1 2 3\n"
-    atoms, em, note, _ = source_decay.compute("material", [], deck, 1, 100.0, 0, "d", ["p"], 0,
-                                             {"mid": mid, "mass": 0.5})
-    assert note == "hot, 0.5 g"
-    n = sum(atoms.values())
-    assert n == pytest.approx(0.5 / 136.907 * 6.02214076e23, rel=1e-3)
-    new = source_decay._write("material", [], deck, 1, 100.0, 0, "d", ["p"], 0, ["on"],
-                              mat={"mid": mid, "mass": 0.5})
+    new = decay.write_components(deck, item["components"], item["note"], item["wgt"])
     sdef = next(ln for ln in new.splitlines() if ln.upper().startswith("SDEF"))
     assert "POS=1 2 3" in sdef.upper() and "PAR=P" in sdef.upper() and "WGT=" in sdef.upper()
+    # the material at At: the iron as it was, Cs-137 halved, Ba-137 grown in
+    kept = {n: f * sum(at.values()) for n, f in bateman.inventory.material_parts(at)}
+    new_id = matdb.from_inventory("hot 30 y", kept, bateman._inert("material", mat),
+                                  sorted(atoms.items()), t, "30.08 y")
+    made = {r["zaid"]: r["a"] for r in matdb.get(new_id)["rows"]}
+    assert made[26000] == pytest.approx(made[55137] + made[56137], rel=1e-5)
+    assert made[56137] == pytest.approx(made[55137], rel=1e-4)
+    assert "decayed 30.08 y" in matdb.get(new_id)["source"]
     with pytest.raises(ValueError, match="mass"):
-        source_decay.compute("material", [], deck, 1, 100.0, 0, "d", ["p"], 0,
-                            {"mid": mid, "mass": 0})
+        bateman._atoms("material", [], "", None, None, {"mid": mid, "mass": 0})
+
+
+def test_distribution_library_lists_and_adds_a_decay_source(lib):
+    from mcnp_suite import library
+    from mcnp_suite.source import decay
+    from mcnp_suite.tabs import source_distributions as sd
+    sol, _, _ = bateman.solve("nuclides", [{"nuclide": "Co-60", "amount": 1, "unit": "Ci"}],
+                              "", None, None, 1, "y")
+    comps = bateman.source_components(sol, 0, ["p"], 0, "lines", None)
+    library.save_decay_source({"name": "co", "decay": {"components": comps, "wgt": False,
+                                                       "note": ["Co-60 1 Ci"]}})
+    row = next(r for r in sd._rows("", 0) if r["id"] == "lib:co")
+    assert row["type"] == "decay source · photons · 7.39e+10 /s"       # two per decay
+    rows, detail, fig, card = sd._decay_view(sd._decay_of("lib:co"))
+    assert [r["particle"] for r in rows] == ["photons"] and "Co-60 1 Ci" in detail
+    new = decay.write_components("t\n1 0 -1\n\n1 so 1\n\nsdef\n", comps)
+    assert "ERG=D1" in new.upper()
 
 
 def test_chart_goes_past_fermium_without_decay_data():

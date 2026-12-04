@@ -22,6 +22,8 @@ attenuator  {name, constant, layers: [{material, thickness, density}], source}
 special     {name, keywords: [{k, params}], ranges?, fu?, source}   (tallies/special.py;
              the old collisions/ folder of {name, ranges} is read in as INC configurations)
 distribution {name, recipe: {...}, source}                     (dists.py)
+             {name, decay: {components, wgt, note, total}, source}  a decay source (the
+             Bateman tab): PAR / ERG (and WGT) as a whole, added to the SDEF at once
 
 A saved item never shadows a built-in of the same name.
 """
@@ -328,6 +330,21 @@ def save_distribution(d: dict) -> str:
     _dists.build(d["recipe"])
     return _save("distribution", {"name": d.get("name"), "recipe": d["recipe"],
                                   "source": d.get("source", "GUI")})
+
+
+def save_decay_source(d: dict) -> str:
+    """A decay source from the Bateman tab: its spectra (``decay.components``), WGT or not,
+    and notes on what it is; checked by writing its cards."""
+    from .source import decay as _decay
+    comps = d["decay"]["components"]
+    if not comps:
+        raise ValueError("the decay source emits nothing")
+    _decay.component_cards(comps, range(1, _decay.n_for(comps) + 1))
+    body = {"components": comps, "wgt": bool(d["decay"].get("wgt")),
+            "note": [str(x) for x in d["decay"].get("note") or []],
+            "total": float(sum(c["rate"] for c in comps))}
+    return _save("distribution", {"name": d.get("name"), "decay": body,
+                                  "source": d.get("source", "Bateman tab")})
 
 
 def delete(kind: str, name: str) -> None:

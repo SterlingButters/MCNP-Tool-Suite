@@ -496,11 +496,20 @@ def used_distributions(text: str) -> set[int]:
 TAG = "---- decay source"            # the first line of the comment block we write
 
 
-def _components(em: dict[str, "Emission"], spectrum: str, binning: dict | None):
-    """(particle, rate /s, kind L | H | W, data, label) per spectrum to write."""
+def components(em: dict[str, "Emission"], spectrum: str = "lines",
+               binning: dict | None = None) -> list[dict]:
+    """What a decay source writes, one entry per spectrum: {particle, rate /s, kind L | H |
+    W, data, label, binned}, in JSON-able form (a distribution library item keeps them).
+    data: L [[E, rate]…], H [edges, rates], W [a, b]; binned: an H of lines and continua
+    binned together (rather than a continuum's own bins)."""
     if spectrum == "histogram" and not binning:
         raise ValueError("pick the binning for the histogram")
     comps = []
+
+    def add(p, rate, kind, data, label, binned=False):
+        comps.append({"particle": p, "rate": float(rate), "kind": kind, "data": data,
+                      "label": label, "binned": binned})
+
     for p in ("p", "n", "e", "f", "a"):
         e = em.get(p)
         if e is None:
@@ -508,39 +517,36 @@ def _components(em: dict[str, "Emission"], spectrum: str, binning: dict | None):
         h = binned(e, binning) if spectrum == "histogram" else None
         if h is not None:
             out = above(e, binning)
-            comps.append((p, float(np.sum(h[1])), "H", h,
-                          f"{PARTICLES[p]}: {len(h[1])}-bin histogram ({binning['name']}) "
-                          f"of {len(e.lines)} lines" + (" + continuum" if e.continuum else "")
-                          + (f"; {100 * out:.2g} % above its top, in its last bin"
-                             if out > 1e-6 else "")))
+            add(p, float(np.sum(h[1])), "H", [[float(x) for x in h[0]], [float(x) for x in h[1]]],
+                f"{PARTICLES[p]}: {len(h[1])}-bin histogram ({binning['name']}) "
+                f"of {len(e.lines)} lines" + (" + continuum" if e.continuum else "")
+                + (f"; {100 * out:.2g} % above its top, in its last bin" if out > 1e-6 else ""),
+                binned=True)
         elif e.lines:
-            comps.append((p, sum(e.lines.values()), "L", sorted(e.lines.items()),
-                          f"{PARTICLES[p]}: {len(e.lines)} lines"))
+            add(p, sum(e.lines.values()), "L", [[float(E), float(r)] for E, r in
+                                                sorted(e.lines.items())],
+                f"{PARTICLES[p]}: {len(e.lines)} lines")
         for edges, rates, lab in (e.continuum if h is None else []):
-            comps.append((p, float(np.sum(rates)), "H", (edges, rates),
-                          f"{PARTICLES[p]}: {lab} continuum"))
+            add(p, float(np.sum(rates)), "H", [[float(x) for x in edges],
+                                               [float(x) for x in rates]],
+                f"{PARTICLES[p]}: {lab} continuum")
         for a, b, rate, nuc in e.watt:
-            comps.append((p, rate, "W", (a, b), f"neutrons: {nuc} spontaneous fission (Watt)"))
+            add(p, rate, "W", [float(a), float(b)], f"neutrons: {nuc} spontaneous fission (Watt)")
     if not comps:
         raise ValueError("nothing is emitted (check the particles and the amounts)")
     return comps
 
 
-def energy_cards(em: dict[str, "Emission"], numbers, spectrum: str = "lines",
-                 binning: dict | None = None):
-    """The SDEF keywords for particle and energy, the distribution cards they use and the
-    components: ([(KEY, value)], [card lines], [(label, rate)]). ``numbers``: free
-    distribution numbers to use, in order (``n_needed`` says how many).
-    spectrum: "lines" writes every emission line (SI L) and each continuum as its own
-    histogram; "histogram" bins a particle's lines and continua together on a library
-    ``binning`` (Modifiers › Binning, energy) — one SI H per particle.
-    Several spectra become entries of one particle distribution (PAR=Dn, ERG=FPAR=Dm),
-    weighted by their emission rates."""
+def component_cards(comps: list[dict], numbers):
+    """The SDEF keywords for particle and energy and the distribution cards for
+    ``components``: ([(KEY, value)], [card lines]). ``numbers``: free distribution numbers,
+    in order (``n_for`` says how many). Several spectra become entries of one particle
+    distribution (PAR=Dn, ERG=FPAR=Dm), weighted by their emission rates."""
     from ..deck import syntax
-    comps = _components(em, spectrum, binning)
     numbers = list(numbers)
 
-    def erg(kind, data, n):
+    def erg(c, n):
+        kind, data = c["kind"], c["data"]
         if kind == "L":
             return (syntax.wrap(f"SI{n}", ["L"] + [_fmt(E) for E, _ in data])
                     + syntax.wrap(f"SP{n}", [_fmt(r) for _, r in data]))
@@ -551,39 +557,47 @@ def energy_cards(em: dict[str, "Emission"], numbers, spectrum: str = "lines",
         return syntax.wrap(f"SP{n}", ["-3", _fmt(data[0]), _fmt(data[1])])
 
     if len(comps) == 1:
-        p, _, kind, data, _ = comps[0]
         n = numbers[0]
-        kws = [("PAR", p.upper()), ("ERG", f"D{n}")]
-        cards = erg(kind, data, n)
-    else:
-        par, dep, subs = numbers[0], numbers[1], numbers[2:2 + len(comps)]
-        kws = [("PAR", f"D{par}"), ("ERG", f"FPAR=D{dep}")]
-        cards = syntax.wrap(f"SI{par}", ["L"] + [c[0].upper() for c in comps])
-        cards += syntax.wrap(f"SP{par}", [_fmt(c[1]) for c in comps])
-        cards += syntax.wrap(f"DS{dep}", ["S"] + [str(x) for x in subs])
-        for (_, _, kind, data, _), x in zip(comps, subs):
-            cards += erg(kind, data, x)
-    return kws, cards, [(c[4], c[1]) for c in comps]
+        return [("PAR", comps[0]["particle"].upper()), ("ERG", f"D{n}")], erg(comps[0], n)
+    par, dep, subs = numbers[0], numbers[1], numbers[2:2 + len(comps)]
+    kws = [("PAR", f"D{par}"), ("ERG", f"FPAR=D{dep}")]
+    cards = syntax.wrap(f"SI{par}", ["L"] + [c["particle"].upper() for c in comps])
+    cards += syntax.wrap(f"SP{par}", [_fmt(c["rate"]) for c in comps])
+    cards += syntax.wrap(f"DS{dep}", ["S"] + [str(x) for x in subs])
+    for c, x in zip(comps, subs):
+        cards += erg(c, x)
+    return kws, cards
+
+
+def n_for(comps: list[dict]) -> int:
+    return 1 if len(comps) == 1 else 2 + len(comps)
+
+
+def energy_cards(em: dict[str, "Emission"], numbers, spectrum: str = "lines",
+                 binning: dict | None = None):
+    """``component_cards`` of the emissions ``em``, and [(label, rate)] per spectrum."""
+    comps = components(em, spectrum, binning)
+    kws, cards = component_cards(comps, numbers)
+    return kws, cards, [(c["label"], c["rate"]) for c in comps]
 
 
 def n_needed(em, spectrum="lines", binning=None) -> int:
-    k = len(_components(em, spectrum, binning))
-    return 1 if k == 1 else 2 + k
+    return n_for(components(em, spectrum, binning))
 
 
-def write_source(text: str, em: dict[str, "Emission"], note: list[str] | None = None,
-                 spectrum: str = "lines", binning: dict | None = None,
-                 wgt: bool = False) -> str:
-    """The deck with its SDEF's particle and energy (PAR, ERG; WGT when ``wgt``) set to
-    this decay source and the distributions they used replaced; everything else on the
-    SDEF (where particles start, their directions, …) is left as it was. With ``wgt`` the
-    source weight is the total emission rate, so tallies come out per second."""
+def write_components(text: str, comps: list[dict], note: list[str] | None = None,
+                     wgt: bool = False) -> str:
+    """The deck with its SDEF's particle and energy (PAR, ERG; WGT when ``wgt``) set to the
+    decay source ``comps`` (``components``) and the distributions they used replaced;
+    everything else on the SDEF (where particles start, their directions, …) is left as it
+    was. With ``wgt`` the source weight is the total emission rate, so tallies come out
+    per second."""
     from . import sdefedit
     drop = ["PAR", "ERG"] + (["WGT"] if wgt else [])
     base = sdefedit.set_keywords(text, drop, [], tag=TAG)
-    nums = sdefedit.free_numbers(base, n_needed(em, spectrum, binning))
-    kws, cards, comps = energy_cards(em, nums, spectrum, binning)
-    total = sum(r for _, r in comps)
+    nums = sdefedit.free_numbers(base, n_for(comps))
+    kws, cards = component_cards(comps, nums)
+    total = sum(c["rate"] for c in comps)
     if wgt:
         kws.append(("WGT", _fmt(total)))
     head = [f"c {TAG} (written by the MCNP suite) ----"]
@@ -592,9 +606,16 @@ def write_source(text: str, em: dict[str, "Emission"], note: list[str] | None = 
     head.append(f"c   total emission rate {total:.6g} particles/s: " +
                 ("WGT carries it, so tallies are per second" if wgt else
                  "tallies are per source particle; multiply by it for per second"))
-    for lab, rate in comps:
-        head.append(f"c   {lab.encode('ascii', 'replace').decode()}: {rate:.6g} /s")
+    for c in comps:
+        head.append(f"c   {c['label'].encode('ascii', 'replace').decode()}: {c['rate']:.6g} /s")
     return sdefedit.set_keywords(base, [], kws, cards, head, tag=TAG)
+
+
+def write_source(text: str, em: dict[str, "Emission"], note: list[str] | None = None,
+                 spectrum: str = "lines", binning: dict | None = None,
+                 wgt: bool = False) -> str:
+    """``write_components`` of the emissions ``em``."""
+    return write_components(text, components(em, spectrum, binning), note, wgt)
 
 
 def written_block(text: str) -> list[str]:
