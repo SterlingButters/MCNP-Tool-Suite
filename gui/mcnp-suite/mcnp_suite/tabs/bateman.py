@@ -88,7 +88,10 @@ def panel():
             html.Div([html.Span("Hide flows", className="muted"),
                       dcc.Dropdown(id="bt-sankey-min", options=SANKEY_MIN, value=1e-6,
                                    clearable=False, searchable=False,
-                                   style={"width": "220px"})], className="row"),
+                                   style={"width": "220px"}),
+                      dcc.Checklist(id="bt-sankey-log", value=[], className="chips left",
+                                    options=[{"label": "Log widths", "value": "on"}])],
+                     className="row wrap"),
             html.Div(id="bt-sankey-note", className="muted"),
             dcc.Graph(id="bt-sankey", config=GRAPH_CONFIG, style=HIDE),
             html.Div("Atoms that went from each nuclide to the next, 0 to At (blue: starting "
@@ -434,10 +437,25 @@ def over_time_figure(sol, quantity: str, t: float, unit: str) -> dict:
         **_themed()}}
 
 
-def sankey_figure(sol, t: float, min_fraction: float):
+def sankey_figure(sol, t: float, min_fraction: float, log: bool = False):
+    """The Sankey, themed. ``log``: each link's width is 1 + log10(atoms / the smallest
+    shown), so a branch many decades below its parent still shows; hovers keep the atoms."""
     fig = inventory.sankey(sol, t, min_fraction)
     if fig is None:
         return None
+    link = fig.data[0].link                    # (bateman calls our chains' decays "manual")
+    fig.update_traces(link={"customdata": ["decay" if p == "manual" else p
+                                           for p in link.customdata]})
+    if log:
+        link = fig.data[0].link
+        atoms = np.asarray(link.value, float)
+        width = 1.0 + np.log10(atoms / atoms[atoms > 0].min())
+        fig.update_traces(
+            link={"value": width, "customdata": np.column_stack([np.asarray(
+                link.customdata, object), atoms]).tolist(),
+                  "hovertemplate": "%{source.label} → %{target.label}<br>%{customdata[0]}: "
+                                   "%{customdata[1]:.3e} atoms<extra></extra>"},
+            node={"hovertemplate": "%{label}<extra></extra>"})
     fig.update_layout(title=None, template=None, height=440,
                       margin={"l": 12, "r": 12, "t": 12, "b": 12}, **_themed())
     fig.update_traces(textfont={"color": themes.plot_colors()["ink"], "size": 11})
@@ -602,8 +620,8 @@ def over_time(mode, rows, mat, cell, end, eu, at, au, _view, quantity, text):
 
 @callback(Output("bt-sankey", "figure"), Output("bt-sankey", "style"),
           Output("bt-sankey-note", "children"), *INV, Input("bt-sankey-min", "value"),
-          State("editor", "value"))
-def transitions(mode, rows, mat, cell, end, eu, at, au, _view, floor, text):
+          Input("bt-sankey-log", "value"), State("editor", "value"))
+def transitions(mode, rows, mat, cell, end, eu, at, au, _view, floor, log, text):
     """What decayed into what, 0 to At."""
     try:
         sol, _, _ = solve(mode, rows, text, cell, mat, end, eu)
@@ -612,7 +630,7 @@ def transitions(mode, rows, mat, cell, end, eu, at, au, _view, floor, text):
         return no_update, HIDE, str(err)
     if t <= 0:
         return no_update, HIDE, "At is 0: nothing has decayed yet."
-    fig = sankey_figure(sol, t, float(floor or 1e-6))
+    fig = sankey_figure(sol, t, float(floor or 1e-6), bool(log))
     if fig is None:
         return no_update, HIDE, "Nothing decayed by At."
     return fig, {"display": "block"}, ""

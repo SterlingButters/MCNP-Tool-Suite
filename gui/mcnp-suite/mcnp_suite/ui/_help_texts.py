@@ -794,6 +794,8 @@ TIPS.update({
     "bt-quantity": "What is drawn over time: activity (Bq), atoms, or mass (g).",
     "bt-sankey-min": "Flows smaller than this fraction of the largest are left out (a long "
                      "chain's are tiny next to its parent's).",
+    "bt-sankey-log": "Link widths on a log scale (1 + decades above the smallest flow shown), so "
+                     "narrow decay paths are visible; hovering still gives the atoms.",
     "bt-cp": "The particle whose emitters are listed.",
     "bt-lo": "Lower end of the energy window (MeV): emissions above it count.",
     "bt-hi": "Upper end of the energy window (MeV), included; empty = no upper end.",

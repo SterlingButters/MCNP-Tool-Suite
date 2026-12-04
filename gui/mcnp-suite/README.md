@@ -213,7 +213,8 @@ Folding the panel keeps what is shown.
   the activity at 0 and at At. **Over time**: activity, atoms or mass of the eight largest
   nuclides and the total, log-log, a dashed line at At. **Transitions**: a Sankey of every
   decay from 0 to At (atoms per link; starting nuclides blue, radioactive red, stable
-  green; flows below 1e-3 … 1e-12 of the largest hidden). **Emissions** at At: photons
+  green; flows below 1e-3 … 1e-12 of the largest hidden; **Log widths** draws each link 1 +
+  its decades above the smallest, so narrow branches show, the hover still giving atoms). **Emissions** at At: photons
   (γ, x-rays, 511 keV annihilation unless positrons are started too), neutrons
   (spontaneous fission with MCNP's own Listing 5.29 data — the nuclides and Watt spectra
   of `PAR=SF` — plus delayed-neutron lines), electrons (β⁻ continua computed with the
