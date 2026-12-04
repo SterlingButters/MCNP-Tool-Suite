@@ -198,7 +198,7 @@ Folding the panel keeps what is shown.
   giving its cell and lattice path so each point traces back to the geometry. Preview the
   card, then write it (it replaces the deck's KSRC).
 - **Bateman** tab (rail, after Source): an inventory decayed from 0 to an end time,
-  daughters grown in (the `bateman` package: Bateman equations over the ICRP-107 chains,
+  daughters grown in (the `bateman` package: Bateman equations over the ENDF/B-VIII.0 decay chains,
   CRAM-48 as in OpenMC), and everything shown **At** any time from 0 to the end (solved
   there exactly, not interpolated). **Inventory** — *Nuclides*: a table of all 1913
   radionuclides with emission data (UKAEA decay_2012 lines: half-life, and what each
@@ -234,9 +234,28 @@ Folding the panel keeps what is shown.
   as the SDEF has it (its fields, or a Distributions entry *within a cell*). Without WGT
   tallies stay per source particle and the total rate is in the comment above SDEF. **Add
   to material library** saves the composition at At as a new material (atom fractions;
-  no density). Data and terms: `data/decay/README.md` (ICRP-107 chains are licensed for
-  educational, research and not-for-profit use). Irradiation steps (an FMESH flux per
-  region) come later: docs/design-notes.md, "Bateman tab".
+  no density). Data: `data/decay/README.md` (chains and fission yields from ENDF/B-VIII.0,
+  emission lines from UKAEA decay_2012).
+- **Bateman › Irradiate the deck**: the deck's own materials depleted (or activated) under
+  its source. Give the **source strength** (particles/s) and the **irradiation time**;
+  **Plan the steps in the Run tab ›** opens Run with *Depletion steps*: S_N solves (the
+  Deterministic Solve tab's mesh and groups) find when to rerun MCNP. Each step is a
+  predictor (Bateman with the step's starting one-group rates per cell, nuclide and
+  reaction — what an MCNP step does) checked against a corrector (S_N again at the
+  predicted end, the start and end rates averaged); a step whose predictor errs by more
+  than 5 % on a nuclide that matters (≥ 0.1 % of its cell's interaction rate or activity)
+  is redone shorter, the next one sized from the error (×0.9 √(tol/err), 0.2–4×). The
+  steps are listed (start, length, error, the cell and nuclide that set it, the S_N flux
+  change) and plotted. Then MCNP, step by step: **Write step 1's deck** gives every
+  depleting cell its own M card (atom densities; nuclides without a transport table stay
+  in the inventory only, or join their natural element's table) and an F4 per cell with
+  FM bins for every nuclide's transmuting reactions (single-nuclide materials: MCNP's own
+  continuous-energy rates); run it (Run › MCNP); **Transmute to the next step** reads the
+  run's MCTAL (the newest in the deck's folder is filled in), carries each cell's
+  inventory over the step with those rates (Bateman, no corrector: MCNP is the answer)
+  and writes the next step's deck. The inventories travel in `<deck>.depletion.json`
+  beside the deck. Fixed-source problems; the flux is the source strength × MCNP's per
+  source particle results.
 - **Sources › Distributions › New, kind *within a cell***: positions spread uniformly over
   a cell, sampled the way MCNP samples the shape exactly when it is one: a ball or a
   spherical shell (`POS` + `RAD`, SP −21 2: p(r) ∝ r²), a cylinder or an annulus (RCC, or
@@ -302,8 +321,8 @@ Folding the panel keeps what is shown.
   (Plotly heatmap, N across, Z up: every radionuclide with decay data and every stable
   nuclide; coloured by decay mode, half-life or natural abundance; drag to pan, scroll to
   zoom, names written in the squares when zoomed in; **Z =** / **N =** move the view
-  there; the view stops at N 177 and Z 118). ICRP-107's decay data ends at fermium
-  (Z = 100): past it the chart has AME2020's nuclides, greyed as *no data* — they can be
+  there; the view stops at N 177 and Z 118). ENDF/B-VIII.0's decay data ends at
+  roentgenium (Z = 111): past it the chart has AME2020's nuclides, greyed as *no data* — they can be
   put in a material, with a warning, and are kept as given (they don't decay). Click a
   square to add the nuclide (stable ones
   too), or type one in the table's empty last row (isomers too, Tc-99m); give fractions
@@ -1291,7 +1310,9 @@ and drives it in headless Chromium: the three panes and the fold, both splitters
 limits, double-click, keys, remembered sizes), the drawer, a small window, every tab, the
 editor (typing, folding, Open, Save), the Tallies table (add, dropdown picks, ticked rows,
 filter, sort), Materials (library filter, composition filter, user copies, into the deck),
-Modifiers / Responses (new binning, E722 import), Source (distributions, a decay source
+Modifiers / Responses (new binning, E722 import), the Bateman tab's deck irradiation
+(the S_N plan from the Run tab, step 1's deck, an MCTAL, the next step's deck), Source
+(distributions, a decay source
 added to the deck with its confirm, surface source preview / write / SSR link), source points in the plotter (the suite's
 sample, the count, the cut, MCNP's own points from a stand-in MCNP, its errors), Physics / VR cards, the project browser (tree, guard, save to disk), Outputs
 and Geometry (deck replace with confirm / cancel, CAD), distributions (equation, presets,
@@ -1379,7 +1400,8 @@ parameters once (`deck.cardio`), however many views ask.
                         cardio, cardspec, refs, reports, study
       geometry/         cad, mesh, umesh, lattices, axial, boundaries, views, slices, tritrace
       source/           sdef, functions, sampling, mcnp_sample, distributions, equations,
-                        decay, inventory (Bateman solves), ksrc, arbitrary, rssa, generic,
+                        decay, inventory (Bateman solves), depletion (deck irradiation
+                        steps), ksrc, arbitrary, rssa, generic,
                         joint (tables, Rosenblatt)
       tallies/          tallycheck, units, reactions, tallyrows, edit, collisions,
                         special (FT configurations), details (FS SD SF CF FQ TF),

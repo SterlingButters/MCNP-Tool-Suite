@@ -12,7 +12,8 @@ dependencies = ["numpy", "scipy", "pandas", "plotly", "periodictable"]
 
 [project.optional-dependencies]
 # OpenMC is installed separately (conda-forge or from source); it is needed only for
-# ENDF decay files, HDF5 cross sections, NFY files and ICRP dose coefficients.
+# HDF5 cross sections and ICRP dose coefficients. ENDF decay and fission yield files are
+# read natively (bateman.endf; the yield reader adapted from OpenMC, MIT: LICENSE-OpenMC).
 test = ["pytest"]
 
 [tool.setuptools]

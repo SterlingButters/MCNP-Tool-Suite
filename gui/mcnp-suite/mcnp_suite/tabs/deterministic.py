@@ -473,6 +473,30 @@ states = [State("ds-mode", "value"), State("ds-tallies", "selected_rows"),
           State("ds-geom", "value")]
 
 
+# the mesh, groups and solver options alone: what another tab's S_N solves use (the
+# Bateman tab's depletion plan), so they are set in one place, here
+MESH_STATES = [*[State(f"ds-{w}-{a}", "value") for w in ("lo", "hi", "n") for a in "xyz"],
+               State("ds-sample", "value"), State("ds-gn", "value"), State("ds-gth", "value"),
+               State("ds-gp", "value"), State("ds-pn", "value"),
+               State({"type": "ds-opt", "key": ALL}, "value"),
+               State({"type": "ds-opt", "key": ALL}, "id"), State("ds-tol", "value"),
+               State("ds-geom", "value")]
+
+
+def mesh_settings(text, lx, ly, lz, hx, hy, hz, nx, ny, nz, sample, gn, gth, gp, pn, ov, oid,
+                  tol, geom) -> dict:
+    """Forward-solve settings from this tab's mesh, groups and options (the deck's
+    defaults where a field is still empty: the tab not opened yet)."""
+    base = D.apply_preset(D.defaults(text or ""), "forward")
+    try:
+        s = _settings("forward", [], (lx, ly, lz), (hx, hy, hz), (nx, ny, nz), sample, gn,
+                      gth, gp, pn, list(zip(oid or [], ov or [])), tol, False, None,
+                      geometry=geom)
+    except (TypeError, ValueError, KeyError):
+        return base
+    return {**base, **s}
+
+
 @callback(Output("panel-tabs", "data", allow_duplicate=True),
           Output("run-what", "value", allow_duplicate=True),
           Input("ds-go", "n_clicks"), prevent_initial_call=True)

@@ -21,3 +21,5 @@ gui/manual-index/
 bateman/examples/demo_output/
 # a local backup of DashCodeMirror6 kept out of the repository
 DashCodeMirror6/dashcodemirror6/_backup_before_mcnp_update/
+# ENDF/B and other nuclear-data downloads kept beside the suite (data/ at the top)
+/data/

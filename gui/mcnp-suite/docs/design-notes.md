@@ -973,6 +973,62 @@ dim and take no clicks while they redraw.
   isotropic). Checked: the deck's point source written as variables gives the SDEF
   answer within the point-source treatment (first-collision vs voxel).
 
+## ENDF/B-VIII.0 decay data; depletion steps (2026-12-04)
+
+The user: move to ENDF (no OpenMC dependency: copy what is needed to parse it, get the
+ENDF/B-VIII.0 libraries; purge ICRP-107). Then: find the time steps between MCNP transport
+solves of a depleting / activating deck with the S_N solver standing in for MCNP, and let
+the user run those MCNP solves, transmuting the material cards explicitly between them.
+The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
+
+- **Data.** NNDC's ENDF/B-VIII.0 full library (the user downloaded it; neither this
+  workspace nor the Mac's shell reaches NNDC / IAEA). `tools/build_endf.py` reads its
+  decay, nfy and sfy sublibraries with the `bateman` package's ENDF-6 readers:
+  `read_decay` (already native) and the new `read_nfy` (adapted from OpenMC's
+  `FissionProductYields`, MIT; LICENSE-OpenMC in the package) → `chains.json.gz` (3820
+  nuclides, 3560 radioactive; daughters as OpenMC's chain builder makes them: RTYP
+  sequence and RFS, a missing isomer → its ground state, SF and "unknown" without a
+  daughter, a zero half-life stable) and `yields.json.gz` (31 fissioning nuclides
+  neutron-induced, 9 spontaneous). ICRP-107's file and licence are gone. The emission
+  lines stay decay_2012's (same isomer naming as ENDF; 129 of 1913 half-lives differ by
+  > 5 %, mostly far from stability, a few ground/isomer swaps: Mn-58, Y-84, Rh-102 —
+  ENDF's are used). The chart's "no decay data" now starts above roentgenium (Z = 111).
+  ICRP-74 / -116 dose responses are not ICRP-107 and stay.
+- **bateman fed lazily.** `decay.bateman_data()` is now a `bateman.NuclearData`
+  (`SuiteData`) that answers decay and fission yields from those files nuclide by nuclide,
+  as bateman's network reaches them (irradiation adds nuclides no decay chain reaches).
+- **The plan** (`source/depletion.plan`): regions = the deck's material cells owning
+  voxels of the S_N mesh (atoms/cm³, so no volumes needed); each gets its own M card
+  (`write_materials`: a tagged block; nuclides with a table at the region's library, else
+  folded into the natural element's table, else inventory-only). Per S_N solve
+  (`sn_rates`, geometry sampled once and reused: `build(samples=…)`): region group flux
+  (voxel-volume average × source strength / source rate) × each nuclide's group
+  responses collapsed in that material (`lib.nuclides`) → one-group rates per MT
+  (bateman's transmutation channels, and MT 1 for weights). Step: predictor P (start
+  rates) → S_N at P → corrector C (average rates) from the start. Error = max over
+  regions and nuclides that matter (≥ 0.1 % of the region's σ_t-weighted interaction rate
+  or of its activity) of |P − C| / C — the error of a start-rate step, which is what an
+  MCNP step is. Over 5 % (`TOL`): redo at h·max(0.2, 0.9√(tol/err)); else next h =
+  h·min(4, 0.9√(tol/err)). First step: end/1000. Two S_N solves per step (start, predicted
+  end). He-3 box (1e19 n/s, 1 y): 7 steps, 14 solves, 1.3 s.
+- **MCNP steps** (`start`, `advance`, `State`): step k's deck = region M cards + one F4 per
+  region with FM bins `(1 m mt)` for every transported nuclide × its ACE reactions that
+  transmute (from the table's MTR list), m a single-nuclide material: MCNP's own
+  continuous-energy per-atom rates (× 1e-24 × strength). `advance` reads the MCTAL (a
+  wrong run is refused by its bin count), runs Bateman over the step with those rates and
+  writes deck k + 1 (the last: materials only). The whole inventory (≥ 1e-20 of the atoms)
+  is kept in the state, saved as `<deck>.depletion.json`; the largest relative error of a
+  rate that counts is reported when over 10 %.
+- **UI**: Bateman › Irradiate the deck (strength, time; the plan runs from the Run tab,
+  What: *Depletion steps*, local only; its S_N settings are the Deterministic Solve tab's
+  — `deterministic.MESH_STATES` / `mesh_settings` — so they are set in one place). The
+  Run tab's "Back to the Deterministic Solve tab" pointed at a panel that doesn't exist
+  ("Deterministic Solve" is the label; the panel is "Deterministic"): fixed with the new
+  "Back to the Bateman tab".
+- **Not yet**: KCODE (power normalisation, fission Q); isomeric branching of capture
+  (from the ENDF neutron sublibrary, which is in the user's zip); decay-only (cooling)
+  steps in the plan; repeated structures split per instance.
+
 ## Bateman tab (2026-12-04)
 
 The user: Bateman solves get their own tab on the rail; every decay-source mechanic moves

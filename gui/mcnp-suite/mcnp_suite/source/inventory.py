@@ -1,7 +1,7 @@
 """Bateman solves for the Bateman tab: an inventory's history, its state at any time in it,
 what it emits then and which nuclides (and which of the starting ones) emit it. No Dash.
 
-The solve is the user's ``bateman`` package (network + CRAM-48) fed the ICRP-107 chains
+The solve is the user's ``bateman`` package (network + CRAM-48) fed the ENDF/B-VIII.0 chains
 (``decay.bateman_data``), so the half-lives and branchings are those the emissions use.
 
     solve(atoms, steps) -> Solve                 cached on its inputs
@@ -53,7 +53,7 @@ class Solve:
 
     @property
     def names(self) -> List[str]:
-        return [self.back.get(n, n) for n in self.result.nuclides]
+        return [self.back.get(n) or decay._ours(n) for n in self.result.nuclides]
 
     def _check(self, t: float) -> float:
         t = float(t)
@@ -145,7 +145,7 @@ def _solve(atoms: Dict[str, float], steps: List[Step]) -> Solve:
     with _Quiet():
         res = bt.Problem(decay.bateman_data(nucs)).run(
             {_gnds(n): v for n, v in atoms.items()}, history, times)
-    return Solve(res, back, [back.get(o, o) for o in res.origins], end, times)
+    return Solve(res, back, [back.get(o) or decay._ours(o) for o in res.origins], end, times)
 
 
 # ---------------------------------------------------------------- who emits what

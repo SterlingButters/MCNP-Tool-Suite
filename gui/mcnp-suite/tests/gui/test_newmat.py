@@ -33,7 +33,7 @@ def test_new_material_from_the_chart(app):
     assert app.visible("#nm-editor")
     # Z = snaps the view (N follows the valley of stability), and names show when zoomed in
     lay = app.prop("nm-chart", "figure")["layout"]
-    # the chart stops at N 177 and Z 118 (Og: past fermium, nuclides without decay data)
+    # the chart stops at N 177 and Z 118 (Og: past roentgenium, nuclides without decay data)
     assert (lay["xaxis"]["maxallowed"], lay["yaxis"]["maxallowed"]) == (177.5, 118.5)
     assert lay["xaxis"]["minallowed"] == lay["yaxis"]["minallowed"] == -0.5
     assert [r["nuclide"] for r in app.prop("nm-parts", "data")] == [""]   # the row to type in

@@ -172,13 +172,16 @@ microscopic and macroscopic cross sections from your ACE tables.
   or annulus with `AXS` + `RAD` + `EXT`, a box with `X Y Z`), or a box hugging any other
   cell with `CEL`.
 - **Bateman tab**: an inventory (nuclides, a cell's material or a library material)
-  decayed with `bateman` (ICRP-107 chains, CRAM-48) and looked at any time up to the end:
+  decayed with `bateman` (ENDF/B-VIII.0 decay chains, CRAM-48) and looked at any time up to the end:
   activity, atoms or mass over time, a Sankey of what decayed into what, its emissions
   (photon lines, β spectra, spontaneous-fission neutrons) and the nuclides emitting a
   particle in an energy window, with the starting nuclides they came from. Kept as a decay
   source in the distribution library (written to the SDEF as `PAR` and `ERG`, optionally
   with `WGT` set to the emission rate so tallies come out per second) or as a new material
-  with the composition at that time.
+  with the composition at that time. **Irradiate the deck** depletes or activates the
+  deck's own materials under its source: S_N solves plan when to rerun MCNP (a
+  predictor–corrector keeps each step's error under 5 %), then each MCNP run's reaction
+  rates (FM tallies the suite adds) transmute the materials into the next step's deck.
 
   ![The Bateman tab: Co-60, Cs-137 and Ra-226 over ten years](docs/screenshots/bateman.png)
 - **Arbitrary sources**: any joint distribution written as variables (independent PDFs or

@@ -116,18 +116,18 @@ def test_distribution_library_lists_and_adds_a_decay_source(lib):
     assert "ERG=D1" in new.upper()
 
 
-def test_chart_goes_past_fermium_without_decay_data():
-    """Past fermium the chart has AME2020's nuclides, greyed: no decay data, so a material
-    keeps them as given."""
+def test_chart_goes_past_the_decay_data():
+    """Past roentgenium (ENDF/B-VIII.0's heaviest decay data) the chart has AME2020's
+    nuclides, greyed: no decay data, so a material keeps them as given."""
     from mcnp_suite.materials import matdb, nuclide_chart
     cs = {c["name"]: c for c in nuclide_chart.cells()}
     assert max(c["Z"] for c in cs.values()) == 118 and cs["Og-294"]["mode"] == "no data"
-    assert cs["Fm-257"]["mode"] != "no data" and nuclide_chart.no_data("Rf-261")
+    assert cs["Rf-261"]["mode"] != "no data" and nuclide_chart.no_data("Cn-285")
     assert not nuclide_chart.no_data("Co-60")
     fig = nuclide_chart.figure("mode")
     assert "no data" in [t.get("name") for t in fig["data"]]
     hl = nuclide_chart.figure("half-life")
     assert len(hl["data"]) == 3                       # values, stable, no data
-    comp = matdb.decay_composition([("Rf-261", 1.0), ("Co-60", 1.0)], "a", 864000)
-    rf = next(r for r in comp if r["zaid"] == 104261)
+    comp = matdb.decay_composition([("Cn-285", 1.0), ("Co-60", 1.0)], "a", 864000)
+    rf = next(r for r in comp if r["zaid"] == 112285)
     assert abs(rf["a"] - 0.5) < 1e-9                  # kept as given

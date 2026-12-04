@@ -6,13 +6,14 @@ Data (data/decay/, written by tools/build_decay.py):
                     g gamma, x x-ray (incl. 511 keV annihilation photons), e discrete
                     electrons (conversion, Auger), b- beta end points, ec EC/beta+
                     transition energies, a alphas, n neutrons (delayed-neutron emitters)
-    chains.json.gz  ICRP-107 half-lives, daughters, branchings (incl. SF)
+    chains.json.gz  ENDF/B-VIII.0 half-lives, daughters, branchings (incl. SF)
+    yields.json.gz  ENDF/B-VIII.0 neutron-induced fission product yields
     sf.json         MCNP 6.3.2 manual Listing 5.29: Watt a, b, SF neutron yield (n/s/g), ν̄
 
 Pieces:
     nuclide("Co60") / nuclide(27060)        -> "Co-60"
     age(atoms, seconds)                       decay with ingrowth: the user's bateman package
-                                              (CRAM-48), fed the ICRP-107 chains
+                                              (CRAM-48), fed the ENDF/B-VIII.0 chains
     activities(atoms)                         Bq per nuclide
     emissions(atoms, particles)               {particle: Emission} (rates per second)
     cell_atoms(text, cell, volume)            atoms per nuclide in a cell, from its M card
@@ -64,8 +65,19 @@ def line_data() -> dict:
 
 @lru_cache(maxsize=1)
 def chain_data() -> dict:
-    """Every radionuclide's half-life and daughters (ICRP-107)."""
+    """Every nuclide's half-life and daughters (ENDF/B-VIII.0 decay sublibrary)."""
     with gzip.open(DATA / "chains.json.gz", "rt") as fh:
+        return json.load(fh)["nuclides"]
+
+
+@lru_cache(maxsize=1)
+def yield_data() -> dict:
+    """Fission product yields per fissioning nuclide (ENDF/B-VIII.0 NFY): {nuclide:
+    {energies (eV), independent [{product: yield}], cumulative [...]}}."""
+    path = DATA / "yields.json.gz"
+    if not path.exists():
+        return {}
+    with gzip.open(path, "rt") as fh:
         return json.load(fh)["nuclides"]
 
 
@@ -145,7 +157,7 @@ def daughters(n: str) -> list[tuple[str, float]]:
 
 # ---------------------------------------------------------------- Bateman
 # Ageing runs on the user's ``bateman`` package (MCNP Tool Suite/bateman: network building
-# and CRAM-48), fed with this module's ICRP-107 chains through ``bateman.ManualData``, so
+# and CRAM-48), fed with this module's ENDF/B-VIII.0 chains through ``bateman.ManualData``, so
 # the half-lives and branchings stay the ones the emissions are computed with.
 
 def _bt():
@@ -177,25 +189,65 @@ def chain_of(start) -> list[str]:
     return seen
 
 
-def bateman_data(nucs):
-    """A ``bateman.ManualData`` holding the ICRP-107 decay of ``nucs`` (SF: no daughter)."""
+def _ours(g: str) -> str:
+    """bateman's 'Tc99_m1' -> 'Tc-99m' ('_m2': 'n')."""
+    m = re.fullmatch(r"([A-Z][a-z]?)(\d+)(?:_m(\d))?", g)
+    if m is None:
+        return g
+    iso = {None: "", "1": "m", "2": "n"}.get(m.group(3), f"m{m.group(3)}")
+    return f"{m.group(1)}-{int(m.group(2))}{iso}"
+
+
+@lru_cache(maxsize=1)
+def _suite_data():
     bt = _bt()
-    data = bt.ManualData()
-    for n in nucs:
-        hl = half_life(n)
-        if not math.isfinite(hl) or hl <= 0:
-            data.add_stable(_gnds(n))
-            continue
-        br = {}
-        for d, b in daughters(n):
-            key = None if d == "SF" else _gnds(d)
-            br[key] = br.get(key, 0.0) + b
-        data.add_decay(_gnds(n), half_life=hl, daughters=br)
-    return data
+    from bateman.data import DecayData, DecayMode
+
+    class SuiteData(bt.NuclearData):
+        """bateman's nuclear data from the suite's files: decay from the ENDF/B-VIII.0
+        chains, fission yields from ENDF/B-VIII.0 (independent yields, the tabulated
+        incident energy nearest the one asked for; the decay chains then do the rest).
+        Read lazily, nuclide by nuclide, as bateman's network reaches them."""
+
+        def __init__(self):
+            self._cache = {}
+
+        def decay(self, nuclide):
+            if nuclide in self._cache:
+                return self._cache[nuclide]
+            c = chain_data().get(_ours(nuclide))
+            out = None
+            if c is not None:
+                hl = c["hl"]
+                if not math.isfinite(hl) or hl <= 0:
+                    out = DecayData(nuclide, math.inf)
+                else:
+                    out = DecayData(nuclide, hl, [
+                        DecayMode(("decay",), None if d == "SF" else _gnds(d), b)
+                        for d, b in c["d"]])
+            self._cache[nuclide] = out
+            return out
+
+        def fission_yields(self, nuclide, energy):
+            y = yield_data().get(_ours(nuclide))
+            if not y or not y["independent"]:
+                return None
+            es = np.maximum(np.asarray(y["energies"], float), 1e-5)
+            k = int(np.argmin(np.abs(np.log(es / max(float(energy), 1e-5)))))
+            return {_gnds(p): v for p, v in y["independent"][k].items()}
+
+    return SuiteData()
+
+
+def bateman_data(nucs=None):
+    """bateman's nuclear data for the suite: the ENDF/B-VIII.0 decay chains and fission
+    yields (``SuiteData``, read as the network reaches each nuclide; ``nucs`` is not
+    needed and kept for callers that pass it)."""
+    return _suite_data()
 
 
 def age(atoms: dict[str, float], seconds: float) -> dict[str, float]:
-    """Atoms after ``seconds`` of decay, daughters grown in (ICRP-107 chains, solved by
+    """Atoms after ``seconds`` of decay, daughters grown in (ENDF/B-VIII.0 chains, solved by
     bateman: ``Problem(...).run(initial, [Decay(seconds)], [seconds])``)."""
     if seconds <= 0:
         return dict(atoms)

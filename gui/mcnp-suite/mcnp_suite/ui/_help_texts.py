@@ -119,7 +119,7 @@ SECTIONS = {
         "cell's material (its M card and density × its VOL), or a mass of a library "
         "material. The sample's mass is shown whatever it is.",
     "bt-time":
-        "The inventory is decayed from 0 to the end (Bateman equations over the ICRP-107 "
+        "The inventory is decayed from 0 to the end (Bateman equations over the ENDF/B-VIII.0 "
         "chains, solved with CRAM-48: daughters grow in). Everything below is shown at At, "
         "any time from 0 to the end, solved there exactly; what you keep (a decay source, "
         "a material) is the inventory at At.",
@@ -139,6 +139,18 @@ SECTIONS = {
         "Which nuclides emit a particle in an energy window at At, largest first, and the "
         "starting nuclides their atoms came from (exact: every starting nuclide's atoms are "
         "followed on their own).",
+    "bt-dep":
+        "Depletion and activation of the deck's own materials under its source. A plan "
+        "first: S_N solves (the Deterministic Solve tab's mesh and groups) find the times to "
+        "rerun MCNP — each step is a predictor (rates held at the step's start, as an MCNP "
+        "step does) checked against a corrector (start and end rates averaged); a step whose "
+        "predictor errs by more than 5 % on a nuclide that matters (≥ 0.1 % of its cell's "
+        "interaction rate or activity) is redone shorter, and the next is sized from the "
+        "error. Then MCNP step by step: each step's deck holds each cell's material (its own "
+        "M card) and an F4 per cell with FM bins for every nuclide's transmuting reactions "
+        "(MCNP's own continuous-energy rates); after the run, Bateman carries the materials "
+        "over the step with those rates and writes the next deck. Nuclides without a "
+        "transport table stay in the inventory (saved beside the deck as .depletion.json).",
     "bt-keep":
         "Keep what is there at At: as a decay source in the distribution library (its "
         "PAR / ERG spectra, WGT = the total rate if ticked; Source › Distributions › Add to "
@@ -796,6 +808,19 @@ TIPS.update({
                      "chain's are tiny next to its parent's).",
     "bt-sankey-log": "Link widths on a log scale (1 + decades above the smallest flow shown), so "
                      "narrow decay paths are visible; hovering still gives the atoms.",
+    "bt-dep-s": "The source's strength, particles per second (the SDEF is per source "
+                "particle): it sets the flux, so how fast the materials change.",
+    "bt-dep-t": "How long the source is on.",
+    "bt-dep-tu": "Unit of the irradiation time.",
+    "bt-dep-go": "Open the Run tab with Depletion steps picked: the plan runs from there.",
+    "bt-dep-start": "Write step 1's deck into the editor: each depleting cell gets its own "
+                    "M card, and an F4 per cell with FM bins gives MCNP's reaction rates.",
+    "bt-dep-mctal": "The MCTAL of the run of the step's deck (the newest one in the deck's "
+                    "folder is filled in).",
+    "bt-dep-next": "Read the step's reaction rates from that MCTAL, transmute every cell's "
+                   "inventory over the step (Bateman, rates held), and write the next "
+                   "step's deck.",
+    "run-to-bt": "Back to the Bateman tab, whose source strength and time the plan uses.",
     "bt-cp": "The particle whose emitters are listed.",
     "bt-lo": "Lower end of the energy window (MeV): emissions above it count.",
     "bt-hi": "Upper end of the energy window (MeV), included; empty = no upper end.",
@@ -1328,6 +1353,13 @@ COLUMNS = {
     "dk-nucs": {"nuclide": "Radionuclide in the inventory.",
                 "amount": "How much at time 0: activity or amount, in the unit beside.",
                 "unit": "Bq, Ci, g, atoms …", "hl": "Half-life."},
+    "bt-dep-steps": {"k": "Step number: MCNP runs once per step.",
+                     "start": "When the step starts.", "length": "How long it is.",
+                     "error": "The S_N estimate of the step's error when the start rates "
+                              "are held over it (what an MCNP step does).",
+                     "by": "The cell and nuclide with that error: what keeps the step "
+                           "short.",
+                     "flux": "The largest change of a cell's flux over the step (S_N)."},
     "bt-top": {"nuclide": "The emitting nuclide.",
                "rate": "Particles per second it emits in the window at At.",
                "share": "Its share of all the particles in the window.",

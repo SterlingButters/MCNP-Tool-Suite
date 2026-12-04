@@ -1,8 +1,11 @@
-"""Native reader for ENDF-6 radioactive decay data (MF=8, MT=457).
+"""Native readers for ENDF-6 radioactive decay data (MF=8, MT=457) and fission
+product yields (MF=8, MT=454 / 459).
 
 No OpenMC needed. Follows ENDF-102 and matches openmc.data.Decay: discrete
 line intensities are multiplied by the spectrum's discrete normalization FD,
-so they are absolute photons per decay.
+so they are absolute photons per decay. ``read_nfy`` follows
+openmc.data.FissionProductYields (OpenMC, MIT licence: see LICENSE-OpenMC in this
+package), without the uncertainties.
 """
 from __future__ import annotations
 
@@ -136,3 +139,48 @@ def read_decay(path):
             if lcov != 0:
                 c.list_record()
     return out
+
+
+def _section(path, mt):
+    raw = Path(path).read_text().splitlines()
+    return [ln for ln in raw if len(ln) >= 75 and ln[70:72].strip() == '8'
+            and ln[72:75].strip() == str(mt)]
+
+
+def read_nfy(path):
+    """Parse one ENDF-6 neutron (or spontaneous) fission product yield file.
+
+    Returns a dict with keys: nuclide (the fissioning one), energies [eV] (incident
+    neutron energies the yields are given at), independent and cumulative (one dict
+    per energy: product name -> yield per fission). Adapted from OpenMC's
+    ``FissionProductYields`` (MIT).
+    """
+    def yields(lines):
+        c = _Cursor(lines)
+        za, _awr, le1, _, _, _ = c.cont()
+        energies, data = [], []
+        for _ in range(le1):                    # (OpenMC: LE+1 sets, one per energy)
+            (e, _, _, _, nn, nfp), vals = c.list_record()
+            energies.append(e)
+            out = {}
+            for j in range(nfp):
+                zafp, fps, y = vals[4 * j], vals[4 * j + 1], vals[4 * j + 2]
+                z, a = divmod(int(zafp), 1000)
+                if y > 0:
+                    name = nuclides.gnds(z, a, int(fps))
+                    out[name] = out.get(name, 0.0) + y
+            data.append(out)
+        return int(za), energies, data
+
+    ind, cum = _section(path, 454), _section(path, 459)
+    if not ind and not cum:
+        raise ValueError(f'{path}: no MF=8 MT=454 / 459 section')
+    za, energies, independent = yields(ind) if ind else (None, [], [])
+    za2, e2, cumulative = yields(cum) if cum else (za, energies, [])
+    za = za if za is not None else za2
+    z, a = divmod(za, 1000)
+    mf1 = [ln for ln in Path(path).read_text().splitlines()
+           if len(ln) >= 75 and ln[70:72].strip() == '1' and ln[72:75].strip() == '451']
+    liso = int(_float(mf1[1][33:44])) if len(mf1) > 1 else 0   # (MF1 MT451's LISO)
+    return {'nuclide': nuclides.gnds(z, a, liso), 'energies': energies or e2,
+            'independent': independent, 'cumulative': cumulative}

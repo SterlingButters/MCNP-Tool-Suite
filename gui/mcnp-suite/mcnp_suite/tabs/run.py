@@ -35,7 +35,8 @@ FILE_COLUMNS = [{"name": "What", "id": "what"}, {"name": "File", "id": "file"},
                 {"name": "Here", "id": "here"}]
 ENV_COLUMNS = [{"name": "Variable", "id": "name", "editable": True},
                {"name": "Value", "id": "value", "editable": True}]
-WHAT = [("MCNP", "mcnp"), ("Mesh", "mesh"), ("Deterministic Solve", "dx")]
+WHAT = [("MCNP", "mcnp"), ("Mesh", "mesh"), ("Deterministic Solve", "dx"),
+        ("Depletion steps", "plan")]
 # the cluster fields: id suffix -> settings key
 CFIELDS = {"user": "user", "host": "host", "rfolder": "folder", "envline": "env",
            "python": "python", "ranks": "ranks", "nodes": "nodes", "threads": "threads",
@@ -81,6 +82,8 @@ def panel():
                       html.Button("Back to the Geometry tab", id="run-to-geo",
                                   className="link", style=HIDE),
                       html.Button("Back to the Deterministic Solve tab", id="run-to-ds",
+                                  className="link", style=HIDE),
+                      html.Button("Back to the Bateman tab", id="run-to-bt",
                                   className="link", style=HIDE)],
                      className="muted top-gap"),
             html.Div([
@@ -241,6 +244,12 @@ def mcnp_job(text, efile, ww_path, cmd, cfg):
 
 def _plan(what, where, text, efile, ww_path, exe_set, cmd, cfg):
     """(files, what Run does as text, problem)."""
+    if what == "plan":
+        if where == "cluster":
+            return [], None, ("the depletion steps are planned here: many short S_N solves, "
+                              "each depending on the last")
+        return [], ("Runs here, in the background: progress below and in the Bateman tab "
+                    "(Irradiate the deck)."), None
     if what != "mcnp":
         if where != "cluster":
             return [], ("Runs here, in the background: progress below and in the "
@@ -319,7 +328,7 @@ def env_table(init, _add, _ts, rows):
 
 @callback(Output("run-mcnp-block", "style"), Output("run-cluster-block", "style"),
           Output("run-what-info", "children"), Output("run-to-geo", "style"),
-          Output("run-to-ds", "style"),
+          Output("run-to-ds", "style"), Output("run-to-bt", "style"),
           Input("run-what", "value"), Input("run-where", "value"),
           State("geo-mesh-src", "value"), State("geo-cad-name", "children"),
           State("ds-mode", "value"), prevent_initial_call=True)
@@ -337,18 +346,24 @@ def what_where(what, where, msrc, cadname, dmode):
         info = (f"Solves the deck as the Deterministic Solve tab sets it "
                 f"({(dmode or 'forward').upper().replace('_', '-')}: mesh, groups, tallies); "
                 "the result opens in that tab. ")
+    elif what == "plan":
+        info = ("Plans when to rerun MCNP while the deck's materials deplete: S_N solves with "
+                "the Deterministic Solve tab's mesh and groups, the source strength and time "
+                "set in the Bateman tab (Irradiate the deck); the steps open there. ")
     return (SHOW if what == "mcnp" else HIDE), (SHOW if where == "cluster" else HIDE), info, \
-        ({} if what == "mesh" else HIDE), ({} if what == "dx" else HIDE)
+        ({} if what == "mesh" else HIDE), ({} if what == "dx" else HIDE), \
+        ({} if what == "plan" else HIDE)
 
 
 @callback(Output("panel-tabs", "data", allow_duplicate=True),
           Input("run-to-geo", "n_clicks"), Input("run-to-ds", "n_clicks"),
-          prevent_initial_call=True)
-def back(a, b):
+          Input("run-to-bt", "n_clicks"), prevent_initial_call=True)
+def back(a, b, c):
     """Back to the tab whose settings the run uses."""
-    if not (a or b):
+    if not (a or b or c):
         raise PreventUpdate
-    return "Geometry" if ctx.triggered_id == "run-to-geo" else "Deterministic Solve"
+    return {"run-to-geo": "Geometry", "run-to-ds": "Deterministic",
+            "run-to-bt": "Bateman"}[ctx.triggered_id]
 
 
 @callback(Output("run-script", "value"), Output("run-submit", "value"),
@@ -425,7 +440,7 @@ def go(_go, _stop, what, where, text, efile, ww_path, exe, dp, cmd, *rest):
         jobs.cancel((active or {}).get("jid"))
         return no_update, no_update, no_update, "Stopping…", True, no_update
     cfg = _cfg(dict(zip(CFIELDS, vals))) if where == "cluster" else None
-    if what in ("mesh", "dx"):
+    if what in ("mesh", "dx", "plan"):
         req = {"kind": what, "where": where, "cluster": cfg, "t": time.time(),
                "name": job_name(efile, what)}
         return (no_update, req, False, "Starting…", False,
@@ -482,15 +497,17 @@ def run_mcnp_cluster(job, cfg, name, files, command, folder, deck_path=None, tex
 
 
 @callback(Output("run-active", "data", allow_duplicate=True),
-          Input("geo-jobs", "data"), Input("ds-job", "data"), State("run-active", "data"),
-          prevent_initial_call=True)
-def follow(geo, ds, active):
-    """The mesh or solve a Run started, once its tab has started it."""
+          Input("geo-jobs", "data"), Input("ds-job", "data"), Input("bt-job", "data"),
+          State("run-active", "data"), prevent_initial_call=True)
+def follow(geo, ds, bt, active):
+    """The mesh, solve or plan a Run started, once its tab has started it."""
     a = dict(active or {})
     if a.get("kind") == "mesh" and (geo or {}).get("mesh") and not a.get("jid"):
         a["jid"] = geo["mesh"]
     elif a.get("kind") == "dx" and ds and not a.get("jid"):
         a["jid"] = ds
+    elif a.get("kind") == "plan" and bt and not a.get("jid"):
+        a["jid"] = bt
     else:
         raise PreventUpdate
     return a
@@ -519,7 +536,8 @@ def poll(_n, active):
         where = "on the cluster" if r.get("where") == "cluster" or a.get("cluster") \
             else "here"
         to = {"mesh": " · the mesh is in the plotter", "dx": " · the result is in the "
-              "Deterministic Solve tab"}.get(a.get("kind"), "")
+              "Deterministic Solve tab", "plan": " · the steps are in the Bateman tab"}.get(
+            a.get("kind"), "")
         return log, shown, f"✓ Done {where} in {j.elapsed:.1f} s{to}", True, True
     if j.status == "cancelled":
         return log, shown, "Stopped", True, True

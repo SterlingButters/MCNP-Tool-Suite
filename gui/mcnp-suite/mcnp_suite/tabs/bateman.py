@@ -8,7 +8,7 @@ Distributions › Add to Deck writes it to the SDEF) or as a material in the mat
   and density × its VOL) or a mass of a library material.
 * Solve to / At: the solve runs from 0 to the end; everything else is shown at At (0 ≤ At ≤
   the end), re-solved there exactly. The physics is ``source.inventory`` (the ``bateman``
-  package fed the ICRP-107 chains) and ``source.decay`` (emissions and their cards).
+  package fed the ENDF/B-VIII.0 chains) and ``source.decay`` (emissions and their cards).
 * Later, irradiation: steps with reaction rates per region from an FMESH flux (see
   ``inventory`` and docs/design-notes.md, "Bateman tab").
 """
@@ -135,15 +135,72 @@ def panel():
                    "where the particles start stays as the SDEF has it. A material goes to "
                    "the material library with the composition at At (no density: a cell's "
                    "is set when the material is assigned to it).", className="hint"),
-            html.P("Data: emission lines UKAEA decay_2012 (FISPACT-II); chains ICRP-107; "
+            html.P("Data: emission lines UKAEA decay_2012 (FISPACT-II); chains ENDF/B-VIII.0 (decay sublibrary); "
                    "spontaneous fission MCNP 6.3.2 Listing 5.29 (as PAR=SF). β spectra are "
                    "computed (allowed shape, relativistic Fermi function): forbidden "
                    "transitions (e.g. Cs-137) differ — the summary shows the computed and "
                    "tabulated mean energies. MCNP's own PAR=SD/SP/SF sample a cell's "
                    "material without ingrowth.", className="hint"),
             id="bt-keep"),
+        _deck_section(),
         dcc.Store(id="dk-matsel"), dcc.Store(id="dk-libmass", data=1.0),
     ], id=f"panel-{TAB}", className="panel", style=HIDE)
+
+
+STEP_COLUMNS = [{"name": "#", "id": "k"}, {"name": "From", "id": "start"},
+                {"name": "Length", "id": "length"}, {"name": "Error", "id": "error"},
+                {"name": "Set by", "id": "by"}, {"name": "Flux change", "id": "flux"}]
+
+
+def _deck_section():
+    """The deck's materials depleted under its own source: the S_N plan of when to rerun
+    MCNP, then MCNP step by step (``source.depletion``)."""
+    return widgets.section(
+        "Irradiate the deck",
+        html.Div("The deck's material cells under its own source (SDEF, at the strength "
+                 "below) for the irradiation time. First a plan, made with S_N solves (the "
+                 "Deterministic Solve tab's mesh and groups): the times at which to rerun "
+                 "MCNP so that holding a step's starting reaction rates over it errs by at "
+                 f"most {depletion_tol():.0%}. Then MCNP, step by step: each step's deck gets "
+                 "the regions' materials and tallies of their reaction rates; after its run "
+                 "the materials are transmuted to the next step with MCNP's rates.",
+                 className="hint"),
+        html.Div([
+            field("Source strength (particles/s)", num("bt-dep-s", None, "e.g. 1e12",
+                                                         "150px")),
+            field("Irradiation time", html.Div([
+                num("bt-dep-t", 1, "1", "90px", min=0),
+                dcc.Dropdown(id="bt-dep-tu", options=TIME_UNITS, value="y", clearable=False,
+                             searchable=False, className="unit")], className="row")),
+            html.Button("Plan the steps in the Run tab ›", id="bt-dep-go",
+                        title="The plan runs from the Run tab (What: Depletion steps)"),
+        ], className="row wrap bottom"),
+        html.Div(id="bt-dep-status", className="muted top-gap"),
+        html.Pre(id="bt-dep-log", className="run-log", style=HIDE),
+        dcc.Graph(id="bt-dep-plot", config=GRAPH_CONFIG, style=HIDE),
+        table("bt-dep-steps", STEP_COLUMNS, fit=True, page_action="none",
+              style_cell_conditional=[{"if": {"column_id": c}, "width": w} for c, w in (
+                  ("k", "7%"), ("start", "16%"), ("length", "16%"), ("error", "11%"),
+                  ("by", "32%"), ("flux", "18%"))]),
+        html.Div(id="bt-dep-notes", className="muted"),
+        html.Div("MCNP steps", className="subhead top-gap"),
+        html.Div(id="bt-dep-where", className="muted"),
+        html.Div([
+            html.Button("Write step 1's deck", id="bt-dep-start", className="primary"),
+            field("MCTAL of the step's run", widgets.text_input(
+                "bt-dep-mctal", "", "the run's MCTAL file"),
+                  style={"flex": "1 1 320px", "minWidth": 0}),
+            html.Button("Transmute to the next step", id="bt-dep-next"),
+        ], className="row wrap bottom"),
+        html.Div(id="bt-dep-msg", className="muted"),
+        dcc.Store(id="bt-job"), dcc.Interval(id="bt-poll", interval=700, disabled=True),
+        dcc.Store(id="bt-dep-plan"), dcc.Store(id="bt-dep-state"),
+        id="bt-dep")
+
+
+def depletion_tol() -> float:
+    from ..source import depletion
+    return depletion.TOL
 
 
 def _inventory_section():
@@ -310,7 +367,6 @@ def _material_rows(mat):
 def _material_atoms(mat):
     """A library material's nuclides: a mass of it (its natural elements left out: they
     have no decay to follow; ``_inert`` keeps them for a material made from it)."""
-    from ..materials import matdb
     m, rows, g = _material_rows(mat)
     comp = [(n, a) for n, a, _ in rows if n is not None]
     mbar = _mbar(rows)
@@ -565,7 +621,7 @@ def source_components(sol, t, particles, cut, spectrum, binning):
 def _notes(note, rows, t):
     what = note or ", ".join(f"{r['nuclide']} {r['amount']} {r.get('unit') or 'Bq'}"
                              for r in rows or [] if r.get("amount") not in (None, ""))
-    return [what, f"at {_fmt_t(t)} (decay and ingrowth: ICRP-107 chains, CRAM-48)"]
+    return [what, f"at {_fmt_t(t)} (decay and ingrowth: ENDF/B-VIII.0 chains, CRAM-48)"]
 
 
 def _binning(name):
@@ -923,3 +979,217 @@ def cell_info(cell, text):
     return (f"M{c.get('mat')}: {len(atoms)} nuclides"
             + (f", radioactive: {', '.join(radio[:8])}" if radio else ", none radioactive "
                "(decay can't create any: activation is not modelled yet)"))
+
+
+# --------------------------------------------------------------------------- the deck
+@callback(Output("panel-tabs", "data", allow_duplicate=True),
+          Output("run-what", "value", allow_duplicate=True),
+          Input("bt-dep-go", "n_clicks"), prevent_initial_call=True)
+def dep_to_run(n):
+    """The plan runs from the Run tab."""
+    if not n:
+        raise PreventUpdate
+    return "Run", "plan"
+
+
+def _plan_job(job, text, settings, xsdir_path, strength, end):
+    from ..runs import deterministic as D
+    from ..source import depletion
+    p = depletion.plan(text, settings, xsdir_path, strength, end, log=job.log,
+                       cache=D.cache_dir())
+    return p.as_dict()
+
+
+def _dep_refuse(job, why):
+    raise ValueError(why)
+
+
+def _dep_states():
+    from .deterministic import MESH_STATES
+    return MESH_STATES
+
+
+@callback(Output("bt-job", "data"), Output("bt-poll", "disabled"),
+          Output("bt-dep-status", "children"),
+          Input("run-request", "data"), State("bt-dep-s", "value"), State("bt-dep-t", "value"),
+          State("bt-dep-tu", "value"), State("editor", "value"), State("xsdir-key", "data"),
+          *_dep_states(), prevent_initial_call=True)
+def dep_go(request, strength, t, tu, text, xkey, *mesh):
+    """Start the plan the Run tab asked for (Run tab › Depletion steps › Run)."""
+    from .. import jobs
+    from .deterministic import mesh_settings
+    if (request or {}).get("kind") != "plan":
+        raise PreventUpdate
+    why = None
+    if not xkey:
+        why = "no xsdir: load one in the Materials tab"
+    elif not strength or float(strength) <= 0:
+        why = "give the source strength (particles/s) in the Bateman tab"
+    elif not _seconds(t, tu) > 0:
+        why = "give the irradiation time in the Bateman tab"
+    if why:
+        return jobs.start("depletion plan", _dep_refuse, why), False, ""
+    s = mesh_settings(text, *mesh)
+    jid = jobs.start("depletion plan", _plan_job, text or "", s, xkey["path"],
+                     float(strength), _seconds(t, tu))
+    return jid, False, "Planning…"
+
+
+@callback(Output("bt-dep-status", "children", allow_duplicate=True),
+          Output("bt-dep-log", "children"), Output("bt-dep-log", "style"),
+          Output("bt-poll", "disabled", allow_duplicate=True),
+          Output("bt-dep-plan", "data"),
+          Input("bt-poll", "n_intervals"), State("bt-job", "data"), prevent_initial_call=True)
+def dep_poll(_n, jid):
+    """The plan's progress; the steps when it is done."""
+    from .. import jobs
+    j = jobs.get(jid)
+    if j is None:
+        return "", "", HIDE, True, no_update
+    log = "\n".join(j.lines[-8:])
+    if j.status == "running":
+        return (f"{j.lines[-1] if j.lines else 'starting'} · {j.elapsed:.0f} s (Run tab: Stop)",
+                log, {"display": "block"}, False, no_update)
+    if j.status == "done":
+        return f"Planned in {j.elapsed:.1f} s", log, HIDE, True, j.result
+    if j.status == "cancelled":
+        return "Stopped", log, HIDE, True, no_update
+    return html.Span(f"✕ {j.error}", className="err"), log, {"display": "block"}, True, \
+        no_update
+
+
+def _fmt_s(s: float) -> str:
+    return _fmt_t(s) if s > 0 else "0"
+
+
+def plan_figure(p: dict) -> dict:
+    """Each step's length against when it starts (log-log): short where the materials
+    change fast, long where they don't; its colour is the step's error."""
+    st = p["steps"]
+    x = [max(s["start"], st[0]["length"] * 0.5) / 86400 for s in st]
+    y = [s["length"] / 86400 for s in st]
+    err = [100 * s["error"] for s in st]
+    c = themes.series()
+    return {"data": [{"type": "scatter", "mode": "lines+markers", "x": x, "y": y,
+                      "marker": {"color": err, "colorscale": "Viridis", "cmin": 0,
+                                 "cmax": 100 * p["tol"], "size": 9,
+                                 "colorbar": {"title": {"text": "error %"}, "thickness": 12}},
+                      "line": {"color": c[0], "width": 1},
+                      "customdata": [[k + 1, s["limited_by"]] for k, s in enumerate(st)],
+                      "hovertemplate": "step %{customdata[0]}: %{y:.4g} d from %{x:.4g} d"
+                                       "<br>set by %{customdata[1]}<extra></extra>"}],
+            "layout": {"height": 300, "margin": {"l": 60, "r": 12, "t": 16, "b": 44},
+                       "xaxis": _axis(type="log", title={"text": "step starts (days)"}),
+                       "yaxis": _axis(type="log", title={"text": "step length (days)"}),
+                       **_themed()}}
+
+
+@callback(Output("bt-dep-steps", "data"), Output("bt-dep-plot", "figure"),
+          Output("bt-dep-plot", "style"), Output("bt-dep-notes", "children"),
+          Output("bt-dep-where", "children"),
+          Input("bt-dep-plan", "data"), Input("bt-dep-state", "data"), prevent_initial_call=True)
+def dep_view(p, st):
+    """The steps planned, and where the MCNP steps are."""
+    if not p:
+        raise PreventUpdate
+    rows = [{"k": k + 1, "start": _fmt_s(s["start"]), "length": _fmt_s(s["length"]),
+             "error": f"{s['error']:.2%}", "by": s["limited_by"] or "—",
+             "flux": f"{s['flux_change']:.1%}"} for k, s in enumerate(p["steps"])]
+    n = len(p["steps"])
+    nc = len(p["cells"])
+    notes = [f"{n} step{'s' if n != 1 else ''} to {_fmt_s(p['end'])}, {p['solves']} S_N "
+             f"solves, {nc} region{'s' if nc != 1 else ''} (cell{'s' if nc != 1 else ''} "
+             f"{', '.join(map(str, p['cells'][:12]))}" + ("…" if nc > 12 else "") + ")"] \
+        + p["notes"][:6]
+    if st:
+        k = st["step"]
+        where = (f"All {n} steps done: the deck holds the materials at the end."
+                 if k >= n else
+                 f"Step {k + 1} of {n} (from {_fmt_s(st['times'][k])}): its deck is "
+                 "written. Run it (Run tab › MCNP), then transmute with its MCTAL.")
+    else:
+        where = "Write step 1's deck, run it, then transmute to the next step with its MCTAL."
+    return (rows, plan_figure(p), {"display": "block"},
+            [html.Div(x) for x in notes], where)
+
+
+def _state_path(efile) -> str | None:
+    import os
+    path = (efile or {}).get("path")
+    return os.path.splitext(path)[0] + ".depletion.json" if path else None
+
+
+@callback(Output("card-edit", "data", allow_duplicate=True),
+          Output("bt-dep-state", "data"), Output("bt-dep-msg", "children"),
+          Input("bt-dep-start", "n_clicks"), Input("bt-dep-next", "n_clicks"),
+          State("bt-dep-plan", "data"), State("bt-dep-state", "data"),
+          State("bt-dep-mctal", "value"), State("editor", "value"),
+          State("xsdir-key", "data"), State("editor-file", "data"), prevent_initial_call=True)
+def dep_step(_s, _n, p, st, mctal, text, xkey, efile):
+    """Step 1's deck from the plan, or the next step's from the last run's MCTAL."""
+    import os
+    from ..nucdata import xsdir as xsd
+    from ..source import depletion
+    try:
+        if not xkey:
+            raise ValueError("no xsdir: load one in the Materials tab")
+        X = xsd.load(xkey["path"])
+        if ctx.triggered_id == "bt-dep-start":
+            if not p:
+                raise ValueError("plan the steps first (Run tab › Depletion steps)")
+            new, state, notes = depletion.start(text or "", depletion.Plan.from_dict(p), X)
+            msg = "Step 1's deck written"
+        else:
+            if not st:
+                raise ValueError("write step 1's deck first")
+            path = os.path.expanduser((mctal or "").strip())
+            if not path or not os.path.isfile(path):
+                raise ValueError("give the MCTAL of the step's run")
+            state = depletion.State.from_dict(st)
+            k = state.step
+            new, state, notes = depletion.advance(text or "", state, path, X)
+            msg = (f"Transmuted over step {k + 1} with its MCNP rates: "
+                   + ("the deck holds the materials at the end" if state.step >= len(
+                       state.times) - 1 else f"step {state.step + 1}'s deck written"))
+    except (ValueError, KeyError, OSError) as err:
+        return no_update, no_update, html.Span(f"✕ {err}", className="err")
+    sp = _state_path(efile)
+    if sp:
+        try:
+            state.save(sp)
+            msg += f" · state saved in {os.path.basename(sp)}"
+        except OSError:
+            pass
+    d = state.as_dict()
+    return {"text": new, "message": msg}, d, [html.Div(msg)] + [
+        html.Div(n_, className="muted") for n_ in notes[:6]]
+
+
+@callback(Output("bt-dep-mctal", "value"), Input("bt-dep-state", "data"), Input(VIEW, "data"),
+          State("bt-dep-mctal", "value"), State("editor-file", "data"),
+          prevent_initial_call=True)
+def dep_mctal(st, _view, cur, efile):
+    """The newest MCTAL in the deck's folder (and its history), once a step's deck is
+    written; a path typed stays."""
+    import os
+    from ..runs import project
+    path = (efile or {}).get("path")
+    if not st or not path or (cur or "").strip() and ctx.triggered_id != "bt-dep-state":
+        raise PreventUpdate
+    best = None
+    for root, dirs, files in os.walk(os.path.dirname(path)):
+        if root.count(os.sep) - os.path.dirname(path).count(os.sep) > 2:
+            dirs[:] = []
+            continue
+        for f in files:
+            p = os.path.join(root, f)
+            try:
+                st_ = os.stat(p)
+                if project._role(p, (st_.st_mtime, st_.st_size)) == "mctal" and \
+                        (best is None or st_.st_mtime > best[0]):
+                    best = (st_.st_mtime, p)
+            except OSError:
+                continue
+    if best is None:
+        raise PreventUpdate
+    return best[1]

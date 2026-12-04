@@ -447,12 +447,12 @@ class _NfyLibrary:
         if path is None:
             return None
         if nuclide not in self._cache:
-            od = _import_openmc_data()
-            self._cache[nuclide] = od.FissionProductYields(str(path))
+            from .endf import read_nfy
+            self._cache[nuclide] = read_nfy(path)          # native ENDF-6 reader, no OpenMC
         fpy = self._cache[nuclide]
-        energies = np.asarray(fpy.energies, float)
+        energies = np.asarray(fpy['energies'], float)
         i = int(np.argmin(np.abs(np.log(np.maximum(energies, 1e-5) / max(energy, 1e-5)))))
-        return {k: _nominal(v) for k, v in fpy.independent[i].items()}
+        return dict(fpy['independent'][i])
 
 
 class OpenMCData(NuclearData):
@@ -468,7 +468,8 @@ class OpenMCData(NuclearData):
     cross_sections : ``cross_sections.xml`` of an OpenMC HDF5 library.
         Defaults to ``$OPENMC_CROSS_SECTIONS``; pass False to disable.
     temperature : K; the nearest temperature in each file is used.
-    fission_yields : directory of ENDF NFY files (``nfy-092_U_235.endf``).
+    fission_yields : directory of ENDF NFY files (``nfy-092_U_235.endf``), read
+        natively too (``bateman.endf.read_nfy``).
     branching : depletion chain XML used only for isomeric branching ratios
         (handy when ``decay`` is an ENDF directory).
     annihilation : add 511 keV photons from β+ decay (ENDF decay files list

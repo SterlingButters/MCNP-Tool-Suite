@@ -189,6 +189,7 @@ class Built:
     production: list = field(default_factory=list)  # (table, base material, atoms, by MTRP)
     reaction_names: Dict[int, str] = field(default_factory=dict)
     wgrid: object = None                # a tet solve: the Grid for maps and weight windows
+    samples: Optional[np.ndarray] = None  # each voxel's sampled deck cells (voxels, s³)
 
 
 def has_tets(text: str) -> bool:
@@ -302,9 +303,11 @@ def _sab_for(mat_tokens: List[str], targets: List[int]) -> Dict[int, str]:
 
 
 def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
-          cache: Optional[str] = None) -> Built:
+          cache: Optional[str] = None, samples: Optional[np.ndarray] = None) -> Built:
     """The deck as an S_N problem: a voxel mesh with the materials sampled in it, multigroup
-    cross sections collapsed from the ACE tables, the source and the tallies' responses."""
+    cross sections collapsed from the ACE tables, the source and the tallies' responses.
+    ``samples``: the cells sampled in each voxel by an earlier build of the same geometry
+    and mesh (``Built.samples``; the depletion planner rebuilds with new materials only)."""
     import ordinates as od
     from mcnpviz import csg, raytrace
 
@@ -330,6 +333,8 @@ def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
         wgrid, grid0 = grid0, od.TetMesh(pts, tt)
         samples = tcell[:, None]
         s = 1
+    elif samples is not None:                # the same geometry: its cells already known
+        s = round(samples.shape[1] ** (1 / 3))
     else:
         s = int(settings.get("sample") or 2)
         samples = _sample(raytrace.Tracer(model), grid0, s, log)
@@ -484,9 +489,12 @@ def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
                     production.append((tab.lower(), k, atoms, micro.production_by))
                     for r in micro.production_by:
                         reaction_names[int(r)] = _reaction_name(int(r))
-    return Built(grid, xs, sources, tallies, cell_of, names, particle, notes, timings,
-                 sdef_text, lib, od_mats, base_fractions, tokens, all_tokens, production,
-                 reaction_names, wgrid)
+    out = Built(grid, xs, sources, tallies, cell_of, names, particle, notes, timings,
+                sdef_text, lib, od_mats, base_fractions, tokens, all_tokens, production,
+                reaction_names, wgrid)
+    out.samples = samples
+    out.combos = combos                   # (("mat", M number, density), ...) per od_mats
+    return out
 
 
 def _with_void_and_kill(xs):

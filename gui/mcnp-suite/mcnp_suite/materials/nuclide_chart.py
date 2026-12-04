@@ -1,7 +1,7 @@
 """The chart of nuclides (Z up, N across) as a Plotly heatmap, for picking a material's
-nuclides: every radionuclide with decay data (ICRP-107 chains, ground states and isomers
+nuclides: every nuclide with decay data (ENDF/B-VIII.0 decay sublibrary, ground states and isomers
 listed with their ground state's square), every stable nuclide (IUPAC 2016 natural
-abundances) and, past fermium, AME2020's nuclides (no decay data: greyed, kept as given).
+abundances) and, past the decay data (roentgenium, Z = 111), AME2020's nuclides (no decay data: greyed, kept as given).
 
 Colour schemes:
     mode        the main decay mode (stable, β⁻, β⁺/EC, α, IT, SF)
@@ -25,9 +25,10 @@ from ..ui import plots
 
 MODES = ["stable", "β⁻", "β⁺/EC", "α", "IT", "SF", "no data"]
 MODE_COLORS = ["#1d1d1f", "#3f7fe0", "#e0533f", "#e8b20e", "#2bb3a3", "#9b59d0", "#8a9097"]
-NO_DATA = ("no decay data (ICRP-107 ends at fermium, Z = 100): it can be put in a "
-           "material, but it is kept as given — it won't decay")
-_MODE_OF = {"β-": "β⁻", "β+ & EC": "β⁺/EC", "EC": "β⁺/EC", "α": "α", "IT": "IT", "SF": "SF"}
+NO_DATA = ("no decay data (ENDF/B-VIII.0's decay sublibrary ends below it): it can be "
+           "put in a material, but it is kept as given — it won't decay")
+_MODE_OF = {"β-": "β⁻", "β+ & EC": "β⁺/EC", "EC": "β⁺/EC", "α": "α", "IT": "IT", "SF": "SF",
+            "p": "β⁺/EC", "n": "β⁻"}      # (proton / neutron emitters: the side they sit on)
 SCHEMES = [("mode", "decay mode"), ("half-life", "half-life"), ("abundance", "abundance")]
 ZOOM_TEXT = 32                  # names in the squares when the view is narrower than this (N)
 
@@ -54,10 +55,12 @@ def cells() -> Tuple[dict, ...]:
         c = by.setdefault(key, {"Z": Z, "N": A - Z, "A": A, "name": f"{SYMBOLS[Z]}-{A}",
                                 "hl": math.inf, "modes": [], "isomers": []})
         c["abundance"] = f
-    # past fermium, the nuclides of AME2020 (no decay data: shown greyed, kept as given)
+    # past the decay data's heaviest element, the nuclides of AME2020 (no decay data:
+    # shown greyed, kept as given)
     from ..materials.matdb import isotope_masses
+    zdata = max((Z for Z, _ in by), default=0)
     for Z, A in isotope_masses():
-        if Z > 100 and Z < len(SYMBOLS) and (Z, A - Z) not in by:
+        if Z > zdata and Z < len(SYMBOLS) and (Z, A - Z) not in by:
             by[(Z, A - Z)] = {"Z": Z, "N": A - Z, "A": A, "name": f"{SYMBOLS[Z]}-{A}",
                               "hl": math.nan, "modes": [], "isomers": [], "nodata": True}
     out = []
@@ -65,7 +68,8 @@ def cells() -> Tuple[dict, ...]:
         c.setdefault("abundance", 0.0)
         c["mode"] = ("no data" if c.get("nodata") else
                      "stable" if not math.isfinite(c["hl"]) else
-                     _MODE_OF.get(c["modes"][0], "β⁻") if c["modes"] else "stable")
+                     _MODE_OF.get(c["modes"][0].split(" ")[0] if c["modes"][0] != "β+ & EC"
+                                  else c["modes"][0], "β⁻") if c["modes"] else "stable")
         out.append(c)
     return tuple(sorted(out, key=lambda c: (c["Z"], c["N"])))
 
@@ -108,7 +112,7 @@ def window(Z: Optional[int] = None, N: Optional[int] = None, half: int = 9):
 
 
 # the chart's extent: every element (Og, Z = 118) and the heaviest N there (N = 177).
-# ICRP-107 stops at fermium (Z = 100): the nuclides above are AME2020's, without decay data
+# above the decay data's heaviest element the nuclides are AME2020's, without decay data
 ZMAX, NMAX = 118, 177
 
 
