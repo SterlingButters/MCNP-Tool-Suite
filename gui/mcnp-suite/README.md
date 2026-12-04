@@ -368,7 +368,7 @@ Folding the panel keeps what is shown.
   - **Reactions**: (n,γ), (n,2n), (n,p) … — the product, Q from AME2020 masses (an
     isomer's: its ground state's plus its excitation energy), the lab-frame threshold
     −Q (Σm before + Σm after) / 2 m_target, the product's half-life, its isomeric
-    branching (ENDF's, or "no ENDF data: all to the ground state"), and σ at 0.0253 eV and
+    branching (ENDF's, or "none in ENDF (all to ground)"), and σ at 0.0253 eV and
     14 MeV from the loaded table. A **Q calculator** takes any reaction: `Li-6(n,t)He-4`,
     `U-238(n,γ)` (the residual worked out), `n + B-10 -> a + Li-7`.
   - **Excited states**: the ground state and isomers of its A and Z (energy, Jπ,

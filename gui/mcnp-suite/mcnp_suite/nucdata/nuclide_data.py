@@ -343,7 +343,7 @@ def neutron_reactions(n: str, xs_dir=None) -> List[dict]:
             to = br[str(mt)]["to"]
             what = "ENDF: " + ", ".join(sorted(to))
         elif iso:
-            what = f"no ENDF data: all to {res}"
+            what = "none in ENDF (all to ground)"
         else:
             what = ""
         if mt == 4 and not str(mt) in br:
