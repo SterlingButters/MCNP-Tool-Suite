@@ -18,7 +18,8 @@ from .tally import (Source, Tally, point_source, volume_source, boundary_source,
                     cell_flux, mesh_flux, surface_current, surface_flux, point_flux,
                     line_spectrum, watt_spectrum, maxwell_spectrum, histogram_spectrum,
                     tabulated_spectrum)
-from .modes import Forward, WeightWindows, forward, forward_extrapolated, weight_windows
+from .modes import (Eigen, Forward, WeightWindows, eigenvalue, forward,
+                    forward_extrapolated, weight_windows)
 from .collapse import collapse_response
 
 __all__ = ["quadrature", "Quadrature", "make_quadrature", "MGXS", "one_group", "Grid",
@@ -31,5 +32,6 @@ __all__ = ["quadrature", "Quadrature", "make_quadrature", "MGXS", "one_group", "
            "mesh_flux", "surface_current", "surface_flux", "point_flux", "line_spectrum",
            "watt_spectrum", "maxwell_spectrum", "histogram_spectrum", "tabulated_spectrum",
            "Forward", "WeightWindows", "forward", "forward_extrapolated", "weight_windows",
+           "Eigen", "eigenvalue",
            "collapse_response", "secondary", "coarsen", "parallel"]
 __version__ = "0.1.0"

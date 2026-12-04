@@ -5,7 +5,8 @@
 NNDC's full library (https://www.nndc.bnl.gov/endf-b8.0/download.html, ENDF-B-VIII.0.zip,
 or its decay / nfy / sfy zips unpacked in one folder): the decay sublibrary
 (dec-ZZZ_Sy_AAA.endf), the neutron-induced fission product yields (nfy-…) and the
-spontaneous-fission yields (sfy-…). Only those three are read, with the ``bateman`` package's ENDF-6 readers
+spontaneous-fission yields (sfy-…) and, for the isomeric branching of reactions, the
+incident-neutron files (n-…; only their MF 1, 8, 9 and 10 are read). Only those are read, with the ``bateman`` package's ENDF-6 readers
 (no OpenMC: ``bateman.endf.read_decay`` / ``read_nfy``, the latter adapted from OpenMC's
 FissionProductYields, MIT).
 
@@ -34,7 +35,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT.parent.parent / "bateman"))
-from bateman.endf import read_decay, read_nfy        # noqa: E402
+from bateman.endf import read_decay, read_nfy, read_products   # noqa: E402
+from bateman.reactions import CHANNELS                         # noqa: E402
 
 OUT = ROOT / "data" / "decay"
 SYMBOL = {"beta-": "β-", "ec/beta+": "β+ & EC", "alpha": "α", "IT": "IT", "sf": "SF",
@@ -60,7 +62,7 @@ def files(src: str, prefix: str) -> list[Path]:
             tmp = Path(tempfile.mkdtemp())
             with zipfile.ZipFile(p) as z:          # (only the three sublibraries read)
                 z.extractall(tmp, [n for n in z.namelist()
-                                   if re.search(r"/(dec|nfy|sfy)-[^/]+$", n)])
+                                   if re.search(r"/(dec|nfy|sfy|n)-[^/]+$", n)])
             _UNPACKED[src] = tmp
         p = _UNPACKED[src]
     out = sorted(f for f in p.rglob(f"{prefix}-*.endf") if f.is_file())
@@ -111,25 +113,127 @@ def yields(src: str, prefix: str = "nfy") -> dict:
     return out
 
 
+POINTS = 200              # a branching's energy grid at most (log-spaced where thinned)
+
+
+def branching(src: str, chains_: dict) -> dict:
+    """Isomeric branching of the reactions whose products the neutron sublibrary splits
+    over final states (MF=9 yields or MF=10 cross sections; MF=8 the states' excitation):
+    {target: {MT: {"E": eV, "to": {product: fractions on E}}}}. The final states of one
+    product are its ground state (ELFS = 0) and isomers in order of excitation (m, n),
+    as the decay sublibrary names them; one the decay data lacks is its ground state."""
+    import numpy as np
+    out = {}
+    for f in files(src, "n"):
+        try:
+            prods = read_products(f)
+        except (ValueError, IndexError):
+            continue
+        m = re.match(r"n-(\d{3})_([A-Za-z]+)_(\d{3})(?:m(\d))?", f.name)
+        if not m or not prods:
+            continue
+        target = name(f"{m.group(2)}{int(m.group(3))}" + (f"_m{m.group(4)}" if m.group(4)
+                                                          else ""))
+        for mt, states in prods.items():
+            if mt not in CHANNELS or mt == 18:
+                continue
+            mf3 = next((st for st in states if st["kind"] == "mf3"), None)
+            states = [st for st in states if st["kind"] != "mf3"]
+            grid = np.unique(np.concatenate([np.asarray(st["energy"], float)
+                                             for st in states]))
+            grid = grid[grid > 0]
+            if grid.size > POINTS:
+                grid = np.unique(np.geomspace(grid[0], grid[-1], POINTS))
+
+            def on(st):
+                return np.maximum(np.interp(np.log(grid), np.log(np.maximum(
+                    st["energy"], 1e-12)), st["values"]), 0.0)
+
+            excited = {}
+            for st in states:
+                if st["elfs"] > 0:
+                    excited.setdefault(st["zap"], set()).add(st["elfs"])
+            to = {}
+            for st in states:
+                Z, A = divmod(st["zap"], 1000)
+                if Z < 1 or A < 1 or Z >= len(SYMBOLS):
+                    continue
+                k = 0 if st["elfs"] <= 0 else 1 + sorted(excited[st["zap"]]).index(st["elfs"])
+                nm = f"{SYMBOLS[Z]}-{A}" + {0: "", 1: "m", 2: "n"}.get(k, f"m{k}")
+                if nm not in chains_:
+                    nm = f"{SYMBOLS[Z]}-{A}"
+                to[nm] = to.get(nm, 0) + on(st)
+            if not to:
+                continue
+            total = sum(to.values())
+            if states[0]["kind"] == "xs" and mf3 is None:
+                ok = total > 0                 # (no MF3 to compare with: the states' shares)
+                frac = {k: np.where(ok, v / np.where(ok, total, 1), 0.0) for k, v in to.items()}
+            else:
+                if states[0]["kind"] == "xs":  # production cross sections / the reaction's
+                    sig = on(mf3)
+                    ok = sig > 0
+                    frac = {k: np.where(ok, v / np.where(ok, sig, 1), 0.0)
+                            for k, v in to.items()}
+                else:                          # MF9: yields (multiplicities) as they are
+                    frac = dict(to)
+                over = sum(frac.values())
+                over = np.where(over > 1.0, over, 1.0)
+                frac = {k: v / over for k, v in frac.items()}
+                # what the states listed don't take goes to the residual's ground state
+                rest = np.clip(1.0 - sum(frac.values()), 0.0, 1.0)
+                g = name(CHANNELS[mt].residual(f"{target.split('-')[0]}"
+                                               f"{re.sub('[^0-9]', '', target)}"))
+                if rest.max() > 1e-6:
+                    frac[g] = frac.get(g, 0.0) + rest
+            if len(frac) < 2 and not any(k[-1] in "mn" for k in frac):
+                continue                       # all to one ground state: the default residual
+            out.setdefault(target, {})[str(mt)] = {
+                "E": [float(f"{e:.6g}") for e in grid],
+                "to": {k: [float(f"{x:.5g}") for x in v] for k, v in frac.items()}}
+    return out
+
+
+SYMBOLS = ["n", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si",
+           "P", "S", "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni",
+           "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr", "Nb", "Mo",
+           "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "I", "Xe", "Cs", "Ba",
+           "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb",
+           "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po",
+           "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf",
+           "Es", "Fm", "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn"]
+
+
+def _dump(name: str, obj: dict) -> None:
+    """Gzipped JSON with no timestamp (a rebuild of the same data is the same file)."""
+    with gzip.GzipFile(OUT / name, "wb", mtime=0) as gz:
+        gz.write(json.dumps(obj, separators=(",", ":")).encode())
+
+
 def main(src: str) -> None:
     C = chains(src)
     Y = yields(src, "nfy")
     SFY = yields(src, "sfy")
-    with gzip.open(OUT / "chains.json.gz", "wt") as fh:
-        json.dump({"source": "ENDF/B-VIII.0 decay sublibrary (NNDC), read with "
-                             "bateman.endf.read_decay",
-                   "units": "hl in s; d = [daughter or SF, branching fraction]; modes "
-                            "largest branch first",
-                   "nuclides": C}, fh, separators=(",", ":"))
-    with gzip.open(OUT / "yields.json.gz", "wt") as fh:
-        json.dump({"source": "ENDF/B-VIII.0 neutron-induced (nfy) and spontaneous (sfy) "
-                             "fission product yields (NNDC), read with bateman.endf.read_nfy",
-                   "units": "energies in eV (incident neutron; 0 for spontaneous); yields "
-                            "per fission",
-                   "nuclides": Y, "spontaneous": SFY}, fh, separators=(",", ":"))
+    B = branching(src, C)
+    _dump("chains.json.gz", {
+        "source": "ENDF/B-VIII.0 decay sublibrary (NNDC), read with bateman.endf.read_decay",
+        "units": "hl in s; d = [daughter or SF, branching fraction]; modes largest branch "
+                 "first",
+        "nuclides": C})
+    _dump("yields.json.gz", {
+        "source": "ENDF/B-VIII.0 neutron-induced (nfy) and spontaneous (sfy) fission product "
+                  "yields (NNDC), read with bateman.endf.read_nfy",
+        "units": "energies in eV (incident neutron; 0 for spontaneous); yields per fission",
+        "nuclides": Y, "spontaneous": SFY})
+    _dump("branching.json.gz", {
+        "source": "ENDF/B-VIII.0 incident-neutron sublibrary (NNDC): MF=8 final states, "
+                  "MF=9 yields / MF=10 production cross sections, read with "
+                  "bateman.endf.read_products",
+        "units": "E in eV; fractions of the reaction going to each product",
+        "nuclides": B})
     print(f"{len(C)} nuclides in the chains ({sum(1 for c in C.values() if c['d'])} "
           f"radioactive), neutron-induced yields for {len(Y)} nuclides, spontaneous for "
-          f"{len(SFY)}")
+          f"{len(SFY)}; isomeric branching for {len(B)} targets")
 
 
 if __name__ == "__main__":

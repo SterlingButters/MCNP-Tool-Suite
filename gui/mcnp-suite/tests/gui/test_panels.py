@@ -416,7 +416,14 @@ def test_bateman_source_as_a_histogram(app):
     add_radionuclide(app, "Co-60")
     assert not app.visible("#dk-bins-box")                  # lines: no bins to set
     names = [t["name"] for t in app.prop("dk-plot", "figure")["data"]]
-    assert names == ["photons: 8 lines"], names
+    assert names[0] == "photons: 8 lines" and any("electron" in n for n in names), names
+    # the source keeps the particles ticked in Keep (photons, then electrons too)
+    cards = app.page.locator("#dk-cards").inner_text()
+    assert "photons" in cards and "electron" not in cards, cards
+    app.radio("dk-particles", "electrons")
+    cards = app.page.locator("#dk-cards").inner_text()
+    assert "photons" in cards and "electron" in cards, cards
+    app.radio("dk-particles", "electrons")
     app.radio("dk-spectrum", "Histogram")
     assert app.visible("#dk-bins-box")
     # binned on an energy binning of Modifiers › Binning (its bins that hold something)

@@ -150,7 +150,12 @@ SECTIONS = {
         "M card) and an F4 per cell with FM bins for every nuclide's transmuting reactions "
         "(MCNP's own continuous-energy rates); after the run, Bateman carries the materials "
         "over the step with those rates and writes the next deck. Nuclides without a "
-        "transport table stay in the inventory (saved beside the deck as .depletion.json).",
+        "transport table stay in the inventory (saved beside the deck as .depletion.json). "
+        "The history mixes irradiation (at a level) and cooling; a KCODE deck is held at a "
+        "fission power. Capture and (n,2n) to an isomer branch by the step's spectrum "
+        "(ENDF/B-VIII.0 MF9/MF10). A depleting cell in a repeated universe needs each "
+        "placement split into its own cells first (MCNP tallies such a cell over every "
+        "placement).",
     "bt-keep":
         "Keep what is there at At: as a decay source in the distribution library (its "
         "PAR / ERG spectra, WGT = the total rate if ticked; Source › Distributions › Add to "
@@ -800,18 +805,27 @@ TIPS.update({
     "dk-wgt": "Ticked: the decay source sets SDEF WGT = its total emission rate (particles/s), "
               "so every tally comes out per second of this source. Unticked: tallies are per "
               "source particle.",
-    "dk-particles": "Which emissions are source particles: photons, β⁻ / β⁺, "
-                    "spontaneous-fission neutrons … MCNP samples one particle type per "
-                    "history with the right probabilities.",
+    "dk-particles": "Which emissions the decay source starts (tick several): photons, β⁻ / "
+                    "β⁺, spontaneous-fission neutrons … MCNP samples one particle type per "
+                    "history with the right probabilities. Emissions above shows them all.",
     "bt-quantity": "What is drawn over time: activity (Bq), atoms, or mass (g).",
     "bt-sankey-min": "Flows smaller than this fraction of the largest are left out (a long "
                      "chain's are tiny next to its parent's).",
     "bt-sankey-log": "Link widths on a log scale (1 + decades above the smallest flow shown), so "
                      "narrow decay paths are visible; hovering still gives the atoms.",
-    "bt-dep-s": "The source's strength, particles per second (the SDEF is per source "
-                "particle): it sets the flux, so how fast the materials change.",
-    "bt-dep-t": "How long the source is on.",
-    "bt-dep-tu": "Unit of the irradiation time.",
+    "bt-dep-s": "A fixed-source deck: the source's strength, particles per second (the SDEF "
+                "is per source particle). A KCODE deck: the fission power, W. It sets the "
+                "flux, so how fast the materials change.",
+    "bt-dep-q": "KCODE: the energy each fission gives, MeV (about 200): the power / this is "
+                "the fission rate the flux is scaled to.",
+    "bt-dep-mats": "The materials whose cells deplete (empty: every material). The others "
+                   "keep their composition. With a power, every fissile material must "
+                   "deplete (the power counts the depleting cells' fissions).",
+    "bt-dep-unfold": "Give every placement of a universe holding a depleting material its own "
+                     "cells: copies of the universe (new universe and cell numbers) at the "
+                     "end of the cell block, its FILLs and lattice elements naming them.",
+    "bt-dep-add": "Add a period to the history: cooling after an irradiation, irradiation "
+                  "after cooling.",
     "bt-dep-go": "Open the Run tab with Depletion steps picked: the plan runs from there.",
     "bt-dep-start": "Write step 1's deck into the editor: each depleting cell gets its own "
                     "M card, and an F4 per cell with FM bins gives MCNP's reaction rates.",
@@ -820,7 +834,8 @@ TIPS.update({
     "bt-dep-next": "Read the step's reaction rates from that MCTAL, transmute every cell's "
                    "inventory over the step (Bateman, rates held), and write the next "
                    "step's deck.",
-    "run-to-bt": "Back to the Bateman tab, whose source strength and time the plan uses.",
+    "run-to-bt": "Back to the Bateman tab, whose source strength (or power) and history "
+                 "the plan uses.",
     "bt-cp": "The particle whose emitters are listed.",
     "bt-lo": "Lower end of the energy window (MeV): emissions above it count.",
     "bt-hi": "Upper end of the energy window (MeV), included; empty = no upper end.",
@@ -1353,7 +1368,16 @@ COLUMNS = {
     "dk-nucs": {"nuclide": "Radionuclide in the inventory.",
                 "amount": "How much at time 0: activity or amount, in the unit beside.",
                 "unit": "Bq, Ci, g, atoms …", "hl": "Half-life."},
-    "bt-dep-steps": {"k": "Step number: MCNP runs once per step.",
+    "bt-dep-hist": {"kind": "Irradiate (the source on, or the reactor at power) or cool "
+                            "(off: decay only).",
+                    "time": "How long the period lasts.",
+                    "unit": "Unit of the duration.",
+                    "level": "Irradiation: the source strength or power as a multiple of the "
+                             "one above (1: as given; 0.5: half)."},
+    "bt-dep-steps": {"k": "Step number: MCNP runs once per irradiation step.",
+                     "period": "The history's period it is in (cool: no transport, no run).",
+                     "k_sn": "KCODE: the S_N k-eigenvalue at the step's start.",
+                     "k_mc": "KCODE: MCNP's k of the step's run (once transmuted with it).",
                      "start": "When the step starts.", "length": "How long it is.",
                      "error": "The S_N estimate of the step's error when the start rates "
                               "are held over it (what an MCNP step does).",

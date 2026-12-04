@@ -1025,9 +1025,50 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
   Run tab's "Back to the Deterministic Solve tab" pointed at a panel that doesn't exist
   ("Deterministic Solve" is the label; the panel is "Deterministic"): fixed with the new
   "Back to the Bateman tab".
-- **Not yet**: KCODE (power normalisation, fission Q); isomeric branching of capture
-  (from the ENDF neutron sublibrary, which is in the user's zip); decay-only (cooling)
-  steps in the plan; repeated structures split per instance.
+- **Then** (same day, the user: "address those bullets"; tests with more than one cell;
+  Keep's particles multi-selectable):
+  - *History.* `Period(kind, seconds, level)`: irradiate at level × nominal, or cool. A
+    cooling period is one decay step (no transport; in the MCNP phase no tallies and no
+    run, `advance(…, None)`); h carries over between irradiation periods. UI: a table
+    (Period / Duration / Unit / Level), *Add a period* alternates irradiate / cool.
+  - *KCODE.* `Norm("power", W, q MeV)`. The plan builds the S_N problem with no fixed
+    source and runs `ordinates.eigenvalue` (new: power iteration on `solve` with the
+    fission source, warm-started from the last k and shape); the flux shape is scaled so
+    Σ_cells V Σ_i N_i σ_f,i φ · q = P × level. The MCNP phase scales MCNP's per-source
+    rates the same way from the FM MT 18 bins and the volumes, and reads k from the
+    MCTAL's KCODE block. With a materials filter, every fissile material must deplete
+    (`check_cells`). 1 MW, 30 d, U-235 core + shell: 6 steps, k ≈ 0.86, 1109 nuclides,
+    58 s.
+  - *Isomeric branching.* `tools/build_endf.py` also reads the neutron sublibrary's MF8
+    (final states), MF9 (multiplicities) and MF10 (production cross sections, as fractions
+    of MF3) → `branching.json.gz` (100 targets; MF9 used as given, the remainder to the
+    residual's ground state). `decay.branch(target, mt, bounds, group rates)` averages the
+    fractions over each group in lethargy (9 points) weighted by its rate: S_N's group
+    rates in the plan, the rate tallies' E bins (the S_N groups) in the MCNP phase. Gaps
+    in ENDF: no Ag-109 → Ag-110m (no MF9/10).
+  - *Small cells.* A region is any material cell a sample point finds (its voxels
+    weighted by the samples in it), so a plate thinner than a voxel depletes too, in the
+    flux of the voxels around it. Volumes (for the power): VOL, else 400 000 random points
+    in the mesh box (`box_volumes`, every placement its own cell): 25.6 cm³ plate → 26.4.
+  - *Materials that deplete.* `plan(materials=…)`, a multi-select (empty: all).
+  - *Repeated structures.* MCNP's F4 of a universe's cell sums its placements, so a
+    depleting cell in a universe placed more than once is refused (`check_cells`) until
+    `geometry/unfold.unfold` gives each placement its own cells: top-down from universe
+    0 in deck order; the first placement keeps the universe, later ones get a copy (new
+    universe and cell numbers, `#n` / `LIKE n BUT` inside renumbered, explicit `U=`),
+    FILL=u (its transformation kept) and lattice arrays (written out, entries equal to
+    the lattice's own universe left as they are) naming the copies, recursively. Only
+    universes holding a depleting material are split. Per-cell data cards get the new
+    cells' values; U / FILL / LAT / TRCL in the data block and per-element FILL
+    transformations are refused. `shared(text, materials)` says what would be split (the
+    UI's warning above *Split the repeated structures*). Checked with mcnpcsg's locate:
+    a 3×3 lattice placed twice → 18 distinct fuel cells.
+  - *Bateman › Keep*: the particle chips moved from Emissions to Keep ("Particles in the
+    source", several at once); Emissions shows every particle emitted.
+  - Tests: `tests/test_depletion.py` on three-cell decks (a block, a thin gas, a sub-voxel
+    plate), a lattice placed twice, a U-235 core + shell (KCODE, run when
+    `SUITE_TEST_U235` names a folder with 92235.710nc); the GUI test plans a history with
+    cooling and steps through it.
 
 ## Bateman tab (2026-12-04)
 

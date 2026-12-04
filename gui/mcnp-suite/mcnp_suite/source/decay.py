@@ -42,6 +42,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from typing import Dict, Optional
+
 import numpy as np
 
 DATA = Path(__file__).resolve().parents[2] / "data" / "decay"
@@ -79,6 +81,48 @@ def yield_data() -> dict:
         return {}
     with gzip.open(path, "rt") as fh:
         return json.load(fh)["nuclides"]
+
+
+@lru_cache(maxsize=1)
+def branching_data() -> dict:
+    """Isomeric branching of reactions (ENDF/B-VIII.0 neutron sublibrary, MF 8/9/10):
+    {target: {MT: {"E": eV, "to": {product: fractions on E}}}}."""
+    path = DATA / "branching.json.gz"
+    if not path.exists():
+        return {}
+    with gzip.open(path, "rt") as fh:
+        return json.load(fh)["nuclides"]
+
+
+def branch(target: str, mt: int, bounds_ev, group_rates) -> Optional[Dict[str, float]]:
+    """The products of ``target``'s reaction ``mt`` and their shares for a spectrum given
+    as the reaction's rate per energy group (``group_rates``, groups between ``bounds_ev``,
+    G + 1 edges in either order): each group's fractions are the tabulated ones averaged
+    over the group in lethargy, weighted by its rate. None: no branching data (all to the
+    residual's ground state)."""
+    d = branching_data().get(target, {}).get(str(mt))
+    if not d:
+        return None
+    E = np.asarray(d["E"], float)
+    b = np.sort(np.asarray(bounds_ev, float))
+    r = np.asarray(group_rates, float)
+    if b[0] > b[-1] or len(b) != len(r) + 1:
+        raise ValueError("bounds: G + 1 edges")
+    if np.asarray(bounds_ev)[0] > np.asarray(bounds_ev)[-1]:
+        r = r[::-1]                                       # (rates follow the bounds' order)
+    lo = np.log(np.maximum(b[:-1], 1e-5))
+    hi = np.log(np.maximum(b[1:], 1e-5))
+    u = np.linspace(0, 1, 9)[None, :]
+    pts = np.exp(lo[:, None] + (hi - lo)[:, None] * u)     # 9 points per group in lethargy
+    tot = r.sum()
+    if tot <= 0:
+        r, tot = np.ones_like(r), float(len(r))
+    out = {}
+    for p, f in d["to"].items():
+        fg = np.interp(np.log(pts), np.log(E), np.asarray(f, float)).mean(1)
+        out[p] = float((fg * r).sum() / tot)
+    s = sum(out.values())
+    return {p: v / s for p, v in out.items() if v > 0} if s > 0 else None
 
 
 @lru_cache(maxsize=1)

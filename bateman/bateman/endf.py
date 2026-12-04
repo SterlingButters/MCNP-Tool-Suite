@@ -184,3 +184,55 @@ def read_nfy(path):
     liso = int(_float(mf1[1][33:44])) if len(mf1) > 1 else 0   # (MF1 MT451's LISO)
     return {'nuclide': nuclides.gnds(z, a, liso), 'energies': energies or e2,
             'independent': independent, 'cumulative': cumulative}
+
+
+def read_products(path):
+    """Radioactive-product data of an incident-neutron ENDF-6 file: for each reaction (MT)
+    with final states given in MF=9 (multiplicities) or MF=10 (cross sections), its
+    states. Returns {mt: [{zap, lfs, elfs (eV), kind 'yield'|'xs', energy (eV), values}]},
+    the states in MF=8's order, then the reaction's own cross section (kind 'mf3') when
+    the file has it. MF=8 gives each state's excitation energy (ELFS); MF=9 /
+    MF=10 the yield or production cross section of each (ENDF-102, §8.3, §9, §10)."""
+    raw = Path(path).read_text().splitlines()
+
+    def section(mf, mt):
+        return [ln for ln in raw if len(ln) >= 75 and ln[70:72].strip() == str(mf)
+                and ln[72:75].strip() == str(mt)]
+
+    mts = sorted({int(ln[72:75]) for ln in raw if len(ln) >= 75 and ln[70:72].strip() in
+                  ('9', '10') and ln[72:75].strip() not in ('', '0')})
+    out = {}
+    for mt in mts:
+        elfs_of = {}
+        s8 = section(8, mt)
+        if s8:
+            c = _Cursor(s8)
+            _za, _awr, _lis, _liso, ns, no = c.cont()
+            for _ in range(ns):
+                zap, elfs, _lmf, lfs, nd6, _ = c.cont()
+                elfs_of[(int(zap), int(lfs))] = elfs
+                if no == 0 and nd6 > 0:
+                    c.values(nd6)
+        states = []
+        for mf, kind in ((9, 'yield'), (10, 'xs')):
+            s = section(mf, mt)
+            if not s:
+                continue
+            c = _Cursor(s)
+            _za, _awr, _lis, _liso, ns, _ = c.cont()
+            for _ in range(ns):
+                (_qm, _qi, izap, lfs, _nr, _np), _interp, e, y = c.tab1()
+                states.append({'zap': int(izap), 'lfs': int(lfs),
+                               'elfs': float(elfs_of.get((int(izap), int(lfs)), 0.0)),
+                               'kind': kind, 'energy': e, 'values': y})
+        if states:
+            s3 = section(3, mt)
+            xs3 = None
+            if s3:
+                c = _Cursor(s3)
+                c.cont()
+                _h, _i, e3, v3 = c.tab1()
+                xs3 = (e3, v3)
+            out[mt] = states if xs3 is None else states + [{'kind': 'mf3', 'energy': xs3[0],
+                                                             'values': xs3[1]}]
+    return out

@@ -464,3 +464,64 @@ def weight_windows(mesh, xs, sources: Sequence[T.Source], tallies: Sequence[T.Ta
         est /= src.rate
     return WeightWindows(win, adj, method, fwd, est, xs, notes)
 
+
+
+# ============================================================================ eigenvalue
+@dataclass
+class Eigen:
+    """A k-eigenvalue solve: k, the flux shape (its solution; any normalisation) and how
+    the power iteration went."""
+    k: float
+    solution: Solution
+    outers: int
+    converged: bool
+    notes: List[str] = field(default_factory=list)
+
+    def production(self) -> np.ndarray:
+        """(cells,) fission neutrons born per cm³ per unit of the flux shape."""
+        sol = self.solution
+        xs, m = sol.problem.xs, sol.problem.mesh
+        phi = sol.scalar()
+        return (xs.nu_sigma_f[m.mat] * phi.T).sum(1)
+
+
+def eigenvalue(mesh, xs, quad=None, pn: Optional[int] = None, scheme: Optional[str] = None,
+               k0: float = 1.0, phi0: Optional[np.ndarray] = None, tol_k: float = 1e-5,
+               tol_source: float = 1e-4, max_outer: int = 300, **solve_options) -> Eigen:
+    """k-eigenvalue by power iteration: each outer solves the fixed-source problem with the
+    fission source of the last flux divided by k (``solve``, fission off inside), then
+    k <- k · (new production / old). ``phi0`` / ``k0``: a guess (e.g. the last step's), which
+    cuts the outers when the problem changed little. Converged when k changes by less than
+    ``tol_k`` and the fission source by less than ``tol_source`` (largest relative change
+    where it is above 1e-6 of its maximum)."""
+    if not xs.fissile:
+        raise ValueError("no fissile material: a k-eigenvalue needs fission")
+    quad = _quad(quad)
+    vol = np.asarray(mesh.volume, float)
+    mat = np.asarray(mesh.mat)
+    nsf, chi = xs.nu_sigma_f[mat], xs.chi[mat]          # (cells, G)
+    phi = np.ones((xs.G, mesh.ncell)) if phi0 is None else np.asarray(phi0, float)
+    prod = (nsf * phi.T).sum(1)
+    if not (prod * vol).sum() > 0:
+        phi = np.ones((xs.G, mesh.ncell))
+        prod = (nsf * phi.T).sum(1)
+    k, notes = float(k0), []
+    solve_options = {**solve_options, "fission": False}
+    sol, converged, it = None, False, 0
+    for it in range(1, max_outer + 1):
+        q = (chi * prod[:, None]).T / k                 # (G, cells) per cm³
+        sol = solve(Problem(mesh, xs, quad, source=q, scheme=scheme, pn=pn), **solve_options)
+        phi = sol.scalar()
+        new = (nsf * phi.T).sum(1)
+        k_new = k * (new * vol).sum() / (prod * vol).sum()
+        a, b = new / (new * vol).sum(), prod / (prod * vol).sum()
+        big = b > 1e-6 * b.max()
+        change = float(np.max(np.abs(a[big] - b[big]) / b[big])) if big.any() else 0.0
+        dk = abs(k_new - k) / k_new
+        k, prod = k_new, new
+        if dk < tol_k and change < tol_source:
+            converged = True
+            break
+    if not converged:
+        notes.append(f"power iteration not converged in {max_outer} outers")
+    return Eigen(k, sol, it, converged, notes)

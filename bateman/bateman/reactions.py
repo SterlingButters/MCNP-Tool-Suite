@@ -39,6 +39,9 @@ FISSION = 18
 # MT -> (label, ejectiles). Summed MTs are used (103 = sum of 600-649, etc.);
 # the OpenMC backend builds them from partials when only partials are present.
 _TABLE = {
+    # (n,n') leaves the nuclide itself: a channel only where data split it over isomers
+    # (e.g. In-115 -> In-115m), when the products say so
+    4: ("(n,n')", 'n'),
     11: ('(n,2nd)', 'nnd'), 16: ('(n,2n)', 'nn'), 17: ('(n,3n)', 'nnn'),
     22: ('(n,na)', 'na'), 23: ('(n,n3a)', 'naaa'), 24: ('(n,2na)', 'nna'),
     25: ('(n,3na)', 'nnna'), 28: ('(n,np)', 'np'), 29: ('(n,n2a)', 'naa'),

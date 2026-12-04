@@ -348,8 +348,8 @@ def what_where(what, where, msrc, cadname, dmode):
                 "the result opens in that tab. ")
     elif what == "plan":
         info = ("Plans when to rerun MCNP while the deck's materials deplete: S_N solves with "
-                "the Deterministic Solve tab's mesh and groups, the source strength and time "
-                "set in the Bateman tab (Irradiate the deck); the steps open there. ")
+                "the Deterministic Solve tab's mesh and groups, the source strength (or power) "
+                "and history set in the Bateman tab (Irradiate the deck); the steps open there. ")
     return (SHOW if what == "mcnp" else HIDE), (SHOW if where == "cluster" else HIDE), info, \
         ({} if what == "mesh" else HIDE), ({} if what == "dx" else HIDE), \
         ({} if what == "plan" else HIDE)

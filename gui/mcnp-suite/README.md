@@ -237,25 +237,50 @@ Folding the panel keeps what is shown.
   no density). Data: `data/decay/README.md` (chains and fission yields from ENDF/B-VIII.0,
   emission lines from UKAEA decay_2012).
 - **Bateman › Irradiate the deck**: the deck's own materials depleted (or activated) under
-  its source. Give the **source strength** (particles/s) and the **irradiation time**;
-  **Plan the steps in the Run tab ›** opens Run with *Depletion steps*: S_N solves (the
-  Deterministic Solve tab's mesh and groups) find when to rerun MCNP. Each step is a
-  predictor (Bateman with the step's starting one-group rates per cell, nuclide and
-  reaction — what an MCNP step does) checked against a corrector (S_N again at the
-  predicted end, the start and end rates averaged); a step whose predictor errs by more
-  than 5 % on a nuclide that matters (≥ 0.1 % of its cell's interaction rate or activity)
-  is redone shorter, the next one sized from the error (×0.9 √(tol/err), 0.2–4×). The
-  steps are listed (start, length, error, the cell and nuclide that set it, the S_N flux
-  change) and plotted. Then MCNP, step by step: **Write step 1's deck** gives every
+  its source. A fixed-source deck takes the **source strength** (particles/s); a KCODE
+  deck the **fission power** (W) and the **MeV per fission** (200): the flux is scaled so
+  the depleting cells' fissions give that power. **Materials that deplete** picks whose
+  cells transmute (empty: every material; with a power, every fissile one must). The
+  **History** is a table of periods — *Irradiate* (at a **level** × the nominal strength or
+  power) or *Cool* (decay only) — each with its duration; **Add a period** appends
+  cooling after an irradiation and the reverse. **Plan the steps in the Run tab ›** opens
+  Run with *Depletion steps*: S_N solves (the Deterministic Solve tab's mesh and groups;
+  a k-eigenvalue solve for KCODE) find when to rerun MCNP. Each step is a predictor
+  (Bateman with the step's starting one-group rates per cell, nuclide and reaction — what
+  an MCNP step does) checked against a corrector (S_N again at the predicted end, the
+  start and end rates averaged); a step whose predictor errs by more than 5 % on a
+  nuclide that matters (≥ 0.1 % of its cell's interaction rate or activity) is redone
+  shorter, the next one sized from the error (×0.9 √(tol/err), 0.2–4×). A cooling period
+  is one decay step. The steps are listed (period, start, length, error, the cell and
+  nuclide that set it, the S_N flux change; k from S_N and from each MCNP run for KCODE)
+  and plotted (cooling as grey bands). Every material cell the S_N sample points find
+  is its own region — one thinner than a voxel too — with the deck's VOL or a volume
+  sampled in the mesh box. Then MCNP, step by step: **Write step 1's deck** gives every
   depleting cell its own M card (atom densities; nuclides without a transport table stay
   in the inventory only, or join their natural element's table) and an F4 per cell with
   FM bins for every nuclide's transmuting reactions (single-nuclide materials: MCNP's own
-  continuous-energy rates); run it (Run › MCNP); **Transmute to the next step** reads the
-  run's MCTAL (the newest in the deck's folder is filled in), carries each cell's
-  inventory over the step with those rates (Bateman, no corrector: MCNP is the answer)
-  and writes the next step's deck. The inventories travel in `<deck>.depletion.json`
-  beside the deck. Fixed-source problems; the flux is the source strength × MCNP's per
-  source particle results.
+  continuous-energy rates) and E bins on the S_N groups; run it (Run › MCNP); **Transmute
+  to the next step** reads the run's MCTAL (the newest in the deck's folder is filled
+  in), carries each cell's inventory over the step with those rates (Bateman, no
+  corrector: MCNP is the answer) and writes the next step's deck. A cooling step has no
+  tallies and no run: **Decay to the next step**. Capture, (n,2n) and the other
+  reactions that can end in an isomer branch by the run's spectrum in those E bins
+  (ENDF/B-VIII.0 MF9 / MF10: e.g. Am-241 → Am-242m about 10 % thermal; ENDF has no
+  branching for some, e.g. Ag-109 → Ag-110m, which then all go to the ground state). The
+  inventories travel in `<deck>.depletion.json` beside the deck.
+- **Repeated structures** (Bateman › Irradiate the deck): MCNP tallies a cell of a
+  universe over every placement of it, so a depleting cell in a universe placed more than
+  once is refused until **Split the repeated structures** gives each placement cells of
+  its own (`geometry/unfold.py`): followed down from the real world in deck order, the
+  first placement keeps the universe, each later one gets a copy (a new universe number,
+  new cell numbers from the next free thousand, `#n` and `LIKE n BUT` renumbered with it)
+  written at the end of the cell block under a comment naming where it sits (`c ----
+  universe 7: universe 1 in cell 10 [1 0 0]`); FILL=u and lattice FILL arrays (written
+  out element by element) name the copies, all the way down. Only universes holding a
+  depleting material are split. Per-cell data cards (IMP, VOL …) get the new cells'
+  values; tallies naming a split cell are reported (they now count its first placement).
+  Not done: U / FILL / LAT / TRCL in the data block, FILL arrays with a transformation
+  per element.
 - **Sources › Distributions › New, kind *within a cell***: positions spread uniformly over
   a cell, sampled the way MCNP samples the shape exactly when it is one: a ball or a
   spherical shell (`POS` + `RAD`, SP −21 2: p(r) ∝ r²), a cylinder or an annulus (RCC, or

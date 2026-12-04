@@ -472,6 +472,8 @@ def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
 
     if settings.get("source") == "arbitrary":
         sources, sdef_text = _arbitrary(settings.get("arbitrary") or {}, grid, xs, notes)
+    elif settings.get("source") == "eigenvalue":      # (KCODE: the fission source itself)
+        sources, sdef_text = [], "KCODE: k-eigenvalue"
     else:
         sources, sdef_text = _sources(text, grid, xs, cell_of, particle, notes)
     tallies = _tallies(text, grid, xs, cell_of, model, settings.get("tallies") or [],

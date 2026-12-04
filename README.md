@@ -178,10 +178,14 @@ microscopic and macroscopic cross sections from your ACE tables.
   particle in an energy window, with the starting nuclides they came from. Kept as a decay
   source in the distribution library (written to the SDEF as `PAR` and `ERG`, optionally
   with `WGT` set to the emission rate so tallies come out per second) or as a new material
-  with the composition at that time. **Irradiate the deck** depletes or activates the
-  deck's own materials under its source: S_N solves plan when to rerun MCNP (a
-  predictor–corrector keeps each step's error under 5 %), then each MCNP run's reaction
-  rates (FM tallies the suite adds) transmute the materials into the next step's deck.
+  with the composition at that time, its particles picked (several at once). **Irradiate
+  the deck** depletes or activates the deck's own materials through a history of
+  irradiation (a fixed source at a strength, or KCODE at a fission power) and cooling:
+  S_N solves plan when to rerun MCNP (a predictor–corrector keeps each step's error under
+  5 %), then each MCNP run's reaction rates (FM tallies the suite adds, with E bins for
+  isomeric branching from ENDF/B-VIII.0) transmute the materials into the next step's
+  deck. Repeated structures are first split so each placement of a universe depletes on
+  its own.
 
   ![The Bateman tab: Co-60, Cs-137 and Ra-226 over ten years](docs/screenshots/bateman.png)
 - **Arbitrary sources**: any joint distribution written as variables (independent PDFs or
