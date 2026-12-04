@@ -11,9 +11,11 @@ incident-neutron files (n-…; only their MF 1, 8, 9 and 10 are read). Only thos
 FissionProductYields, MIT).
 
 Writes data/decay/chains.json.gz (half-life, decay modes, daughters and branchings of
-every nuclide in the decay sublibrary) and data/decay/yields.json.gz (independent and
+every nuclide in the decay sublibrary), data/decay/yields.json.gz (independent and
 cumulative yields per fissioning nuclide: neutron-induced per incident energy, and
-spontaneous).
+spontaneous), data/decay/branching.json.gz (isomeric branching of neutron reactions) and
+data/decay/states.json.gz (each state's excitation energy, spin and parity, decay-mode Q
+values and mean decay energies). ``--states <folder>`` rebuilds only the last.
 
 Choices, as OpenMC's chain builder makes them:
 * the daughter of each mode follows its RTYP sequence (beta- then n: A-1, Z+1 …) and the
@@ -99,6 +101,24 @@ def chains(src: str) -> dict:
                 d[key] = d.get(key, 0.0) + br
         out[n] = {"hl": hl, "d": [[k, v] for k, v in d.items()],
                   "modes": list(dict.fromkeys(modes))}
+    return out
+
+
+def states(src: str) -> dict:
+    """Each nuclide's state: excitation energy above its ground state (eV), spin and parity
+    (None: not given), each decay mode's Q value (eV) and branching, and the mean energies
+    per decay (eV: light particles, electromagnetic, heavy)."""
+    out = {}
+    for f in files(src, "dec"):
+        r = read_decay(f)
+        n = name(r["nuclide"])
+        if not n:
+            continue
+        q = [[" ".join(SYMBOL.get(s_, s_) for s_ in seq), qv, br]
+             for (seq, _d, br), qv in zip(r["modes"], r["mode_q"]) if br > 0]
+        out[n] = {"e": r["excitation"], "j": r["spin"], "p": r["parity"],
+                  "q": sorted(q, key=lambda x: -x[2]),
+                  "E": [round(v, 6) for v in r["mean_energies"]]}
     return out
 
 
@@ -231,10 +251,27 @@ def main(src: str) -> None:
                   "bateman.endf.read_products",
         "units": "E in eV; fractions of the reaction going to each product",
         "nuclides": B})
+    _dump("states.json.gz", {
+        "source": "ENDF/B-VIII.0 decay sublibrary (NNDC): MF1 ELIS, MF8 MT457 SPI / PAR, "
+                  "decay-mode Q values and mean decay energies, read with "
+                  "bateman.endf.read_decay",
+        "units": "e (excitation above the ground state), q (Q of each mode) and E (mean "
+                 "energies per decay: light, electromagnetic, heavy) in eV; j spin, p parity",
+        "nuclides": states(src)})
     print(f"{len(C)} nuclides in the chains ({sum(1 for c in C.values() if c['d'])} "
           f"radioactive), neutron-induced yields for {len(Y)} nuclides, spontaneous for "
           f"{len(SFY)}; isomeric branching for {len(B)} targets")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if sys.argv[1:2] == ["--states"]:            # (only the states, from the decay files)
+        _dump("states.json.gz", {
+            "source": "ENDF/B-VIII.0 decay sublibrary (NNDC): MF1 ELIS, MF8 MT457 SPI / "
+                      "PAR, decay-mode Q values and mean decay energies, read with "
+                      "bateman.endf.read_decay",
+            "units": "e (excitation above the ground state), q (Q of each mode) and E "
+                     "(mean energies per decay: light, electromagnetic, heavy) in eV; j "
+                     "spin, p parity",
+            "nuclides": states(sys.argv[2])})
+    else:
+        main(sys.argv[1])

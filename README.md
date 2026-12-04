@@ -18,8 +18,10 @@ never disagree.
   cores; transformations; axial zones. CAD files convert to MCNP CSG and back, or into
   tetrahedral meshes for MCNP's unstructured-mesh geometry.
 - **Check geometry**: overlaps and gaps found by ray tracing, with cell volumes.
-- **Materials and cross sections**: the PNNL-15870 material compendium, an xsdir reader
-  that says which tables load, cross-section plots from your ACE data, a chart of nuclides.
+- **Materials and nuclear data**: the PNNL-15870 material compendium, an xsdir reader
+  that says which tables load, and a Data tab around a chart of nuclides: new materials,
+  cross-section plots from your ACE data, decay, reaction Q values and thresholds, isomer
+  levels and branching, fission yields — of any nuclide or of the deck's cells.
 - **Sources and tallies**: SDEF distributions from equations, uniform sampling in any
   cell, decay sources from a Bateman tab (any inventory, decayed and looked at any time),
   arbitrary sources written as MCNP surface-source files; tallies with binnings, multipliers, dose responses and a units
@@ -159,9 +161,12 @@ surfaces.
 
 The deck's materials as a table; per nuclide the table that will load (MCNP's rules:
 MX, M-card libraries, xLIB, xsdir order) and atom / weight fractions. The PNNL-15870 Rev. 2
-compendium (411 materials) to add from, a chart of nuclides to make new materials (with
-decay), bulk assignment of materials to cells, S(α,β) suggestions, and plots of
-microscopic and macroscopic cross sections from your ACE tables.
+compendium (411 materials) to add from, bulk assignment of materials to cells and S(α,β)
+suggestions. The **Data** tab holds the chart of nuclides: build a new material from it,
+or pick deck cells to see their nuclides; plot microscopic and macroscopic cross sections
+from your ACE tables; and look up any nuclide's decay (modes, Q values, emissions),
+neutron reactions (products, Q from AME2020 masses, thresholds, σ), excited states,
+isomeric branching (and where ENDF/B-VIII.0 has none) and fission yields.
 
 ### Sources
 

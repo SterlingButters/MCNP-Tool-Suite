@@ -1,14 +1,15 @@
-"""The cross-section explorer (Materials tab): what the ticked cells are made of.
+"""The cross-section explorer (Data tab): what the material or the cells are made of.
 
-Which materials: the cells ticked in Cell assignments, each material at the density of
-its cells (a material used at two densities is two curves), so the macroscopic Σ / mean
-free path λ is the one the problem sees.
+Which materials: in New material mode, the material being built (at the density given here,
+for Σ and λ; without one, σ only); in Deck cells mode, the picked cells' materials, each
+at the density of its cells (a material used at two densities is two curves), so the
+macroscopic Σ / mean free path λ is the one the problem sees.
 
-Which nuclides: the Nuclides picker, in the explorer. It lists the constituents of the
-plotted materials (one entry per cross-section table: the same table is the same σ in
-any material), ordered by their share of a material's total Σ (averaged over lethargy),
-and starts with the few that make most of it (per material: the largest, until 80 % or
-four); add or remove any.
+Which nuclides: the Nuclides picker. It lists the constituents of the plotted materials (one
+entry per cross-section table: the same table is the same σ in any material), ordered by
+their share of a material's total Σ (averaged over lethargy). A new material plots all of
+its nuclides; cells start with the few that make most of each material's Σ (the largest,
+until 80 % or four) and the "Data for" nuclide; add or remove any.
 
 Line styles (one per reaction) are keyed under the reaction toggles; the figure's own
 legend lists the nuclides by element and the materials, and a click hides one.
@@ -19,14 +20,17 @@ from typing import Dict, List, Tuple
 
 from dash import Input, Output, State, callback, dcc, html, no_update
 
+from .. import deck
+from ..source import decay
+
 from ..nucdata import ace, resolve, xsdir, xsview
 from ..nucdata.elements import symbol
 from ..ui import plots
 from ..ui import widgets
-from ..ui.widgets import GRAPH_CONFIG, HIDE, SHOW
+from ..ui.widgets import GRAPH_CONFIG, HIDE, SHOW, num
 from .parameterization import deck_model
 
-VIEW = "view-Materials"            # the Materials tab's view (app.py)
+VIEW = "view-Data"                 # the Data tab's view (app.py)
 
 SECONDARY = [{"label": "Σ macroscopic", "value": "sigma"},
              {"label": "λ mean free path", "value": "mfp"}]
@@ -49,7 +53,7 @@ def line_key(reactions) -> html.Div:
 
 
 def section():
-    """The Cross sections section of the Materials tab."""
+    """The Cross sections section of the Data tab."""
     def block(kind, title, reactions):
         return html.Div([
             html.Div([html.Div(title, className="subhead"),
@@ -71,12 +75,15 @@ def section():
             html.Span("Right axis", className="muted"),
             dcc.RadioItems(id="xs-secondary", options=SECONDARY, value="sigma",
                            inline=True, className="segmented"),
-        ], className="row controls"),
+            html.Span([html.Span("Density (g/cm³)", className="muted"),
+                       num("da-rho", None, "for Σ, λ", "110px", min=0)],
+                      id="da-rho-box", className="row", style=HIDE),
+        ], className="row wrap controls"),
         block("n", "Neutron", ace.NEUTRON_REACTIONS),
         block("p", "Photon", ace.PHOTON_REACTIONS),
         html.Div(id="xs-notes", className="hint"),
         dcc.Store(id="xs-plotted"),
-        id="xs-section", style=HIDE, className="xs-explorer")
+        id="xs-section")
 
 
 # ============================================================================ model
@@ -141,10 +148,9 @@ def choices(model: dict, xs, entries: List[dict]) -> Tuple[list, Dict[tuple, lis
     without neutrons, the element ("Z26")."""
     best: Dict[str, Tuple[float, str, list]] = {}
     tops: Dict[tuple, list] = {}
+    zas: Dict[str, int] = {}
     for e in entries:
         leaves, N, cn, cp = curves(model, xs, e)
-        if N is None:
-            continue
         items = []
         if cn is not None:
             ids = {l.id: (l, i) for i, l in enumerate(leaves)}
@@ -152,11 +158,13 @@ def choices(model: dict, xs, entries: List[dict]) -> Tuple[list, Dict[tuple, lis
                 l, i = ids[lid]
                 k = xsview.neutron_key(l)
                 if k:
-                    items.append((k, float(N[i]), d, label))
+                    items.append((k, float(N[i]) if N is not None else 1.0, d, label))
+                    zas[k] = l.za
         elif cp is not None:
             NZ: Dict[str, float] = {}
             for i, l in enumerate(leaves):
-                NZ[f"Z{l.za // 1000}"] = NZ.get(f"Z{l.za // 1000}", 0.0) + float(N[i])
+                NZ[f"Z{l.za // 1000}"] = NZ.get(f"Z{l.za // 1000}", 0.0) + (
+                    float(N[i]) if N is not None else l.atom_frac)
             items = [(zid, NZ.get(zid, 0.0), d, label) for zid, label, d in cp.micro]
         share = xsview.shares([(k, n, d) for k, n, d, _ in items], loglog=cn is None)
         ranked = sorted(items, key=lambda it: -share.get(it[0], 0.0))
@@ -181,40 +189,107 @@ def choices(model: dict, xs, entries: List[dict]) -> Tuple[list, Dict[tuple, lis
         where = ", ".join(dict.fromkeys(mats))
         opts.append({"label": f"{name} · {100 * s:.3g} % of Σ in {where}", "value": k,
                      "search": f"{name} {k} {where}"})
-    return opts, tops
+    return opts, tops, zas
+
+
+# ============================================================================ the material
+def material_text(rows, basis: str, rho, mode_line: str):
+    """(a one-cell deck holding the new material as M1, at ``rho`` g/cm³ when given; whether
+    every nuclide has a fraction — without, each counts the same: σ only, no Σ)."""
+    from ..materials import matdb
+    parts, complete = [], True
+    for r in rows or []:
+        n = decay.nuclide((r.get("nuclide") or "").strip())
+        if not n:
+            continue
+        f = r.get("f")
+        try:
+            f = float(f) if f not in (None, "") and float(f) > 0 else None
+        except (TypeError, ValueError):
+            f = None
+        complete = complete and f is not None
+        parts.append((n, f))
+    if not parts:
+        raise ValueError("no nuclides")
+    if complete:
+        comp = matdb.decay_composition(parts, basis or "a", 0)
+    else:
+        comp = [{"zaid": matdb.zaid_of(n), "a": 1.0 / len(parts)} for n, _f in parts]
+    rho_txt = f"-{float(rho):g}" if rho not in (None, "") and float(rho) > 0 else "-1"
+    card = ["m1"] + [f"     {r['zaid']} {r['a']:.6e}" for r in comp]
+    return "\n".join(["new material", f"1 1 {rho_txt} -1", "2 0 1", "", "1 so 1", "",
+                      mode_line] + card) + "\n", complete
+
+
+def _mode_line(text: str) -> str:
+    m = deck.parse(text or "").get("mode") or ["n"]
+    return "mode " + " ".join(m)
+
+
+def _focus_za(n: str) -> int | None:
+    from ..nucdata import nuclide_data
+    try:
+        Z, A, iso = nuclide_data.za(n)
+    except (AttributeError, ValueError):
+        return None
+    return Z * 1000 + A + {"": 0, "m": 400, "n": 500}.get(iso, 400)
 
 
 # ============================================================================ callbacks
 @callback(Output("xs-nuclides", "options"), Output("xs-nuclides", "value"),
           Output("xs-plotted", "data"), Output("xs-hint", "children"),
-          Output("xs-section", "style"),
-          Input("ca-table", "selected_rows"), Input("ca-table", "data"),
-          State("editor", "value"), State("study-preview", "value"), Input("xsdir-key", "data"),
-          State("xs-nuclides", "value"), State("xs-plotted", "data"), Input(VIEW, "data"), prevent_initial_call=True)
-def xs_choose(sel_rows, rows, text_, preview_, key, picked, before, _view):
-    """The nuclides of the selected cells' materials to plot."""
-    model = deck_model(text_, preview_)
-    if not (model or {}).get("materials"):
-        return [], [], [], None, HIDE
-    cells = [rows[i]["cell"] for i in sel_rows or [] if i < len(rows or [])]
-    entries = plotted(model, cells)
+          Output("xs-section", "style"), Output("da-rho-box", "style"),
+          Input("da-mode", "value"), Input("da-parts", "data"), Input("da-basis", "value"),
+          Input("da-rho", "value"), Input("da-cells", "value"), Input("da-focus", "value"),
+          Input("xsdir-key", "data"), Input(VIEW, "data"),
+          State("editor", "value"), State("study-preview", "value"),
+          State("xs-nuclides", "value"), State("xs-plotted", "data"), prevent_initial_call=True)
+def xs_choose(mode, prows, basis, rho, cells, focus, key, _view, text_, preview_, picked,
+              before):
+    """The materials to plot (the new one, or the picked cells') and their nuclides."""
+    rho_box = SHOW if mode != "cells" else HIDE
+    synth = None
+    if mode != "cells":
+        if not any((r.get("nuclide") or "").strip() for r in prows or []):
+            return [], [], None, "Add nuclides (chart or table) to plot their σ.", SHOW, rho_box
+        try:
+            synth, complete = material_text(prows, basis, rho, _mode_line(text_))
+        except (ValueError, KeyError) as e:
+            return [], [], None, f"✕ {e}", SHOW, rho_box
+        model = deck.parse(synth)
+        has_rho = complete and rho not in (None, "") and float(rho) > 0
+        entries = [{"mat": 1, "rho": -float(rho) if has_rho else None, "cells": [1]}]
+    else:
+        model = deck_model(text_, preview_)
+        entries = plotted(model, cells)
     if key is None:
-        return [], [], entries, ("Load an xsdir (Cross-section data, above) to plot "
-                                 "cross sections."), SHOW
+        return [], [], None, ("Load an xsdir (Materials › Nuclear data) to plot cross "
+                              "sections."), SHOW, rho_box
     if not entries:
-        hint = ("Tick cells in Cell assignments: their materials are plotted at their "
-                "cells' densities." if not cells else
-                "The ticked cells are void: tick cells with a material.")
-        return [], [], entries, hint, SHOW
+        hint = ("Pick cells in Constituents: their materials are plotted at their cells' "
+                "densities." if not cells else "The picked cells are void.")
+        return [], [], None, hint, SHOW, rho_box
     xs = _xs(model, key)
-    opts, tops = choices(model, xs, entries)
+    opts, tops, zas = choices(model, xs, entries)
     valid = {o["value"] for o in opts}
-    old = {(b["mat"], b["rho"]) for b in before or []}
-    value = [k for k in picked or [] if k in valid]
-    for e in entries:                        # a newly plotted material: its top ones
-        if (e["mat"], e["rho"]) not in old:
-            value += [k for k in tops.get((e["mat"], e["rho"]), []) if k not in value]
-    return opts, value, entries, None, SHOW
+    if mode != "cells":
+        value = [o["value"] for o in opts][:12]
+    else:
+        prev = (before or {}).get("entries") or []
+        old = {(b["mat"], b["rho"]) for b in prev}
+        value = [k for k in picked or [] if k in valid]
+        for e in entries:                      # a newly plotted material: its top ones
+            if (e["mat"], e["rho"]) not in old:
+                value += [k for k in tops.get((e["mat"], e["rho"]), []) if k not in value]
+        fz = _focus_za(focus) if focus else None
+        value += [k for k, z in zas.items() if z == fz and k not in value]
+    hint = None
+    if mode != "cells":
+        if not complete:
+            hint = "σ of the material's nuclides; give each a fraction for its Σ."
+        elif rho in (None, ""):
+            hint = "σ of the material's nuclides; give a density for its Σ and mean free path."
+    return opts, value, {"entries": entries, "synth": synth}, hint, SHOW, rho_box
 
 
 @callback(Output("xs-n-block", "style"), Output("xs-n-plot", "figure"),
@@ -223,10 +298,13 @@ def xs_choose(sel_rows, rows, text_, preview_, key, picked, before, _view):
           Input("xs-plotted", "data"), Input("xs-nuclides", "value"),
           Input("xs-n-reactions", "value"), Input("xs-p-reactions", "value"),
           Input("xs-secondary", "value"),
-          State("editor", "value"), State("study-preview", "value"), State("xsdir-key", "data"), prevent_initial_call=True)
-def xs_draw(entries, picked, n_rx, p_rx, secondary, text_, preview_, key):
+          State("editor", "value"), State("study-preview", "value"), State("xsdir-key", "data"),
+          prevent_initial_call=True)
+def xs_draw(plotted_, picked, n_rx, p_rx, secondary, text_, preview_, key):
     """The picked nuclides' cross sections (neutron and photon)."""
-    model = deck_model(text_, preview_)
+    entries = (plotted_ or {}).get("entries")
+    synth = (plotted_ or {}).get("synth")
+    model = deck.parse(synth) if synth else deck_model(text_, preview_)
     if not entries or key is None or not model:
         return HIDE, no_update, HIDE, no_update, None
     xs = _xs(model, key)
@@ -239,8 +317,8 @@ def xs_draw(entries, picked, n_rx, p_rx, secondary, text_, preview_, key):
     picked_Z = set()
     for e in entries:
         leaves, N, cn, cp = curves(model, xs, e)
-        label = _label(e, many[e["mat"]] > 1)
-        if N is None:
+        label = ("new material", "") if synth else _label(e, many[e["mat"]] > 1)
+        if N is None and not synth:
             notes.append(f"M{e['mat']}: no density, so no macroscopic curves")
         by_id = {l.id: l for l in leaves}
         if cn is not None:
@@ -252,7 +330,8 @@ def xs_draw(entries, picked, n_rx, p_rx, secondary, text_, preview_, key):
                     picked_Z.add(f"Z{by_id[lid].za // 1000}")
             if cn.macro is not None and N is not None:
                 n_macro.append((label, cn.macro))
-            notes += [f"M{e['mat']}: {n}" for n in cn.notes]
+            notes += [f"{'new material' if synth else 'M' + str(e['mat'])}: {n}"
+                      for n in cn.notes]
         if cp is not None:
             for zid, lab, d in cp.micro:
                 if zid in picked or zid in picked_Z:
@@ -260,7 +339,8 @@ def xs_draw(entries, picked, n_rx, p_rx, secondary, text_, preview_, key):
                     groups[zid] = lab
             if cp.macro is not None and N is not None:
                 p_macro.append((label, cp.macro))
-            notes += [f"M{e['mat']}: {n}" for n in cp.notes]
+            notes += [f"{'new material' if synth else 'M' + str(e['mat'])}: {n}"
+                      for n in cp.notes]
     rev = "xs:" + ",".join(f"{e['mat']}@{e['rho']}" for e in entries)
     n_style, n_fig, p_style, p_fig = HIDE, no_update, HIDE, no_update
     if _neutron(model):

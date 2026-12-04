@@ -188,9 +188,10 @@ def test_deck_material_view(app):
     assert app.prop("mat-select", "data") == 1
     assert [r["id"] for r in rows(app, "mat-list")] == [1]
     assert rows(app, "mat-list")[0]["used"] == "0.998207"
-    # the nuclide table has Weight % and filters; the explorer has its own heading
+    # the nuclide table has Weight % and filters; the explorer is in the Data tab
     cols = [c["id"] for c in app.prop("iso-table", "columns")]
     assert "wt_pct" in cols and app.prop("iso-table", "filter_action") == "native"
+    app.tab("Data")
     assert "Cross-section explorer" in app.page.locator("#xs-section h3").text_content()
 
 

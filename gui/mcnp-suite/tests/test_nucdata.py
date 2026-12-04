@@ -186,10 +186,11 @@ def test_xs_figure_structure(xs):
 
 
 def test_shares_and_choices(xs):
-    from mcnp_suite.tabs import materials_xs
+    from mcnp_suite.tabs import data_xs
     model = deck.parse(BREAK)
     entries = [{"mat": 1, "rho": -1.0, "cells": [1]}]
-    opts, tops = materials_xs.choices(model, xs, entries)
+    opts, tops, zas = data_xs.choices(model, xs, entries)
+    assert zas["1001.80c"] == 1001
     assert [o["value"] for o in opts][:2] == ["1001.80c", "8016.80c"]       # H has most of Σ
     assert "% of Σ in M1" in opts[0]["label"]
     assert tops[(1, -1.0)][0] == "1001.80c"

@@ -95,30 +95,41 @@ def read_decay(path):
     """Parse one ENDF-6 decay file.
 
     Returns a dict with keys: nuclide, half_life [s] (inf if stable), modes
-    [(modes, daughter, branching)], lines [(E eV, photons/decay, kind)],
-    continua [(kind, E eV, density per decay per eV, interpolation)] and
-    positrons_per_decay.
+    [(modes, daughter, branching)], mode_q [Q eV of each mode], lines [(E eV,
+    photons/decay, kind)], continua [(kind, E eV, density per decay per eV,
+    interpolation)], positrons_per_decay, excitation (the state's energy above the
+    ground state, eV: MF1 ELIS), spin and parity (None when not given) and
+    mean_energies (eV per decay: light particles, electromagnetic, heavy).
     """
     raw = Path(path).read_text().splitlines()
     lines = [ln for ln in raw if len(ln) >= 75 and ln[70:72].strip() == '8'
              and ln[72:75].strip() == '457']
     if not lines:
         raise ValueError(f'{path}: no MF=8 MT=457 section')
+    head = [ln for ln in raw if len(ln) >= 75 and ln[70:72].strip() == '1'
+            and ln[72:75].strip() == '451']
     c = _Cursor(lines)
     za, _awr, _lis, liso, nst, nsp = c.cont()
     z, a = divmod(int(za), 1000)
     name = nuclides.gnds(z, a, liso)
-    out = {'nuclide': name, 'half_life': math.inf, 'modes': [], 'lines': [],
-           'continua': [], 'positrons_per_decay': 0.0}
+    out = {'nuclide': name, 'half_life': math.inf, 'modes': [], 'mode_q': [],
+           'lines': [], 'continua': [], 'positrons_per_decay': 0.0,
+           'excitation': _float(head[1][:11]) if len(head) > 1 else 0.0,
+           'spin': None, 'parity': None, 'mean_energies': (0.0, 0.0, 0.0)}
+    (half_life, *_), ev = c.list_record()
+    if len(ev) >= 6:
+        out['mean_energies'] = (ev[0], ev[2], ev[4])
+    (spi, par, *_), vals = c.list_record()
+    if spi >= 0 and not (nst == 1 and spi == 0 and par == 0):
+        out['spin'], out['parity'] = spi, (1 if par >= 0 else -1)
     if nst == 1:
         return out
-    (half_life, *_), _ = c.list_record()
     out['half_life'] = half_life if half_life > 0 else 0.0
-    _, vals = c.list_record()
     for k in range(len(vals) // 6):
-        rtyp, rfs, _q, _dq, br, _dbr = vals[6 * k:6 * k + 6]
+        rtyp, rfs, q, _dq, br, _dbr = vals[6 * k:6 * k + 6]
         modes = decay_modes(rtyp)
         out['modes'].append((tuple(modes), _daughter(z, a, modes, int(rfs)), br))
+        out['mode_q'].append(q)
     for _ in range(nsp):
         (_, styp, lcon, _, _, ner), sv = c.list_record()
         kind = _RADIATION.get(int(styp), f'type{styp}')

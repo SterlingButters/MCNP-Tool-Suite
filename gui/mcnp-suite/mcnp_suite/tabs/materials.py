@@ -13,7 +13,7 @@ from ..deck import cardio
 from ..nucdata import resolve, thermal, xsdir, xsview
 from ..nucdata.elements import symbol
 from ..ui.widgets import HIDE, MISSING, SHOW, TABLE_STYLE, card_preview, section, table
-from . import materials_burn, materials_cells, materials_new, materials_xs
+from . import materials_burn, materials_cells
 from .parameterization import deck_model
 
 TAB = "Materials"
@@ -104,12 +104,11 @@ def material_library_section():
                             title="Write the ticked library materials as the deck's next M "
                                   "cards"),
             ], className="lib-acts"),
-            html.Button("New material", id="nm-new", className="lib-new",
-                        title="Your own material from nuclides on the chart of nuclides, "
-                              "optionally decayed for a time"),
+            html.Button("New material ›", id="nm-new", className="lib-new",
+                        title="Build your own material from the chart of nuclides in the "
+                              "Data tab"),
         ], className="lib-actions"),
         html.Div(id="lib-msg", className="muted status-line"),
-        materials_new.editor(),
         dcc.Store(id="lib-sel"), dcc.Store(id="lib-version", data=0),
     )
 
@@ -160,8 +159,8 @@ def panel():
                                   {"if": {"filter_query": "{origin} = natural", "column_id": "label"},
                                    "paddingLeft": "22px"}]),
                         html.Div("Neutron tables are picked per nuclide (the ZAID's suffix on "
-                                 "the M card). Cross sections are plotted in the explorer below, "
-                                 "for the cells ticked in Cell assignments.", className="hint"),
+                                 "the M card). Cross sections are plotted in the Data tab "
+                                 "(Cell assignments › View in Data).", className="hint"),
                     ], id="iso-block", style=HIDE)], className="lib-body"),
                 ], className="lib-right"),
             ], className="lib-split lib-align"),
@@ -195,7 +194,6 @@ def panel():
             dcc.Store(id="mat-select"),
         ),
         materials_cells.section(),
-        materials_xs.section(),
         materials_burn.section(),                 # (depletion last: it uses all of the above)
         dcc.Store(id="xsdir-key"),                    # the loaded xsdir: {path, n}
     ], id=f"panel-{TAB}", className="panel")

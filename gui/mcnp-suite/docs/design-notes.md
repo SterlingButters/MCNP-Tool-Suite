@@ -1070,6 +1070,51 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
     `SUITE_TEST_U235` names a folder with 92235.710nc); the GUI test plans a history with
     cooling and steps through it.
 
+## Data tab; one control height; isomer gaps in the interface (2026-12-04)
+
+The user: the chart of radionuclides gets a tab of its own, "Data": the cross-section
+explorer moves there; new materials are built there (Add to library); a chart click adds the
+nuclide to the material's constituents and plots it; the explorer picks deck cells itself
+(their constituents read-only, by cell, highlighted on the chart, macroscopic Σ / mean free
+paths plotted); Cell assignments gets a button to it. Sections for decay, cross sections,
+yields …, all driven by the chart's selection (or the cells'); later added: excited states
+(isomer levels) and Reactions with Q values. Also: every button, dropdown, chip and input
+box the same height; the isomer limitation said in the interface.
+
+- **Modes** (a segmented switch, the user's pick): *New material* (editable Constituents,
+  chart clicks add) and *Deck cells* (a cells picker, read-only Constituents grouped by
+  cell: the cell and material on each cell's first row, a rule above it). "Data for" is
+  the one nuclide the per-nuclide sections show: the last clicked on the chart or in the
+  table (filled on the chart; the selection outlined). One table per mode, shown by mode,
+  rather than one table changing its columns and editability.
+- **Moved, not copied**: Materials › New material (its form and `materials_new.py`) and the
+  explorer (`materials_xs.py` → `data_xs.py`) are gone from Materials; the library's "New
+  material ›" and Cell assignments' "View in Data ›" navigate (the latter sends the ticked
+  cells, with the dropdown's options in the same callback so Dash 4 keeps the value).
+- **Explorer on a new material**: a one-cell deck holding it as M1 (`material_text`) is read
+  like any deck's, so the explorer's machinery is unchanged; σ only until every nuclide has
+  a fraction and a density is given (then its Σ / λ as "new material").
+- **Data** (`nucdata/nuclide_data.py`, no Dash): `bateman.endf.read_decay` now also returns
+  ELIS (MF1 MT451), spin / parity and each mode's Q (MF8 MT457) and the mean decay energies;
+  `tools/build_endf.py --states` writes them to `states.json.gz` (3820 states). Reaction Q
+  from AME2020 atomic masses (+ ELIS for an isomer), lab threshold −Q (Σm_i + Σm_f) /
+  2 m_target (relativistic); checked: Li-6(n,t) 4.7835, Fe-56(n,p) −2.913 / 2.966 MeV,
+  B-10(n,α) 2.790, D(d,n) 3.269. σ at 0.0253 eV / 14 MeV from the loaded table's MT
+  blocks. Branching from `branching.json.gz`; **gaps**: capture, (n,2n), (n,p), (n,α),
+  (n,np), (n,3n) to a residual with an isomer living ≥ 1 min that ENDF gives no MF9/10
+  for (Co-59 (n,γ) → Co-60m, Ag-109 (n,γ) → Ag-110m …). Fission yields: chain yields
+  (independent summed over Z per A) per incident energy, the largest cumulative ones.
+- **Isomer gaps in the interface**: Bateman › Irradiate the deck says it in its hint, the
+  plan's notes list the deck's depleting nuclides' gaps, Data › Isomer branching shows any
+  nuclide's (and Reactions' Isomers column).
+- **One control height** (`--ctl-h`, 34 px; style.css's last block): buttons, Dash 4 text
+  and number boxes, dropdowns, segmented controls, chips. Dash 4 draws dcc.Input as a
+  bordered container around a bordered input (the container 38 px, the input 36: two
+  boxes); the container is now the box and the input borderless inside it (focus and the
+  invalid mark on the container). Measured over every panel: buttons 29 → 34, boxes
+  34 / 36 / 38 → 34, dropdowns 34 / 36 → 34, segmented 29 → 34, chips 25 → 34 (table
+  filter boxes are the tables' own).
+
 ## Bateman tab (2026-12-04)
 
 The user: Bateman solves get their own tab on the rail; every decay-source mechanic moves

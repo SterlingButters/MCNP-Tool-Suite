@@ -548,6 +548,11 @@ def plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[P
     regions, notes = initial_regions(text, b0, xs_dir, materials)
     if not regions:
         raise ValueError("no material cell is found by the S_N mesh's sample points")
+    from ..nucdata.nuclide_data import gap_text
+    gap = gap_text(sorted({n for r in regions for n in r.atoms},
+                          key=lambda n: decay.nuclide_za(n)))
+    if gap:
+        notes.append(gap + " (Data › Isomer branching)")
     numbers = material_numbers(text, [r.cell for r in regions])
     samples = b0.samples
     out = Plan(end=float(sum(p.seconds for p in history)), norm=asdict(norm), tol=tol,

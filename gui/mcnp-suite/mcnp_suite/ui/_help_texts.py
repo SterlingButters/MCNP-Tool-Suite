@@ -102,8 +102,37 @@ SECTIONS = {
         "Microscopic cross sections σ (barns) per nuclide and the material's "
         "macroscopic Σ = Σᵢ Nᵢ σᵢ (1/cm) — the probability per cm of an interaction — "
         "or its inverse, the mean free path λ = 1/Σ (cm). Read from the ACE tables the "
-        "xsdir points to, for the materials ticked in Cell assignments (one curve per "
-        "material and density).",
+        "xsdir points to: for the new material (at the density given here) or for the "
+        "picked cells' materials (one curve per material and density).",
+    "da-chart-section":
+        "The chart of nuclides (Z up, N across): every nuclide with ENDF/B-VIII.0 decay data, "
+        "the stable ones and, past roentgenium, AME2020's. New material: a click adds the "
+        "nuclide to the material. Deck cells: the picked cells' nuclides are outlined. The "
+        "nuclide the views below show is \"Data for\" (the last clicked, on the chart or "
+        "in Constituents).",
+    "da-constituents":
+        "New material: the nuclides of the material being built and their fractions, added "
+        "to the material library at the bottom. Deck cells: the picked cells' materials, "
+        "nuclide by nuclide (read only; each cell's rows together).",
+    "da-decay-section":
+        "How the nuclide decays: half-life, spin and parity, each mode's branching, daughter "
+        "and Q value, the mean energy per decay carried by light particles, photons and "
+        "heavy particles, and what one decay emits.",
+    "da-rx-section":
+        "Neutron reactions on the nuclide: the product, Q from atomic masses, the threshold, "
+        "whether ENDF splits the product over its isomers, and the loaded table's σ. The "
+        "calculator gives Q and the threshold of any reaction you write.",
+    "da-levels-section":
+        "The ground state and isomers (long-lived excited states) of the nuclide's A and Z: "
+        "energy, spin and parity, half-life and how each decays (IT: to the state below).",
+    "da-branch-section":
+        "Isomeric branching: which state of the residual a reaction leaves (e.g. Am-241 "
+        "capture: Am-242 or Am-242m), by incident energy. Where ENDF/B-VIII.0 has no data "
+        "everything goes to the ground state — here and in the depletion.",
+    "da-yields-section":
+        "Fission product yields of the nuclide: the chain yield of each mass number and the "
+        "largest cumulative yields, per incident energy (thermal, 500 keV, 14 MeV) or for "
+        "spontaneous fission.",
     # ---------------------------------------------------------------- Source
     "dl-section":
         "Source distributions (§5.8.2–5.8.5). SDEF variables can be distributions: "
@@ -683,8 +712,8 @@ TIPS.update({
     "lib-del": "Delete the ticked materials that are your own (built-in ones stay).",
     "lib-select": "Write each ticked library material into the deck as its next M card "
                   "(with a comment saying where it came from).",
-    "nm-new": "Make a material of your own from nuclides on the chart of nuclides, "
-              "optionally decayed for a time.",
+    "nm-new": "Build a material of your own from the chart of nuclides, in the Data tab "
+              "(a decayed one: the Bateman tab).",
     "mat-mt": "S(α,β) thermal-scattering tables for this material (MT card, §5.6.2). Below "
               "a few eV a bound nucleus scatters as part of its molecule or crystal "
               "(hydrogen in water ≠ hydrogen in polyethylene ≠ free hydrogen): without MT, "
@@ -708,14 +737,30 @@ TIPS.update({
                       "inelastic … Line styles tell them apart, colours the nuclides.",
     "xs-p-reactions": "Photon reactions to draw: coherent (Rayleigh), incoherent (Compton), "
                       "photoelectric, pair production.",
-    # new material
-    "nm-name": "The new material's name in your library.",
-    "nm-scheme": "Chart colouring: decay mode, half-life, or natural abundance.",
-    "nm-z": "Proton number Z: moves the chart's pick (click the chart too).",
-    "nm-n": "Neutron number N (A = Z + N).",
-    "nm-basis": "Whether the fractions below are atom or weight fractions.",
-    "nm-create": "Add the material to your library (then Add to the deck from there).",
-    "nm-cancel": "Close without creating.",
+    # the Data tab
+    "da-mode": "New material: chart clicks build a material for the library. Deck cells: the "
+               "picked cells' nuclides are shown (read only).",
+    "da-scheme": "Chart colouring: decay mode, half-life, or natural abundance.",
+    "da-z": "Proton number Z: centres the chart on it (the valley of stability for N).",
+    "da-n": "Neutron number N (A = Z + N): centres the chart on it.",
+    "da-focus": "The nuclide the sections below show: the last one clicked on the chart or "
+                "in Constituents, or pick one of the selection's.",
+    "da-name": "The new material's name in your library.",
+    "da-basis": "Whether the fractions are atom or weight fractions (normalized).",
+    "da-add": "Add the material to your library (Materials › Material library: Add to Deck "
+              "from there).",
+    "da-cells": "The deck's cells with a material: their nuclides are listed, outlined on the "
+                "chart and their materials plotted in Cross sections.",
+    "da-rho": "The new material's density (g/cm³) for its macroscopic Σ and mean free path "
+              "(none: σ only).",
+    "da-rx-calc": "A reaction: target(projectile,ejectiles)residual — Li-6(n,t)He-4, or "
+                  "U-238(n,γ) with the residual worked out — or n + B-10 -> a + Li-7. Light "
+                  "particles: n p d t 3He (h) α (a) γ (g).",
+    "ca-to-data": "Open the Data tab on the ticked cells: their nuclides on the chart of "
+                  "nuclides, their cross sections and nuclear data.",
+    "rail:Data": "Data — nuclear data: the chart of nuclides, a new material built from it, "
+                 "cross sections, decay, reactions and Q values, excited states, isomeric "
+                 "branching and fission yields of any nuclide or of the deck's cells.",
     # burn
     "burn-power": "POWER: total recoverable fission power of the whole system (MW), "
                   "default 1. Fluxes are normalised to it.",
@@ -1311,9 +1356,31 @@ COLUMNS = {
                             "material: type a nuclide in the empty last row to add it.",
                  "zaid": "ZAID: Z×1000 + A (e.g. 92235); A = 0 for a natural element.",
                  "w": "Weight fraction.", "a": "Atom fraction."},
-    "nm-parts": {"nuclide": "Nuclide (click the chart, or type one in the empty last "
+    "da-parts": {"nuclide": "Nuclide (click the chart, or type one in the empty last "
                             "row).", "f": "Its fraction.",
                  "hl": "Half-life (stable: —)."},
+    "da-cellparts": {"cell": "The cell (its rows follow).", "mat": "Its material.",
+                     "nuclide": "A nuclide of the material (a natural element as written).",
+                     "atom": "Its share of the material's atoms (%).",
+                     "zaid": "As written on the M card.", "hl": "Half-life."},
+    "da-modes": {"mode": "Decay mode (β-, β+ & EC, α, IT, SF, and delayed n / p).",
+                 "br": "Share of the decays that go this way.",
+                 "daughter": "What it decays into (SF: fission products).",
+                 "q": "Energy released by this mode (ENDF/B-VIII.0)."},
+    "da-rx": {"reaction": "The neutron reaction (MT of ENDF / MCNP).",
+              "product": "The residual nucleus (ground state).",
+              "q": "Q value: positive releases energy, negative needs it.",
+              "threshold": "The lowest neutron energy (lab) at which it can happen.",
+              "hl": "The product's half-life.",
+              "isomers": "ENDF's isomeric branching of the product, or that ENDF has none "
+                         "(all to the ground state) though an isomer exists.",
+              "s_th": "σ at 0.0253 eV from the loaded table.",
+              "s_14": "σ at 14 MeV from the loaded table."},
+    "da-levels-table": {"name": "The state (m, n: isomers).",
+                        "e": "Excitation energy above the ground state.",
+                        "jp": "Spin and parity.", "hl": "Half-life.",
+                        "modes": "How it decays and the branchings."},
+    "da-yield-top": {"product": "Fission product (largest cumulative yields first)."},
     "mat-list": {"card": "The M card. Tick one to see it here and assign it to cells "
                          "below.",
                  "label": "The material's name: its $ comment on the M card (edit it here).",

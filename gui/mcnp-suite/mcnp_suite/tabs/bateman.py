@@ -127,7 +127,6 @@ def panel():
                                         placeholder=""),
                       style={"flex": "1 1 320px", "minWidth": 0}),
                 dcc.Checklist(id="dk-wgt", value=[], className="chips left",
-                              style={"marginBottom": "7px"},       # (level with the box)
                               options=[{"label": "WGT = emission rate (tallies per second)",
                                         "value": "on"}]),
             ], className="row wrap bottom"),
@@ -180,6 +179,12 @@ def _deck_section():
                  f"errs by at most {depletion_tol():.0%}. Then MCNP, step by step: each step's "
                  "deck gets the cells' materials and tallies of their reaction rates; after its "
                  "run the materials are transmuted to the next step with MCNP's rates.",
+                 className="hint"),
+        html.Div("Isomers: capture, (n,2n) and the like split between a residual's ground "
+                 "state and its isomers by ENDF/B-VIII.0's MF9 / MF10 data, which only 100 "
+                 "targets have. Where it has none (e.g. Ag-109 → Ag-110m, Co-59 → Co-60m), "
+                 "everything goes to the ground state: the plan lists those of the deck's "
+                 "nuclides, and Data › Isomer branching shows any nuclide's.",
                  className="hint"),
         html.Div([
             field(html.Span(SOURCE_LABEL, id="bt-dep-s-label"),

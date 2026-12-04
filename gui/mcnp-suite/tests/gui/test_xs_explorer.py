@@ -1,6 +1,7 @@
-"""The cross-section explorer: materials from the cells ticked in Cell assignments (at
-their densities), nuclides from its own picker (most of Σ first), line styles keyed under
-the reaction toggles, and no placeholder legend traces."""
+"""The cross-section explorer (Data tab): materials of the cells ticked in Cell assignments
+(View in Data; at their densities) or of the new material, nuclides from its own picker
+(most of Σ first), line styles keyed under the reaction toggles, and no placeholder legend
+traces."""
 import importlib.util
 from pathlib import Path
 
@@ -49,11 +50,20 @@ def test_explorer(app, xsdata):
     box.press("Enter")
     app.wait_idle()
     app.set_editor(DECK)
-    assert "Tick cells in Cell assignments" in app.page.locator("#xs-hint").inner_text()
     assert app.page.locator("#iso-table td.dash-select-cell").count() == 0   # no ticks there
-    assert app.page.locator("#xs-n-block .xs-key-item").count() >= 4          # the line key
     tick(app, 0)                                       # cell 1: M1 at 1.0 g/cm³
     tick(app, 2)                                       # cell 3: M2
+    app.page.locator("#ca-to-data").click()            # Cell assignments › View in Data
+    app.wait_idle(600)
+    assert app.side_title() == "Data" and app.prop("da-mode", "value") == "cells"
+    assert app.prop("da-cells", "value") == [1, 3]
+    cells = app.prop("da-cellparts", "data")
+    assert [(r["cell"], r["nuclide"]) for r in cells] == [(1, "H-1"), ("", "O-16"),
+                                                          (3, "U-235"), ("", "O-16")]
+    shapes = app.prop("da-chart", "figure")["layout"]["shapes"]
+    assert len([s for s in shapes if not s.get("fillcolor")]) == 3     # H-1, O-16, U-235
+    assert app.prop("da-focus", "value") == "H-1"      # the first, filled
+    assert app.page.locator("#xs-n-block .xs-key-item").count() >= 4          # the line key
     picked = app.prop("xs-nuclides", "value")
     opts = app.prop("xs-nuclides", "options")
     assert picked and picked[0] == opts[0]["value"] and "% of Σ in" in opts[0]["label"]
@@ -64,9 +74,27 @@ def test_explorer(app, xsdata):
     micro = {t["meta"].split(" · ")[0] for t in fig["data"] if t.get("yaxis") != "y2"}
     assert micro and micro <= {o["label"].split(" · ")[0] for o in opts}
     # M1 at its second density too: two M1 curves, told apart by density
-    tick(app, 1)
+    app.pick("da-cells", "cell 2")
     names = [t["name"] for t in figure(app)["data"] if t.get("showlegend")]
     assert {"M1 · 1 g/cm³", "M1 · 0.5 g/cm³", "M2"} <= set(names), names
+    # a new material: its nuclides' σ, and its Σ once it has a density
+    app.radio("da-mode", "New material")
+    app.page.locator("#da-z").fill("92")
+    app.page.locator("#da-z").press("Enter")
+    app.page.locator("#da-n").fill("143")
+    app.page.locator("#da-n").press("Enter")
+    app.wait_idle()
+    b = app.box("#da-chart .nsewdrag")
+    app.page.mouse.click(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    app.wait_idle()
+    assert [r["nuclide"] for r in app.prop("da-parts", "data")] == ["U-235", ""]
+    assert "give a density" in app.page.locator("#xs-hint").inner_text()
+    assert not [t for t in figure(app)["data"] if t.get("yaxis") == "y2"]   # σ only
+    app.page.locator("#da-rho").fill("1")
+    app.page.locator("#da-rho").press("Enter")
+    app.wait_idle()
+    names = [t["name"] for t in figure(app)["data"] if t.get("showlegend")]
+    assert "new material" in names, names
 
 
 def test_thermal_scattering_card(app, xsdata):

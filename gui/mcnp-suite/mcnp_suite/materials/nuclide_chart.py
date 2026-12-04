@@ -133,9 +133,10 @@ def _stepped(colors):
 
 
 def figure(scheme: str = "mode", xr=None, yr=None, picked: Optional[List[str]] = None,
-           height: int = 520) -> dict:
+           height: int = 520, focus: Optional[str] = None) -> dict:
     """The chart as heatmaps over (N, Z). ``xr`` / ``yr``: the view (each square gets its
-    symbol and A when it is narrow); ``picked``: nuclides outlined (the material's)."""
+    symbol and A when it is narrow); ``picked``: nuclides outlined (the material's);
+    ``focus``: the one shown below (outlined in another colour, its square filled)."""
     zoomed = xr is not None and (xr[1] - xr[0]) <= ZOOM_TEXT
     hover = _grid(lambda c: f"{c['name']}<br>Z = {c['Z']}, N = {c['N']}<br>"
                   + ("⚠ " + NO_DATA.replace(": ", ":<br>") if c.get("nodata") else
@@ -185,6 +186,12 @@ def figure(scheme: str = "mode", xr=None, yr=None, picked: Optional[List[str]] =
         if c["name"] in want or any(i in want for i in c["isomers"]):
             shapes.append(dict(type="rect", x0=c["N"] - 0.5, x1=c["N"] + 0.5, y0=c["Z"] - 0.5,
                                y1=c["Z"] + 0.5, line=dict(color=plots.SERIES[3], width=2.5)))
+    if focus:
+        f = next((c for c in cells() if c["name"] == focus or focus in c["isomers"]), None)
+        if f is not None:
+            shapes.append(dict(type="rect", x0=f["N"] - 0.5, x1=f["N"] + 0.5, y0=f["Z"] - 0.5,
+                               y1=f["Z"] + 0.5, fillcolor=plots.SERIES[1], opacity=0.55,
+                               line=dict(color=plots.SERIES[1], width=3)))
     lay = dict(height=height, margin=dict(l=48, r=10, t=36, b=40),
                paper_bgcolor=plots.PAPER, plot_bgcolor=plots.PAPER, font=plots.FONT,
                # (zooming / panning stops at the chart's edges)

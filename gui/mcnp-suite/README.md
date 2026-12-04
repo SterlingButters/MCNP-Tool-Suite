@@ -342,19 +342,45 @@ Folding the panel keeps what is shown.
   contribution, the rest is exact — and add the direct contribution computed from the
   source's own density. The format (`source/rssa.py`) is checked byte for byte against MCNP6,
   MCNPX and MCNP5 files.
-- **Materials › New material**: a material of nuclides picked on the **chart of nuclides**
-  (Plotly heatmap, N across, Z up: every radionuclide with decay data and every stable
-  nuclide; coloured by decay mode, half-life or natural abundance; drag to pan, scroll to
-  zoom, names written in the squares when zoomed in; **Z =** / **N =** move the view
-  there; the view stops at N 177 and Z 118). ENDF/B-VIII.0's decay data ends at
-  roentgenium (Z = 111): past it the chart has AME2020's nuclides, greyed as *no data* — they can be
-  put in a material, with a warning, and are kept as given (they don't decay). Click a
-  square to add the nuclide (stable ones
-  too), or type one in the table's empty last row (isomers too, Tc-99m); give fractions
-  (atom or weight). No density: a cell's is set when the material is assigned to it. The
-  preview gives the composition, activity (Bq/g) and the M card. **Create** saves it to
-  your library, where the Bateman tab can decay it (a material as it is some time later
-  is made there: Add to material library).
+- **Data tab**: nuclear data of any nuclide, or of the deck's cells, around the **chart of
+  nuclides** (Plotly heatmap, N across, Z up: every nuclide with ENDF/B-VIII.0 decay data
+  and every stable one; coloured by decay mode, half-life or natural abundance; drag to
+  pan, scroll to zoom, names written in the squares when zoomed in; **Z =** / **N =** move
+  the view there; it stops at N 177 and Z 118 — past roentgenium, Z = 111, AME2020's
+  nuclides, greyed as *no data*). Two modes:
+  - *New material*: a click adds the nuclide to **Constituents** (or type one in the
+    table's empty last row, isomers too: Tc-99m); give fractions (atom or weight). The
+    preview gives the composition, activity (Bq/g) and the M card; **Add to library**
+    saves it (Materials › Material library › **New material ›** opens this mode). No
+    density: a cell's is set when the material is assigned to it; a material as it is
+    after decaying is made in the Bateman tab.
+  - *Deck cells*: the cells picked in Constituents (Materials › Cell assignments › **View
+    in Data ›** opens this mode on the ticked cells) list their materials nuclide by
+    nuclide, read only, each cell's rows together; their nuclides are outlined on the
+    chart.
+  **Data for** is the nuclide the sections below show: the last clicked, on the chart
+  (filled there) or in Constituents.
+  - **Cross-section explorer**: σ of the new material's nuclides (and its Σ / mean free
+    path at a density given here), or of the cells' materials at their densities (below).
+  - **Decay**: half-life, spin and parity, each mode's branching, daughter and Q value,
+    the mean energy per decay carried by light particles, photons and heavy particles,
+    and the lines and β continuum one decay emits.
+  - **Reactions**: (n,γ), (n,2n), (n,p) … — the product, Q from AME2020 masses (an
+    isomer's: its ground state's plus its excitation energy), the lab-frame threshold
+    −Q (Σm before + Σm after) / 2 m_target, the product's half-life, its isomeric
+    branching (ENDF's, or "no ENDF data: all to the ground state"), and σ at 0.0253 eV and
+    14 MeV from the loaded table. A **Q calculator** takes any reaction: `Li-6(n,t)He-4`,
+    `U-238(n,γ)` (the residual worked out), `n + B-10 -> a + Li-7`.
+  - **Excited states**: the ground state and isomers of its A and Z (energy, Jπ,
+    half-life, decays) as a level scheme (IT drawn as an arrow down).
+  - **Isomer branching**: ENDF/B-VIII.0's MF9 / MF10 fractions by incident energy (100
+    targets), and the reactions to a residual with a long-lived isomer that ENDF gives
+    none for (e.g. Ag-109 (n,γ) → Ag-110 only): the depletion sends those to the ground
+    state too, and its plan lists them for the deck's nuclides.
+  - **Fission yields**: chain yields by mass number per incident energy (thermal, 500
+    keV, 14 MeV) or spontaneous, and the largest cumulative yields.
+  Data: `data/decay/states.json.gz` (ENDF/B-VIII.0 decay sublibrary: MF1 ELIS, MF8 spin /
+  parity / mode Q / mean energies; `tools/build_endf.py --states`), `nucdata/nuclide_data.py`.
 - **Materials**: **Material library**: left, all materials (built-in rows grey, yours in
   italics; the 411 of PNNL-15870 Rev. 2) with name/density filters and sorting in the
   table header and a composition filter above it (`Fe >= 0.5, B-10 > 1e-3 atom, Gd > 0`;
@@ -396,7 +422,7 @@ Folding the panel keeps what is shown.
   written whole or not at all (a short PFRAC gives the missing steps power 0). Notes for
   what MCNP refuses: no KCODE, a material not in the deck, only heating-only materials,
   MATVOL not one per MAT entry. Code: `materials/burn.py`, `tabs/materials_burn.py`.
-  **Cross-section explorer**: neutron and
+  **Cross-section explorer** (in the Data tab): neutron and
   photon plots of what the cells ticked in **Cell assignments** are made of: σ per
   nuclide on the left axis, Σ or λ of each material on the right, at its cells' density
   (a material used at two densities is two curves). **Nuclides** (in the explorer) picks
@@ -1341,7 +1367,8 @@ Modifiers / Responses (new binning, E722 import), the Bateman tab's deck irradia
 added to the deck with its confirm, surface source preview / write / SSR link), source points in the plotter (the suite's
 sample, the count, the cut, MCNP's own points from a stand-in MCNP, its errors), Physics / VR cards, the project browser (tree, guard, save to disk), Outputs
 and Geometry (deck replace with confirm / cancel, CAD), distributions (equation, presets,
-library, SDEF fields), New material on the chart of nuclides, the Bateman tab (an
+library, SDEF fields), the Data tab (a new material on the chart of nuclides, a nuclide's
+data, the cells' cross sections), the Bateman tab (an
 inventory, its views, kept as a decay source and as a material),
 collisions, the new-tally picker and stray modifiers, dependents / renumbering, KSRC,
 repeated structures (pins, lattices, drag and drop, fill), the Run tab (here, and on a
@@ -1541,10 +1568,11 @@ left out of the plot.
 
 ## Cross-section plots
 
-What is plotted: the materials of the cells ticked in Cell assignments, each at the
-density its cells use (one curve per material and density, named `M2` or, when M2 is
-used at two densities, `M2 · 7.8 g/cm³`; hover gives the cells). With nothing ticked the
-explorer says to tick cells.
+What is plotted (Data tab): in Deck cells mode, the materials of the cells picked (or
+ticked in Cell assignments and sent with View in Data), each at the density its cells use
+(one curve per material and density, named `M2` or, when M2 is used at two densities,
+`M2 · 7.8 g/cm³`; hover gives the cells); in New material mode, its nuclides' σ and, with a
+density, its Σ ("new material").
 
 Each plot (neutron, photon) has two y-axes on a shared log energy axis:
 

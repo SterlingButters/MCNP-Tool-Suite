@@ -245,6 +245,9 @@ def section():
         html.Div([
             html.Button("Select all shown", id="ca-all"),
             html.Button("Clear", id="ca-none"),
+            html.Button("View in Data ›", id="ca-to-data",
+                        title="The ticked cells' nuclides, cross sections and nuclear data "
+                              "in the Data tab"),
         ], className="row top-gap"),
         html.Div([
             html.Span("Density", className="muted"),
