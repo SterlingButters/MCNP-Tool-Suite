@@ -869,6 +869,30 @@ def test_shift_click_ticks_a_range(app):
     assert app.prop("ca-table", "selected_row_ids") == [r["id"] for r in shown[1:2]]
 
 
+def test_shift_click_in_a_scrolled_table(app):
+    """The table draws only the rows in view: shift-click still ticks the rows between,
+    from a row scrolled out of view to one scrolled in."""
+    deck = "long\n" + "".join(f"{c} 0 -{c} imp:n=1\n" for c in range(1, 81)) + \
+        "81 0 80 imp:n=0\n\n" + "".join(f"{c} so {c}\n" for c in range(1, 81)) + "\nnps 1\n"
+    app.set_editor(deck)
+    app.tab("Materials")
+    app.page.locator("#ca-section").evaluate("e => e.scrollIntoView({block: 'start'})")
+    app.wait_idle()
+    shown = rows(app, "ca-table")
+    box = app.page.locator("#ca-table td.dash-select-cell input")
+    box.nth(2).click()                                  # the 3rd row
+    app.wait_idle()
+    app.page.locator("#ca-table .dt-table-container__row-1").evaluate(
+        "e => e.scrollTop = 1200")
+    app.page.wait_for_timeout(400)
+    first = app.page.locator("#ca-table td[data-dash-column=cell]").first.inner_text()
+    at = next(k for k, r in enumerate(shown) if str(r["cell"]) == first.strip()) + 3
+    assert at > 30                                      # (scrolled well past the first)
+    box.nth(3).click(modifiers=["Shift"])
+    app.wait_idle()
+    assert app.prop("ca-table", "selected_row_ids") == [r["id"] for r in shown[2:at + 1]]
+
+
 def test_within_a_cell_distribution(app):
     """Distributions › New, kind "within a cell": the starter's water sphere is a ball,
     sampled with POS + RAD (r²); the energy and particle stay."""

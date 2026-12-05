@@ -231,6 +231,40 @@
     });
     return rows.indexOf(tr);
   }
+  // A table drawing only the rows in view (virtualization) still gives every row's index
+  // in derived_viewport_indices: where in them its drawn rows start is found by their text
+  // (the whole drawn run must match, so equal rows don't mislead).
+  function drawnFrom(box, props, shown) {
+    var body = box.closest("tbody");
+    var trs = Array.prototype.filter.call(body ? body.children : [], function (r) {
+      return r.querySelector("td.dash-select-cell input[type=checkbox]");
+    });
+    var texts = trs.map(function (tr) {
+      var o = {};
+      tr.querySelectorAll("td[data-dash-column]").forEach(function (td) {
+        o[td.dataset.dashColumn] = td.innerText.trim();
+      });
+      return o;
+    });
+    var data = props.data || [];
+    function same(r, t) {
+      var row = data[r];
+      if (!row) { return false; }
+      for (var col in t) {
+        var v = row[col];
+        if (v !== undefined && v !== null && typeof v !== "object" && String(v).trim() !== t[col]) {
+          return false;
+        }
+      }
+      return true;
+    }
+    for (var k = 0; k + texts.length <= shown.length; k++) {
+      var ok = true;
+      for (var j = 0; j < texts.length && ok; j++) { ok = same(shown[k + j], texts[j]); }
+      if (ok) { return k; }
+    }
+    return NaN;                             // (not found: a plain click)
+  }
   document.addEventListener("click", function (ev) {
     var box = ev.target;
     if (!box || box.tagName !== "INPUT" || box.type !== "checkbox" ||
@@ -240,7 +274,7 @@
     var id = tab.id, props = tableState(id);
     if (!props || props.row_selectable !== "multi") { return; }
     var shown = props.derived_viewport_indices || [];
-    var at = shown[tickedRow(box)];
+    var at = shown[tickedRow(box) + (props.virtualization ? drawnFrom(box, props, shown) : 0)];
     if (at === undefined) { return; }
     var from = lastTick[id];
     lastTick[id] = at;

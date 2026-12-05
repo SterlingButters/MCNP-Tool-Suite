@@ -1152,6 +1152,10 @@ of it for a 90-line deck.
   they belong to the table's grid, not the sticky header cells, and the rows show
   through the header's lines). One rule per selector (DataTable keeps a selector's
   last rule). A ticked row is redrawn as a new element (a test clicks, not `check()`).
+  Shift-click (`tables.js`) mapped a box to its row by its place among the drawn rows,
+  but `derived_viewport_indices` still lists every row: scrolled, it ticked the wrong
+  ones. Where the drawn run starts is found by matching its rows' text to the data in
+  the order shown (all of them, so equal rows don't mislead; no match: a plain click).
 - **Sources**: the arbitrary-source preview (16,384 particles, 37 KB) re-sampled at
   every deck edit, though the deck is only its records' spare surface number: it keeps
   a digest of what it was drawn from (`ss-preview-of`) and an edit that leaves that as
