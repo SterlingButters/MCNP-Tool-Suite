@@ -1479,6 +1479,9 @@ as few callbacks as possible:
   user's own input (a key, a click). Half of what an edit cost the browser;
 - the page's scripts that dress new elements (`help_tips.js`, `sections.js`) look only at
   what a change added, not the whole page.
+- a table as long as the deck (cell assignments, volumes, areas, the per-cell tables)
+  draws only the rows scrolled into view (`widgets.table(..., in_view=True)`: DataTable's
+  virtualization, held to the table's width; see the design notes for why each rule).
 
 **The page starts with the open tab.** A hidden tab's views don't run at page load
 (`prevent_initial_call`): they run when the tab first opens. Callbacks whose first result

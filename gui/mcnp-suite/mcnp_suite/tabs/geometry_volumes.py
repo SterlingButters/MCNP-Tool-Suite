@@ -48,7 +48,7 @@ def section():
             html.Span(id="vol-msg", className="muted grow"),
         ], className="row wrap"),
         dcc.Loading(table("vol-table", VOL_COLUMNS, editable=True, compact=True,
-                          row_selectable="multi", selected_rows=[], page_action="none",
+                          in_view=True, row_selectable="multi", selected_rows=[], page_action="none",
                           style_table={"maxHeight": "300px"},
                           style_data_conditional=[
                               {"if": {"filter_query": "{flag} = 'off'", "column_id": "check"},
@@ -59,6 +59,7 @@ def section():
             html.Div("AREA per surface, for surface tallies (F2) MCNP cannot compute; blank: "
                      "computed.", className="hint"),
             table("area-table", AREA_COLUMNS, editable=True, compact=True, page_action="none",
+                  in_view=True,
                   style_table={"maxHeight": "260px"}),
         ])], className="fill top-gap", id="area-block"),
         dcc.Store(id="vol-est"), drawn.store("vol-drawn"), drawn.store("area-drawn"),

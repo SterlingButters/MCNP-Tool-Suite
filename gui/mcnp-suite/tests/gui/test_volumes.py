@@ -48,8 +48,11 @@ def test_volumes_and_areas(app):
     r = _rows(app)
     assert abs(float(r[1]["est"]) - 523.6) < 20 and r[1]["flag"] == "ok"
     assert r[2]["check"].startswith("-")
-    app.page.locator("#vol-table td.dash-select-cell input").nth(0).check(force=True)
+    # (a click, not check(): the table draws only the rows in view, and redraws the
+    # ticked one as a new element, so the clicked box's own state never changes)
+    app.page.locator("#vol-table td.dash-select-cell input").nth(0).click()
     app.wait_idle()
+    assert app.prop("vol-table", "selected_rows") == [0]
     app.page.locator("#vol-use").click()
     app.settle_editor()
     m = re.search(r"^VOL (\S+) 7400$", app.editor_text(), re.M)

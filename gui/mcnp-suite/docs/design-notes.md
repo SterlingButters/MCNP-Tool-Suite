@@ -1138,19 +1138,20 @@ of it for a 90-line deck.
   take `view-Deterministic`, not every tab switch. Geometry's first open on the big deck:
   3.5 → 2.0 s; Materials, Physics, VR, Data and Reports about halve.
 - **Tables stay scrollable** (paging them was tried and dropped: scrolling is wanted).
-  A deck-length table is still drawn in full (the cell assignments of 1,000 cells: 17k
-  elements, ~0.6 s of style and layout when Materials is shown); DataTable's own
-  virtualization breaks the suite's column widths (percentages, fixed layout) and needs
-  its own work. How far it got (ca-table, `virtualization=True`): DataTable measures a
-  table drawn hidden at 1e6 px, so its fragments need `width: 100% !important` on
-  `.cell-0-1`, `.cell-1-1` and `table` only (on `.cell-x-0`, the empty fixed-column
-  fragment, it pushes the body off to the right) and `style_table` a fixed `height`.
-  Then the rows draw in view and scroll (1,000 cells: 337 elements, Materials shown in
-  0.4 s), but (1) faint row text shows through the header when scrolled and (2) the
-  filter row's menus (`.ddf-btn`) can't be clicked: the header is drawn twice (the
-  fixed fragment and the body's own copy) and `tables.js` dresses the copy that is
-  covered. Next: make `tables.js` work on the `.cell-0-1` header and hide the body's
-  copy.
+  A table as long as the deck draws only the rows in view: `widgets.table(...,
+  in_view=True)` (DataTable's virtualization) for the cell assignments, volumes, areas
+  and the Source/Physics/VR per-cell tables. 1,000 cells: the assignments table 17k
+  elements → ~340; Materials shown again 1.1 s → 0.5 s; an edit settles in ~0.9 s.
+  What it took (`IN_VIEW_CSS`): the rows and the sticky header are one table in the
+  body's fragment (`.cell-1-1`), which DataTable sizes by measuring — at 1e6 px when
+  drawn hidden, so the fragment and its table are held to the table's width (exactly:
+  a width the columns could grow sends DataTable measuring without end, a stack
+  overflow; and not the empty fixed-column fragment `.cell-1-0`, which then pushes the
+  body off to the right); at 0 px tall with no rows, hiding the header and its filter
+  menus, so it is at least a header tall; and its borders kept separate (collapsed,
+  they belong to the table's grid, not the sticky header cells, and the rows show
+  through the header's lines). One rule per selector (DataTable keeps a selector's
+  last rule). A ticked row is redrawn as a new element (a test clicks, not `check()`).
 - **The Boundaries table** compares with what the page holds (its data and ticks are
   State already): equal, nothing is sent, so its buttons' callback isn't set off per
   edit.

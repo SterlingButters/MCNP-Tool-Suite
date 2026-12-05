@@ -298,7 +298,8 @@ def cell_section(tab: str, title: str):
     return section(
         title,
         html.Div(id=f"cells-note-{tab}", className="muted status-line"),
-        table(f"cells-{tab}", [], editable=True, page_action="none", tooltip_header={},
+        table(f"cells-{tab}", [], editable=True, page_action="none", in_view=True,
+              tooltip_header={},
               tooltip_delay=250, tooltip_duration=None))
 
 

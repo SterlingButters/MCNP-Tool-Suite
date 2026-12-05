@@ -89,15 +89,44 @@ def section(title, *children, aside=None, id=None, style=None, className=None, i
                         style=style, **kw)
 
 
-def table(id: str, columns, fit: bool = False, compact: bool = False, **extra):
+# A table as long as the deck (a row per cell) draws only the rows in view (DataTable's
+# virtualization). Its rows scroll under the sticky header (assets/tables.js) in one
+# table, the body's fragment (.cell-1-1), which DataTable sizes by measuring the table:
+# - at 1e6 px wide when it was drawn hidden: the fragment and its table follow the
+#   table's width instead (not the empty fixed-column fragment, .cell-1-0; and exactly
+#   it: a width the columns may grow sets DataTable measuring again, without end);
+# - 0 px tall with no rows, hiding the header in it: at least the header's height;
+# - with the borders collapsed they belong to the table's grid, not the sticky cells,
+#   and the rows show through the header's lines: kept separate, each cell carries its
+#   own (the header's in the rows' colour, as a collapsed table shows them).
+# (One rule per selector: DataTable keeps the last of a selector's rules.)
+_FULL = "width: 100% !important; max-width: 100% !important;"
+IN_VIEW_CSS = [
+    {"selector": ".cell-1-1", "rule": _FULL + " min-height: 60px;"},
+    {"selector": ".cell-0-1", "rule": _FULL},
+    {"selector": ".cell-0-1 table", "rule": _FULL},
+    {"selector": ".cell-1-1 table",
+     "rule": _FULL + " border-collapse: separate !important; border-spacing: 0;"},
+    {"selector": ".cell-1-1 th", "rule": "border-bottom-color: var(--tinted) !important;"},
+]
+
+
+def table(id: str, columns, fit: bool = False, compact: bool = False, in_view: bool = False,
+          **extra):
     """A DataTable in the suite's look. ``style_table`` / ``style_cell`` /
     ``style_header`` given here are merged into the shared ones (so every table keeps its
     height limit and scrolls); ``style_data_conditional`` rules are added to the shared
     ones. ``fit``: the columns share the table's width (fixed layout: widths from
     style_cell_conditional or equal; long values are cut with …) so it never scrolls
     sideways; a header edge can still be dragged to widen a column. ``compact``: rows
-    about half the usual height."""
+    about half the usual height. ``in_view``: only the rows scrolled into view are drawn
+    (a table as long as the deck); it is always TABLE_HEIGHT tall."""
     style = {**TABLE_STYLE}
+    if in_view:
+        extra["virtualization"] = True
+        extra["css"] = IN_VIEW_CSS + extra.get("css", [])
+        given = extra.get("style_table", {})
+        extra["style_table"] = {"height": given.get("maxHeight", TABLE_HEIGHT), **given}
     if fit:
         extra["css"] = FIT_CSS + extra.get("css", [])
     if compact:

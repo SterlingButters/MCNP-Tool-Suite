@@ -234,7 +234,7 @@ def section():
                  "in Materials in the deck above. Edit a Comment in place: it is the cell "
                  "card's $ comment, and names the cell in the Tallies table and the tally "
                  "picker.", className="muted"),
-        table("ca-table", COLUMNS, fit=True, compact=True, page_action="none",
+        table("ca-table", COLUMNS, fit=True, compact=True, page_action="none", in_view=True,
               row_selectable="multi", selected_rows=[], selected_row_ids=[],
               sort_action="native", filter_action="custom", filter_query="",
               style_cell_conditional=[{"if": {"column_id": c}, "width": w} for c, w in
