@@ -17,7 +17,7 @@ the Materials tab's (Cell assignments › View in Data › opens this tab on the
 """
 from __future__ import annotations
 
-from dash import Input, Output, State, callback, ctx, dcc, html, no_update
+from dash import Input, Output, Patch, State, callback, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from ..materials import matdb, nuclide_chart
@@ -362,10 +362,16 @@ def chart(scheme, Z, N, prows, crows, mode, sel, relayout, view):
         was = (view or {}).get("x")
         wide = lambda v: v is None or (v[1] - v[0]) > nuclide_chart.ZOOM_TEXT  # noqa: E731
         if wide(was) == wide(xr):        # the names don't come or go: plotly has it
-            return no_update, {"x": xr, "y": yr}
+            return no_update, {**(view or {}), "x": xr, "y": yr}
     picked = material_nuclides(prows) if mode != "cells" else cell_nuclides(crows)
-    return (nuclide_chart.figure(scheme or "mode", xr, yr, picked, focus=sel or []),
-            {"x": xr, "y": yr})
+    scheme = scheme or "mode"
+    if trig in ("da-parts", "da-cellparts", "da-mode", "da-sel") and \
+            (view or {}).get("scheme") == scheme:
+        out = Patch()                    # (only the outlines: not the 430 kB of squares)
+        out["layout"]["shapes"] = nuclide_chart.outlines(picked, sel or [])
+        return out, no_update
+    return (nuclide_chart.figure(scheme, xr, yr, picked, focus=sel or []),
+            {"x": xr, "y": yr, "scheme": scheme})
 
 
 @callback(Output("da-preview", "children"), Output("da-card", "children"),

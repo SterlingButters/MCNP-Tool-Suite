@@ -1163,6 +1163,11 @@ of it for a 90-line deck.
   write them (`w^2`, not `w^{2}`): the boxes rewrote them as they mounted, which changed
   the model and drew the preview again. The Cell picker's options (58 KB) are a
   `drawn.view`. Per edit on the big deck: 0.87 s settled, the 37 KB + 58 KB gone.
+- **Data**: the chart of nuclides is 430 kB (a hover text for each of 3,000 squares on
+  a 178 × 119 grid, and the grid); a tick in the constituents, a new nuclide or the
+  mode switch changed only its outlines and sent it all again. Those now send a `Patch`
+  of `layout.shapes` (`nuclide_chart.outlines`) when the chart is drawn in the same
+  colouring (`da-view` remembers it): 1.7 kB, 0.3 s.
 - **The Boundaries table** compares with what the page holds (its data and ticks are
   State already): equal, nothing is sent, so its buttons' callback isn't set off per
   edit.

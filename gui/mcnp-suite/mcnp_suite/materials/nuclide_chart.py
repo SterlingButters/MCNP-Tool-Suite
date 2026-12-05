@@ -132,6 +132,24 @@ def _stepped(colors):
     return out
 
 
+def outlines(picked=None, focus=None) -> list:
+    """The squares outlined (``picked``: the material's) and filled (``focus``: the ones
+    shown in the plotter), as the layout's shapes."""
+    shapes = []
+    want = set(picked or [])
+    for c in cells():
+        if c["name"] in want or any(i in want for i in c["isomers"]):
+            shapes.append(dict(type="rect", x0=c["N"] - 0.5, x1=c["N"] + 0.5, y0=c["Z"] - 0.5,
+                               y1=c["Z"] + 0.5, line=dict(color=plots.SERIES[3], width=2.5)))
+    filled = set([focus] if isinstance(focus, str) else (focus or []))
+    for f in cells():
+        if f["name"] in filled or any(i in filled for i in f["isomers"]):
+            shapes.append(dict(type="rect", x0=f["N"] - 0.5, x1=f["N"] + 0.5, y0=f["Z"] - 0.5,
+                               y1=f["Z"] + 0.5, fillcolor=plots.SERIES[1], opacity=0.55,
+                               line=dict(color=plots.SERIES[1], width=3)))
+    return shapes
+
+
 def figure(scheme: str = "mode", xr=None, yr=None, picked: Optional[List[str]] = None,
            height: int = 520, focus=None) -> dict:
     """The chart as heatmaps over (N, Z). ``xr`` / ``yr``: the view (each square gets its
@@ -180,18 +198,7 @@ def figure(scheme: str = "mode", xr=None, yr=None, picked: Optional[List[str]] =
             traces.append(dict(type="scatter", x=[None], y=[None], mode="markers",
                                marker=dict(symbol="square", size=10, color=col), name=m,
                                showlegend=True, hoverinfo="skip"))
-    shapes = []
-    want = set(picked or [])
-    for c in cells():
-        if c["name"] in want or any(i in want for i in c["isomers"]):
-            shapes.append(dict(type="rect", x0=c["N"] - 0.5, x1=c["N"] + 0.5, y0=c["Z"] - 0.5,
-                               y1=c["Z"] + 0.5, line=dict(color=plots.SERIES[3], width=2.5)))
-    filled = set([focus] if isinstance(focus, str) else (focus or []))
-    for f in cells():
-        if f["name"] in filled or any(i in filled for i in f["isomers"]):
-            shapes.append(dict(type="rect", x0=f["N"] - 0.5, x1=f["N"] + 0.5, y0=f["Z"] - 0.5,
-                               y1=f["Z"] + 0.5, fillcolor=plots.SERIES[1], opacity=0.55,
-                               line=dict(color=plots.SERIES[1], width=3)))
+    shapes = outlines(picked, focus)
     lay = dict(height=height, margin=dict(l=48, r=10, t=36, b=40),
                paper_bgcolor=plots.PAPER, plot_bgcolor=plots.PAPER, font=plots.FONT,
                # (zooming / panning stops at the chart's edges)
