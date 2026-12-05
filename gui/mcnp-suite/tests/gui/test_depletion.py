@@ -1,7 +1,7 @@
 """Bateman tab › Irradiate the deck, on a deck of three He-3 cells: the history (an
 irradiation, then cooling), the S_N plan from the Run tab, then the MCNP steps (step 1's deck,
 each run's MCTAL with E bins, the next step's deck; the cooling step without a run); and a
-lattice placed twice split so each placement depletes on its own."""
+core's assemblies grouped into zones."""
 from pathlib import Path
 
 import pytest
@@ -120,22 +120,44 @@ def test_plan_then_mcnp_steps(app, server):
     assert f"All {len(steps)} steps done" in app.page.locator("#bt-dep-where").inner_text()
 
 
-def test_split_a_lattice_placed_twice(app):
-    app.set_editor((ROOT / "tests" / "data" / "lattice_unfold.i").read_text())
+@he3
+def test_zones_of_a_core(app, server):
+    """A 5×5 core of assemblies: zoned by its lattice (the default), planned, and step 1's
+    deck written zoned."""
+    xsdir = server["dir"] / "xsdir"
+    xsdir.write_text(f"datapath={ACE}\natomic weight ratios\n 2003 2.989032\ndirectory\n"
+                     " 2003.71c 2.989032 2003.710nc 0 1 1 0 0 0 2.5301e-08\n")
+    app.tab("Materials")
+    _fill(app, "xsdir-path", xsdir)
+    app.set_editor((ROOT / "tests" / "data" / "core_zones.i").read_text())
+    app.tab("Deterministic Solve")
+    for a, n in (("x", 20), ("y", 20), ("z", 2)):
+        _fill(app, f"ds-n-{a}", n)
+    for i, v in (("ds-gn", 4), ("ds-gth", 1), ("ds-pn", 1), ("ds-sample", 4)):
+        _fill(app, i, v)
     app.tab("Bateman")
     app.page.locator("#bt-dep").scroll_into_view_if_needed()
     app.wait_idle()
-    assert app.visible("#bt-dep-split")
-    assert "cells 1, 2 in universe 1, placed 18 times" in \
-        app.page.locator("#bt-dep-shared").inner_text()
-    app.pick("bt-dep-mats", "M1")                  # only the fuel depletes
-    assert "cell 1 in universe 1, placed 18 times" in \
-        app.page.locator("#bt-dep-shared").inner_text()
-    app.page.locator("#bt-dep-unfold").click()
+    assert app.visible("#bt-dep-zones")
+    assert app.prop("bt-dep-level", "value") == 40               # the core's lattice
+    assert app.prop("bt-dep-ztol", "value") == 10
+    app.pick("bt-dep-mats", "M1")                                # the fuel depletes
+    _fill(app, "bt-dep-s", "1e19")
+    app.page.locator("#bt-dep-go").click()
     app.wait_idle()
+    if app.prop("run-where", "value") != "local":
+        app.radio("run-where", "This computer")
+    app.page.locator("#run-go").click()
+    app.page.wait_for_function(
+        "() => /Done|✕/.test((document.querySelector('#run-status') || {}).innerText || '')",
+        timeout=240000)
+    app.wait_idle(800)
+    app.page.locator("#run-to-bt").click()
+    app.wait_idle()
+    notes = app.page.locator("#bt-dep-notes").inner_text()
+    assert "Zones: 21 elements of lattice cell 40 (2 designs) →" in notes, notes
+    assert " in [" in app.prop("bt-dep-steps", "data")[0]["by"]
+    app.page.locator("#bt-dep-start").click()
     app.settle_editor()
     text = app.editor_text()
-    assert "c ---- universe 20: universe 1 in cell 1017 [1 1 0]" in text
-    assert "Split: 18 universe copies, 35 new cells" in \
-        app.page.locator("#bt-dep-split-msg").inner_text()
-    assert not app.visible("#bt-dep-split")
+    assert "(zone " in text and "step 1 of" in text

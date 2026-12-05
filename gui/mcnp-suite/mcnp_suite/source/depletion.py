@@ -31,15 +31,21 @@ k-eigenvalue flux shape, in the MCNP steps from the run's own fission rates (FM 
 
 Regions are the deck's cells of the materials that deplete (all by default), each
 wherever the S_N sample points find it (cells smaller than a voxel too), with the deck's
-VOL or else its sampled volume. A depleting cell in a universe placed more than once is
-refused (``check_cells``): each placement needs its own cells first (``geometry.unfold``),
-or MCNP's F4 of the cell would sum its placements. Units: atoms/cm³ for compositions, 1/s
-for per-atom rates.
+VOL (× its placements) or else its sampled volume (all placements). A cell placed several
+times (a universe's) is one region, the average of its placements: MCNP's F4 of it sums
+the placements over one placement's volume, so its rates are divided by their number.
+
+Zones (``zoned_plan``): the elements of a lattice (the assemblies of a core) are planned one
+by one, then grouped — one design per zone, S_N rates within ``ZONE_TOL`` (10 %) over the
+whole history — and the deck is written with one copy of each element's universes per zone
+(``geometry.unfold.unfold_zones``), so a core's deck grows with its zones, not its pins.
+Units: atoms/cm³ for compositions, 1/s for per-atom rates.
 """
 from __future__ import annotations
 
 import json
 import math
+import re
 import time
 import warnings
 from dataclasses import asdict, dataclass, field
@@ -51,6 +57,7 @@ from . import decay
 
 TOL = 0.05                    # step error limit (relative, on the nuclides that matter)
 SIGNIFICANT = 1e-3            # share of a region's interaction rate or activity that matters
+ZONE_TOL = 0.10               # elements whose S_N rates agree this well share a zone
 GROW, SHRINK, SAFETY = 4.0, 0.2, 0.9
 MAX_STEPS = 400
 TAG = "depletion materials (written by the MCNP suite)"
@@ -110,16 +117,21 @@ def _weights(built) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
     return {c: (np.asarray(v, int), np.asarray(w, float)) for c, (v, w) in out.items()}
 
 
-def box_volumes(text: str, built, n: int = 400_000, seed: int = 1) -> Dict[int, float]:
-    """Each deck cell's volume inside the S_N mesh box, sampled with ``n`` random points
-    (every placement its own cell; ±1σ ≈ V·√(1/hits)). Empty for a tet mesh."""
+def box_volumes(text: str, built, n: int = 1_000_000, seed: int = 1) -> Dict[int, float]:
+    """Each deck cell's volume, all its placements together, sampled with ``n`` random
+    points in the problem's box (±1σ ≈ V·√(1/hits))."""
     from mcnpviz import csg, raytrace
-    g = built.grid
-    if not all(hasattr(g, a) for a in ("x", "y", "z", "dx", "dy", "dz")):
-        return {}
-    lo = np.array([g.x[0], g.y[0], g.z[0]], float)
-    hi = np.array([g.x[-1] + g.dx[-1], g.y[-1] + g.dy[-1], g.z[-1] + g.dz[-1]], float)
-    tracer = raytrace.Tracer(csg.MCNPModel.from_string(text))
+    model = csg.MCNPModel.from_string(text)
+    try:                                           # the whole problem (cells may leave the mesh)
+        b = model.guess_bounds(pad=0.0)
+        lo, hi = np.array(b[0::2], float), np.array(b[1::2], float)
+    except Exception:                              # noqa: BLE001 - the mesh box instead
+        g = built.grid
+        if not all(hasattr(g, a) for a in ("x", "y", "z", "dx", "dy", "dz")):
+            return {}
+        lo = np.array([g.x[0], g.y[0], g.z[0]], float)
+        hi = np.array([g.x[-1] + g.dx[-1], g.y[-1] + g.dy[-1], g.z[-1] + g.dz[-1]], float)
+    tracer = raytrace.Tracer(model)
     rng = np.random.default_rng(seed)
     counts: Dict[int, int] = {}
     done = 0
@@ -144,7 +156,7 @@ def initial_regions(text: str, built, xs_dir,
     mats = {m["id"]: m for m in parsed["materials"]}
     found = _weights(built)
     out, notes = [], []
-    sampled = None
+    sampled = mult = None
     for c in parsed["cells"]:
         if not c.get("mat") or materials is not None and c["mat"] not in materials:
             continue
@@ -157,7 +169,12 @@ def initial_regions(text: str, built, xs_dir,
         libs = [r["lib"] for r in rows if r.get("lib")]
         lib = max(set(libs), key=libs.count) if libs else ""
         vol = decay.cell_volume(text, int(c["id"]))       # VOL when the deck gives it
-        if not (vol and vol > 0):
+        if vol and vol > 0:                                # (one placement's: all of them)
+            if mult is None:
+                from ..geometry import unfold
+                mult = unfold.multiplicity(text)
+            vol *= max(1, mult.get(int(c["id"]), 1))
+        else:
             if sampled is None:
                 sampled = box_volumes(text, built)
             vol = sampled.get(int(c["id"])) or float(found[c["id"]][1].sum())
@@ -166,24 +183,9 @@ def initial_regions(text: str, built, xs_dir,
 
 
 def check_cells(text: str, materials: Optional[Sequence[int]], norm: Norm) -> None:
-    """Refuse what can't be depleted as asked: a depleting cell in a universe placed more than
-    once (every placement would get one average; give each its own cells first,
-    ``geometry.unfold``), and, for a power, fissile material that doesn't deplete (the power
-    counts the fissions of the depleting cells only)."""
+    """Refuse what can't be depleted as asked: for a power, fissile material that doesn't
+    deplete (the power counts the fissions of the depleting cells only)."""
     from .. import deck
-    from ..geometry import unfold
-    try:
-        shared = unfold.shared(text, materials)
-    except ValueError:
-        shared = []
-    if shared:
-        u = shared[0]
-        more = f" (and {len(shared) - 1} more universes)" if len(shared) > 1 else ""
-        raise ValueError(
-            f"cell{'s' if len(u['cells']) > 1 else ''} "
-            f"{', '.join(map(str, u['cells'][:6]))} {'are' if len(u['cells']) > 1 else 'is'} "
-            f"in universe {u['universe']}, placed {u['placements']} times{more}: give every "
-            "placement its own cells first (Split the repeated structures)")
     if norm.mode != "power" or materials is None:
         return
     from ..materials.matdb import zaid_of
@@ -500,6 +502,9 @@ class Plan:
     seconds: float = 0.0
     # the S_N inventories at each step's start, then the end (a guide: MCNP decides)
     guide: List[Dict[int, Dict[str, float]]] = field(default_factory=list)
+    # zones of a lattice's elements: {level, tol, materials, zone_of {element: zone},
+    # zones {zone: {design, elements [[i, j, k]…]}}, hash (of the deck planned)}
+    zoning: dict = field(default_factory=dict)
 
     def times(self) -> List[float]:
         return [s.start for s in self.steps] + [self.end]
@@ -513,6 +518,7 @@ class Plan:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Plan":
+        d = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
         return cls(**{**d, "steps": [Step(**s) for s in d["steps"]],
                       "numbers": {int(k): v for k, v in d["numbers"].items()},
                       "libs": {int(k): v for k, v in d["libs"].items()},
@@ -523,12 +529,12 @@ class Plan:
 def plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[Period],
          tol: float = TOL, first: Optional[float] = None, log: Callable = print,
          cancelled: Callable[[], bool] = lambda: False, cache: Optional[str] = None,
-         materials: Optional[Sequence[int]] = None) -> Plan:
+         materials: Optional[Sequence[int]] = None, zoning: Optional[dict] = None) -> Plan:
     """The time steps of ``history`` at which to run MCNP, so that holding each step's
     start rates over it errs by at most ``tol`` (see the module's docstring). The cells of
-    ``materials`` deplete (None: every material cell)."""
-    from ..nucdata import xsdir as xsd
-    from ..runs import deterministic as D
+    ``materials`` deplete (None: every material cell). ``zoning`` {"level": a lattice cell,
+    "tol": 0.10}: that lattice's elements are grouped into zones (``zoned_plan``); without,
+    a cell placed several times depletes as the average of its placements."""
     if not norm.value > 0:
         raise ValueError("give the " + ("power (W)" if norm.mode == "power" else
                                         "source strength (particles/s)"))
@@ -539,6 +545,27 @@ def plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[P
         raise ValueError("a power needs a KCODE deck; a fixed source takes a strength")
     materials = sorted(set(materials)) if materials else None
     check_cells(text, materials, norm)
+    if zoning and zoning.get("level"):
+        return zoned_plan(text, settings, xsdir_path, norm, history, int(zoning["level"]),
+                          float(zoning.get("tol", ZONE_TOL)), tol, first, log, cancelled,
+                          cache, materials)
+    p = _plan(text, settings, xsdir_path, norm, history, tol, first, log, cancelled, cache,
+              materials)
+    from ..geometry import unfold
+    many = {c: n for c, n in unfold.multiplicity(text).items() if n > 1 and c in p.cells}
+    if many:
+        p.notes.append(f"cell{'s' if len(many) > 1 else ''} "
+                       f"{', '.join(map(str, list(many)[:8]))} placed "
+                       f"{max(many.values())} times at most: each depletes as the average "
+                       "of its placements (zones: Zone by)")
+    return p
+
+
+def _plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[Period],
+          tol: float, first: Optional[float], log: Callable, cancelled: Callable[[], bool],
+          cache: Optional[str], materials, record: bool = False) -> Plan:
+    from ..nucdata import xsdir as xsd
+    from ..runs import deterministic as D
     t0 = time.time()
     xs_dir = xsd.load(xsdir_path)
     log("S_N mesh and the deck's materials")
@@ -561,6 +588,9 @@ def plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[P
                volumes={r.cell: r.volume for r in regions}, notes=notes)
     guess: dict = {}
 
+    out.voxels = {c: len(v[0]) for c, v in _weights(b0).items()}
+    out.records = []
+
     def rates_of(rs, when, level):
         nonlocal samples
         deck_k, _ = write_materials(text, rs, numbers, xs_dir, when)
@@ -571,6 +601,8 @@ def plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[P
         if rt.k is not None:
             guess.update(k=rt.k, shape=rt.shape)
         out.solves += 1
+        if record:
+            out.records.append(_compact(rs, rt))
         return rt
 
     def advance_with(rs, rates, h, prods=None):
@@ -635,6 +667,167 @@ def plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[P
     return out
 
 
+def _compact(rs, rt) -> Dict[int, Dict[str, float]]:
+    """Per region: its one-group flux and the per-atom rates of the reactions that matter
+    (≥ SIGNIFICANT of its interaction rate) — what zones are compared by."""
+    out = {}
+    for r in rs:
+        rates = rt.by_cell.get(r.cell, {})
+        tot = sum(a * rates.get(n, {}).get(1, 0.0) for n, a in r.atoms.items())
+        d = {"flux": float(rt.flux.get(r.cell, 0.0))}
+        for n, a in r.atoms.items():
+            for mt, v in rates.get(n, {}).items():
+                if mt != 1 and tot > 0 and a * v >= SIGNIFICANT * tot:
+                    d[f"{n} {mt}"] = float(v)
+        out[r.cell] = d
+    return out
+
+
+def _difference(a: List[Dict[int, Dict[str, float]]], b) -> float:
+    """The largest relative difference of two elements' rates (lists over the S_N solves of
+    {original cell: {flux / "nuclide MT": rate}}), over what both have."""
+    worst = 0.0
+    for ra, rb in zip(a, b):
+        for o, da in ra.items():
+            db = rb.get(o)
+            if not db:
+                continue
+            for k, x in da.items():
+                y = db.get(k)
+                if y is None:
+                    continue
+                m = max(abs(x), abs(y))
+                if m > 0:
+                    worst = max(worst, abs(x - y) / m)
+    return worst
+
+
+def zoned_plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history, level: int,
+               ztol: float, tol: float, first, log, cancelled, cache, materials) -> Plan:
+    """The elements of lattice cell ``level`` grouped into zones: plan with every element on
+    its own (``geometry.unfold.unfold_zones``, the cells below an element copied once for
+    it), group the elements of one design whose S_N rates (one-group flux and the per-atom
+    rates that matter, every region of the element, every S_N solve) agree within ``ztol``,
+    then the plan of the zoned deck: the steps as planned, each zone's cells the volume-
+    weighted average of its elements'."""
+    import hashlib
+    from ..geometry import unfold
+    per_text, per = unfold.unfold_zones(text, level, None, materials)
+    elements = per["elements"]
+    if not elements:
+        raise ValueError(f"lattice cell {level} has no element with a depleting material")
+    log(f"zones: {len(elements)} elements of lattice cell {level}, planned one by one")
+    p = _plan(per_text, settings, xsdir_path, norm, history, tol, first, log, cancelled, cache,
+              materials, record=True)
+    regions = set(p.cells)
+    src = per["source"]
+    cell_of: Dict[int, Dict[int, int]] = {}         # element -> {original cell: its cell}
+    where: Dict[int, Tuple[int, int]] = {}          # its cell -> (element, original)
+    for n, cells in per["zones"].items():
+        cell_of[n] = {src.get(c, c): c for c in cells if c in regions}
+        for o, c in cell_of[n].items():
+            where[c] = (n, o)
+    vec = {n: [{o: rec.get(c, {}) for o, c in cell_of[n].items()} for rec in p.records]
+           for n in elements}
+    # group: one design per zone; an element joins the zone it differs least from, if it is
+    # within ztol of every element already there
+    order = sorted(elements, key=lambda n: -sum(
+        r.get("flux", 0.0) for rec in vec[n][:1] for r in rec.values()))
+    zones: List[dict] = []
+    for n in order:
+        best, best_d = None, None
+        for z in zones:
+            if z["design"] != elements[n]["design"]:
+                continue
+            d = max(_difference(vec[n], vec[m]) for m in z["members"])
+            if d <= ztol and (best_d is None or d < best_d):
+                best, best_d = z, d
+        if best is None:
+            zones.append({"design": elements[n]["design"], "members": [n], "spread": 0.0})
+        else:
+            best["members"].append(n)
+            best["spread"] = max(best["spread"], best_d)
+    zones.sort(key=lambda z: min(z["members"]))
+    zone_of = {n: k for k, z in enumerate(zones) for n in z["members"]}
+    zoned_text, zr = unfold.unfold_zones(text, level, lambda n: zone_of[n], materials)
+    zsrc = zr["source"]
+    # the zoned deck's regions: each zone's cells (their elements' cells together), and
+    # the cells outside the lattice as they were planned
+    members: Dict[int, List[int]] = {}
+    for k, cells in zr["zones"].items():
+        for zc in cells:
+            o = zsrc.get(zc, zc)
+            m = [cell_of[n][o] for n in zones[k]["members"] if o in cell_of[n]]
+            if m:
+                members[zc] = m
+    inside = {c for cs in per["zones"].values() for c in cs}
+    for c in p.cells:
+        if c not in inside:
+            members[c] = [c]
+    cells = sorted(members)
+    vol = {zc: sum(p.volumes[c] for c in m) for zc, m in members.items()}
+    guide = []
+    for g in p.guide:
+        row = {}
+        for zc, m in members.items():
+            atoms: Dict[str, float] = {}
+            for c in m:
+                for nuc, v in g.get(c, {}).items():
+                    atoms[nuc] = atoms.get(nuc, 0.0) + v * p.volumes[c]
+            row[zc] = {nuc: v / vol[zc] for nuc, v in atoms.items()} if vol[zc] > 0 else atoms
+        guide.append(row)
+
+    def relabel(s_: str) -> str:
+        m = re.match(r"cell (\d+): (.*)", s_ or "")
+        if not m or int(m.group(1)) not in where:
+            return s_
+        n, o = where[int(m.group(1))]
+        i, j, k = elements[n]["index"]
+        return f"cell {o} in [{i} {j} {k}]: {m.group(2)}"
+    steps = [Step(**{**asdict(s_), "limited_by": relabel(s_.limited_by)}) for s_ in p.steps]
+    vox = sorted(sum(p.voxels.get(c, 0) for c in cell_of[n].values()) for n in elements)
+    notes = [f"Zones: {len(elements)} elements of lattice cell {level} "
+             f"({len({e['design'] for e in elements.values()})} designs) → {len(zones)} zones; "
+             f"the largest difference inside a zone {max(z['spread'] for z in zones):.1%} "
+             f"(tolerance {ztol:.0%})"]
+    if vox and vox[len(vox) // 2] < 4:
+        notes.append(f"the S_N mesh puts a median of {vox[len(vox) // 2]} voxels in an element: "
+                     "too coarse to tell neighbouring elements apart (a finer mesh)")
+    for n_ in p.notes:                              # (the per-element deck's cell numbers)
+        m = re.match(r"cell (\d+): (.*)", n_)
+        if m and int(m.group(1)) in inside:
+            c = int(m.group(1))
+            n = next((k for k, cs in per["zones"].items() if c in cs), None)
+            i, j, k = elements[n]["index"] if n in elements else ("?", "?", "?")
+            n_ = f"cell {src.get(c, c)} in [{i} {j} {k}]: {m.group(2)}"
+        notes.append(n_)
+    out = Plan(steps=steps, end=p.end, norm=p.norm, tol=p.tol, cells=cells,
+               numbers=material_numbers(zoned_text, cells),
+               libs={zc: p.libs[members[zc][0]] for zc in cells}, volumes=vol,
+               bounds=p.bounds, notes=notes, solves=p.solves, seconds=p.seconds, guide=guide,
+               zoning={"level": level, "tol": ztol, "materials": materials,
+                       "zone_of": {str(n): z for n, z in zone_of.items()},
+                       "zones": [{"design": z["design"], "spread": z["spread"],
+                                  "elements": [list(elements[n]["index"])
+                                               for n in sorted(z["members"])]}
+                                 for z in zones],
+                       "hash": hashlib.sha1(text.encode()).hexdigest()})
+    return out
+
+
+def zoned_deck(text: str, p: "Plan") -> str:
+    """The deck as the plan zoned it (the same deck it was planned on, refused otherwise)."""
+    import hashlib
+    from ..geometry import unfold
+    z = p.zoning
+    if not z:
+        return text
+    if hashlib.sha1(text.encode()).hexdigest() != z.get("hash"):
+        raise ValueError("the deck changed since the plan: plan the steps again")
+    zone_of = {int(n): k for n, k in z["zone_of"].items()}
+    return unfold.unfold_zones(text, z["level"], lambda n: zone_of[n], z.get("materials"))[0]
+
+
 # ============================================================================ MCNP steps
 @dataclass
 class State:
@@ -650,6 +843,7 @@ class State:
     tally: int = 0                                  # first rate tally number
     bins: Dict[int, List[Tuple[str, int]]] = field(default_factory=dict)  # cell -> FM bins
     k: List[Optional[float]] = field(default_factory=list)   # KCODE: each run's k
+    counts: Dict[int, int] = field(default_factory=dict)      # region cell -> placements
 
     @property
     def times(self) -> List[float]:
@@ -658,7 +852,7 @@ class State:
 
     def as_dict(self) -> dict:
         d = asdict(self)
-        for key in ("numbers", "libs", "volumes", "bins"):
+        for key in ("numbers", "libs", "volumes", "bins", "counts"):
             d[key] = {str(k): v for k, v in getattr(self, key).items()}
         d["inventories"] = [{str(c): a for c, a in inv.items()} for inv in self.inventories]
         return d
@@ -669,7 +863,7 @@ class State:
         return cls(d["steps"], d["norm"], i(d["numbers"]), i(d["libs"]), i(d["volumes"]),
                    d["bounds"], d["step"], [i(inv) for inv in d["inventories"]], d["tally"],
                    {int(k): [tuple(x) for x in v] for k, v in d["bins"].items()},
-                   d.get("k", []))
+                   d.get("k", []), i(d.get("counts", {})))
 
     def save(self, path) -> None:
         with open(path, "w") as fh:
@@ -698,11 +892,15 @@ def _prune(atoms: Dict[str, float], floor: float = 1e-20) -> Dict[str, float]:
 
 
 def start(text: str, p: Plan, xs_dir) -> Tuple[str, State, List[str]]:
-    """Step 1's deck (the regions' materials at t = 0 and the rate tallies) and the state
-    the MCNP steps carry."""
+    """Step 1's deck (zoned as planned; the regions' materials at t = 0 and the rate
+    tallies) and the state the MCNP steps carry."""
+    from ..geometry import unfold
+    text = zoned_deck(text, p)
+    mult = unfold.multiplicity(text)
     st = State([asdict(s) for s in p.steps], dict(p.norm), dict(p.numbers), dict(p.libs),
                dict(p.volumes), list(p.bounds), 0,
-               [{c: dict(a) for c, a in p.guide[0].items()}])
+               [{c: dict(a) for c, a in p.guide[0].items()}],
+               counts={c: mult.get(c, 1) for c in p.numbers if mult.get(c, 1) > 1})
     return step_deck(text, st, xs_dir)
 
 
@@ -829,6 +1027,9 @@ def read_rates(mctal_path: str, st: State):
             raise ValueError(f"tally {st.tally + 10 * k}: {vals.size} FM bins, expected "
                              f"{len(cb)} (is it the run of step {st.step + 1}'s deck?)")
         atoms = st.inventories[-1][cell]
+        # MCNP's F4 of a cell placed n times sums its placements over one placement's
+        # volume (manual §5.9.1.5.5): / n is their average
+        vals = vals / max(1, st.counts.get(cell, 1))
         per: Dict[str, Dict[int, float]] = {}
         for j, ((tab, mt), v, e) in enumerate(zip(cb, vals, errs)):
             for nuc in _nuclides_of(int(tab.split(".")[0]), atoms):

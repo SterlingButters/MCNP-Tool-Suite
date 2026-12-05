@@ -248,114 +248,253 @@ def shared(text: str, materials: Optional[Iterable[int]] = None) -> List[dict]:
     return out
 
 
-def unfold(text: str, materials: Optional[Iterable[int]] = None,
-           limit: int = LIMIT) -> Tuple[str, dict]:
-    """The deck with every placement of a universe holding one of ``materials`` (all
-    materials when None) in cells of its own, and a report: {universes (copies made),
-    cells (new cells), source {new cell: original}, notes}."""
-    t = _Tree(text, materials)
-    if not t.cells:
-        return text, {"universes": 0, "cells": 0, "source": {}, "notes": []}
-    next_cell = (max(t.by_id) // 1000 + 1) * 1000 + 1
-    used_u = {c.universe for c in t.cells}
-    for c in t.cells:
-        used_u.update(t.children(c))
-    next_u = max(used_u) + 1
-    claimed: Set[int] = set()
-    rewritten: Dict[int, List[str]] = {}          # original cell -> its new card lines
-    groups: List[List[str]] = []
-    source: Dict[int, int] = {}
-    state = {"cell": next_cell, "u": next_u, "copies": 0}
-    odd: Set[str] = set()
+PER = "per placement"            # a placement's own copy (unless it is the first)
 
-    def claim(u: int, where: str, depth: int) -> int:
+
+class _Engine:
+    """Claims universes top-down from the real world and copies them where the policy says:
+    ``zone`` None (shared: as written), PER (every placement its own) or a zone id (one copy
+    of each universe per zone, for the elements of the ``level`` lattice in it)."""
+
+    def __init__(self, text, materials, limit, level=None, zone_of=None):
+        self.t = t = _Tree(text, materials)
+        self.text, self.limit, self.level, self.zone_of = text, limit, level, zone_of
+        self.next_cell = (max(t.by_id, default=0) // 1000 + 1) * 1000 + 1
+        used_u = {c.universe for c in t.cells}
+        for c in t.cells:
+            used_u.update(t.children(c))
+        self.state = {"cell": self.next_cell, "u": max(used_u, default=0) + 1, "copies": 0}
+        self.claimed: Set[int] = set()
+        self.visited: Set[int] = set()
+        self.memo: Dict[tuple, int] = {}
+        self.rewritten: Dict[int, List[str]] = {}
+        self.groups: List[List[str]] = []
+        self.source: Dict[int, int] = {}
+        self.odd: Set[str] = set()
+        self.zone_cells: Dict[object, Set[int]] = {}
+        self.elements: Dict[int, dict] = {}
+
+    def claim(self, u: int, zone, where: str, depth: int) -> int:
+        t = self.t
         if depth > 40:
             raise ValueError("universes nest more than 40 deep (a cycle?)")
         if u == 0 or not t.relevant(u):
             return u
-        if u not in claimed:
-            claimed.add(u)
-            for c in t.by_u.get(u, []):
-                place(c, None, u, depth)
+        if zone is None:                                  # shared: as written, looked into
+            if u not in self.visited:
+                self.visited.add(u)
+                self.claimed.add(u)
+                for c in t.by_u.get(u, []):
+                    self.place(c, None, u, None, depth)
             return u
-        new = state["u"]
-        state["u"] += 1
-        state["copies"] += 1
+        if zone is not PER and (zone, u) in self.memo:
+            return self.memo[(zone, u)]
         cells = t.by_u.get(u, [])
-        if state["cell"] + len(cells) - next_cell > limit:
-            raise ValueError(f"giving every placement its own cells would write more than "
-                             f"{limit:,} cells")
+        if u not in self.claimed:
+            self.claimed.add(u)
+            if zone is not PER:
+                self.memo[(zone, u)] = u
+                self.zone_cells.setdefault(zone, set()).update(c.id for c in cells)
+            for c in cells:
+                self.place(c, None, u, zone, depth)
+            return u
+        new = self.state["u"]
+        self.state["u"] += 1
+        self.state["copies"] += 1
+        if self.state["cell"] + len(cells) - self.next_cell > self.limit:
+            raise ValueError(f"the copies would be more than {self.limit:,} cells")
         idmap = {}
         for c in cells:
-            idmap[c.id] = state["cell"]
-            state["cell"] += 1
+            idmap[c.id] = self.state["cell"]
+            self.state["cell"] += 1
+        if zone is not PER:
+            self.memo[(zone, u)] = new
+            self.zone_cells.setdefault(zone, set()).update(idmap.values())
         group = [f"{HEADER}universe {new}: universe {u} {where} (written by the MCNP suite)"]
-        groups.append(group)
+        self.groups.append(group)
         for c in cells:
-            group += place(c, idmap, new, depth)
+            group += self.place(c, idmap, new, zone, depth)
         return new
 
-    def new_fill(c: _Cell, cid: int, own_u: int, depth: int) -> Optional[str]:
+    def new_fill(self, c: _Cell, cid: int, own_u: int, zone, depth: int) -> Optional[str]:
+        t = self.t
         k = c.fill_key
         if not k:
             return None
         f = _fill(c.eff[k])
         if f[0] == "?":
             if t.relevant(c.universe) or any(t.relevant(x) for x in t.children(c)):
-                odd.add(f"cell {c.id}: {f[1]}, so what it holds isn't split")
+                self.odd.add(f"cell {c.id}: {f[1]}, so what it holds isn't split")
             return None
         if f[0] == "single":
-            u = claim(f[1], f"in cell {cid}", depth + 1)
+            u = self.claim(f[1], zone, f"in cell {cid}", depth + 1)
             return f"{u} {f[2]}".strip()
         ranges, ent = f[1], f[2]
+        at_level = zone is None and self.level is not None and cid == self.level
         out = []
         for n, e in enumerate(ent):
             if e == c.universe:
                 out.append(own_u)
                 if c.mat in t.deplete:
-                    odd.add(f"cell {c.id}: lattice elements of its own universe are the "
-                            "lattice cell itself, one cell for them all")
+                    self.odd.add(f"cell {c.id}: lattice elements of its own universe are the "
+                                 "lattice cell itself, one cell for them all")
             elif e == 0:
                 out.append(0)
             else:
                 i, j, kk = _index(ranges, n)
-                out.append(claim(e, f"in cell {cid} [{i} {j} {kk}]", depth + 1))
+                z = zone
+                if at_level and t.relevant(e):
+                    z = self.zone_of(n) if self.zone_of else n
+                    self.elements[n] = {"design": e, "zone": z, "index": (i, j, kk)}
+                where = f"in cell {cid} [{i} {j} {kk}]" + (f" (zone {z})" if at_level else "")
+                out.append(self.claim(e, z, where, depth + 1))
         head = " ".join(f"{lo}:{hi}" for lo, hi in ranges)
         return head + " " + " ".join(str(x) for x in out)
 
-    def place(c: _Cell, idmap: Optional[Dict[int, int]], own_u: int, depth: int) -> List[str]:
+    def place(self, c: _Cell, idmap, own_u: int, zone, depth: int) -> List[str]:
         """The original cell (idmap None: rewritten if what it holds changed) or its copy."""
         cid = c.id if idmap is None else idmap[c.id]
-        fill = new_fill(c, cid, own_u, depth)
+        fill = self.new_fill(c, cid, own_u, zone, depth)
         k = c.fill_key
         changed = fill is not None and fill.split() != c.eff[k].split()
         if idmap is None:
             if changed:
-                rewritten[c.id] = _card(c, cid, None, k, fill, None)
+                self.rewritten[c.id] = _card(c, cid, None, k, fill, None)
             return []
-        source[cid] = c.id
+        self.source[cid] = c.id
         return _card(c, cid, own_u, k, fill, idmap)
 
-    for c in t.by_u.get(0, []):
-        place(c, None, 0, 0)
-    notes = sorted(odd)
-    if not groups:
-        return text, {"universes": 0, "cells": 0, "source": {}, "notes": notes}
-    lines = list(t.b.lines)
-    for cid in sorted(rewritten, key=lambda i: -t.by_id[i].card.start):
-        card = t.by_id[cid].card
-        drop = [ln for ln in range(card.start, card.end + 1) if D.syntax.COMMENT.match(lines[ln])]
-        lines[card.start:card.end + 1] = rewritten[cid] + [lines[ln] for ln in drop]
-    stop = t.b.cells[1] + (len(lines) - len(t.b.lines))
-    new_lines = [ln for g in groups for ln in g]
-    lines[stop:stop] = new_lines
-    out = "\n".join(lines)
-    out, extended = _per_cell_cards(out, source)
-    if extended:
-        notes.append("per-cell data cards given the new cells' values: " + ", ".join(extended))
-    notes += _tally_notes(text, source)
-    return out, {"universes": state["copies"], "cells": len(source), "source": source,
-                 "notes": notes}
+    def run(self, zone) -> Tuple[str, dict]:
+        t = self.t
+        for c in t.by_u.get(0, []):
+            self.place(c, None, 0, zone, 0)
+        notes = sorted(self.odd)
+        rep = {"universes": self.state["copies"], "cells": len(self.source),
+               "source": dict(self.source), "notes": notes, "elements": self.elements,
+               "zones": {z: sorted(v) for z, v in self.zone_cells.items()}}
+        if not self.groups and not self.rewritten:
+            return self.text, rep
+        lines = list(t.b.lines)
+        for cid in sorted(self.rewritten, key=lambda i: -t.by_id[i].card.start):
+            card = t.by_id[cid].card
+            drop = [ln for ln in range(card.start, card.end + 1)
+                    if D.syntax.COMMENT.match(lines[ln])]
+            lines[card.start:card.end + 1] = self.rewritten[cid] + [lines[ln] for ln in drop]
+        stop = t.b.cells[1] + (len(lines) - len(t.b.lines))
+        lines[stop:stop] = [ln for g in self.groups for ln in g]
+        out = "\n".join(lines)
+        out, extended = _per_cell_cards(out, self.source)
+        if extended:
+            notes.append("per-cell data cards given the new cells' values: "
+                         + ", ".join(extended))
+        notes += _tally_notes(self.text, self.source)
+        return out, rep
+
+
+def unfold(text: str, materials: Optional[Iterable[int]] = None,
+           limit: int = LIMIT) -> Tuple[str, dict]:
+    """The deck with every placement of a universe holding one of ``materials`` (all
+    materials when None) in cells of its own, and a report: {universes (copies made),
+    cells (new cells), source {new cell: original}, notes}."""
+    _check_data_block(text)
+    e = _Engine(text, materials, limit)
+    if not e.t.cells:
+        return text, {"universes": 0, "cells": 0, "source": {}, "notes": []}
+    return e.run(PER)
+
+
+def unfold_zones(text: str, level: int, zone_of=None, materials=None,
+                 limit: int = LIMIT) -> Tuple[str, dict]:
+    """The deck with the elements of lattice cell ``level`` grouped into zones: the elements
+    of one zone share one copy of each universe below them (the first zone keeps the
+    originals); everything else stays as written. ``zone_of(n)``: the zone of the n-th entry
+    of the lattice's FILL array (None: every element its own zone). Report: {elements {n:
+    {design, zone, index (i, j, k)}}, zones {zone: its cells}, source {new cell: original},
+    universes, cells, notes}."""
+    _check_data_block(text)
+    e = _Engine(text, materials, limit, level=level, zone_of=zone_of)
+    cell = e.t.by_id.get(level)
+    if cell is None or not cell.fill_key or _fill(cell.eff[cell.fill_key])[0] != "array":
+        raise ValueError(f"cell {level} isn't a lattice with a FILL array")
+    if multiplicity(text).get(level, 0) != 1:
+        raise ValueError(f"lattice cell {level} is placed more than once: zone its parent")
+    return e.run(None)
+
+
+def multiplicity(text: str) -> Dict[int, int]:
+    """How many times each cell is placed in the problem (1 for a cell of the real world;
+    a universe's cells as many times as the universe is, nested placements multiplied)."""
+    t = _Tree(text, None)
+    edges: Dict[int, Dict[int, int]] = {}
+    for c in t.cells:
+        k = c.fill_key
+        if not k:
+            continue
+        f = _fill(c.eff[k])
+        kids = [f[1]] if f[0] == "single" else (
+            [e for e in f[2] if e not in (0, c.universe)] if f[0] == "array" else [])
+        for e in kids:
+            edges.setdefault(c.universe, {})
+            edges[c.universe][e] = edges[c.universe].get(e, 0) + 1
+    mult: Dict[int, int] = {0: 1}
+    indeg: Dict[int, int] = {}
+    for u, kids in edges.items():
+        for k in kids:
+            indeg[k] = indeg.get(k, 0) + 1
+    ready = [u for u in set(edges) | {0} if indeg.get(u, 0) == 0]
+    while ready:
+        u = ready.pop()
+        for k, n in edges.get(u, {}).items():
+            mult[k] = mult.get(k, 0) + mult.get(u, 0) * n
+            indeg[k] -= 1
+            if indeg[k] == 0:
+                ready.append(k)
+    return {c.id: mult.get(c.universe, 0) for c in t.cells}
+
+
+def levels(text: str, materials: Optional[Iterable[int]] = None) -> List[dict]:
+    """The lattices whose elements hold a depleting material and that are placed once,
+    outermost first: [{cell, universe, elements (that hold one), designs (their
+    universes), label}]."""
+    try:
+        t = _Tree(text, materials)
+        mult = multiplicity(text)
+    except ValueError:
+        return []
+    depth: Dict[int, int] = {0: 0}
+    parent: Dict[int, int] = {}
+    for c in t.cells:
+        for k in t.children(c):
+            parent.setdefault(k, c.universe)
+
+    def d(u, seen=()):
+        if u in depth:
+            return depth[u]
+        if u in seen or u not in parent:
+            return 99
+        depth[u] = d(parent[u], seen + (u,)) + 1
+        return depth[u]
+    out = []
+    for c in t.cells:
+        k = c.fill_key
+        if not k or mult.get(c.id) != 1:
+            continue
+        f = _fill(c.eff[k])
+        if f[0] != "array":
+            continue
+        rel = [e for e in f[2] if e not in (0, c.universe) and t.relevant(e)]
+        if not rel:
+            continue
+        designs = sorted(set(rel))
+        (i1, i2), (j1, j2), (k1, k2) = f[1]
+        size = f"{i2 - i1 + 1}×{j2 - j1 + 1}" + (f"×{k2 - k1 + 1}" if k2 > k1 else "")
+        out.append({"cell": c.id, "universe": c.universe, "elements": len(rel),
+                    "designs": designs, "depth": d(c.universe),
+                    "label": f"elements of lattice cell {c.id} ({size}): {len(rel)} with "
+                             f"depleting material, {len(designs)} design"
+                             f"{'s' if len(designs) > 1 else ''} (u = "
+                             f"{', '.join(map(str, designs[:6]))})"})
+    return sorted(out, key=lambda r: (r["depth"], r["cell"]))
 
 
 def _card(c: _Cell, cid: int, own_u: Optional[int], fill_key: Optional[str],

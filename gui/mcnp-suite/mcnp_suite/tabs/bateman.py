@@ -195,10 +195,17 @@ def _deck_section():
                 id="bt-dep-mats", multi=True, options=[], value=[],
                 placeholder="every material"), style={"flex": "1 1 300px", "minWidth": 0}),
         ], className="row wrap bottom"),
-        html.Div([html.Span(id="bt-dep-shared", className="warn"),
-                  html.Button("Split the repeated structures", id="bt-dep-unfold")],
-                 id="bt-dep-split", className="row wrap top-gap", style=HIDE),
-        html.Div(id="bt-dep-split-msg", className="muted"),
+        html.Div([
+            field("Zone by", dcc.Dropdown(id="bt-dep-level", options=[], value=None,
+                                          clearable=False),
+                  style={"flex": "1 1 360px", "minWidth": 0}),
+            field("Zone tolerance (%)", num("bt-dep-ztol", 10, "10", "100px", min=0)),
+        ], id="bt-dep-zones", className="row wrap bottom", style=HIDE),
+        html.Div("A lattice's elements (a core's assemblies) of one design share a zone — one "
+                 "material per cell of it — when their S_N reaction rates agree within the "
+                 "tolerance over the whole history; step 1's deck is written zoned. Not "
+                 "zoned, a cell placed several times depletes as the average of its "
+                 "placements.", id="bt-dep-zones-hint", className="hint", style=HIDE),
         html.Div("History", className="subhead top-gap"),
         table("bt-dep-hist", HIST_COLUMNS, fit=True, compact=True, editable=True,
               row_deletable=True, page_action="none", data=HISTORY,
@@ -1029,13 +1036,13 @@ def dep_to_run(n):
     return "Run", "plan"
 
 
-def _plan_job(job, text, settings, xsdir_path, norm, history, materials):
+def _plan_job(job, text, settings, xsdir_path, norm, history, materials, zoning=None):
     from ..runs import deterministic as D
     from ..source import depletion
     p = depletion.plan(text, settings, xsdir_path, depletion.Norm(**norm),
                        [depletion.Period(**h) for h in history], log=job.log,
                        cache=D.cache_dir(),
-                       materials=materials or None)
+                       materials=materials or None, zoning=zoning)
     return p.as_dict()
 
 
@@ -1081,46 +1088,24 @@ def dep_deck(_view, text):
             {} if kcode else HIDE, opts)
 
 
-@callback(Output("bt-dep-split", "style"), Output("bt-dep-shared", "children"),
+NO_ZONES = 0
+
+
+@callback(Output("bt-dep-zones", "style"), Output("bt-dep-zones-hint", "style"),
+          Output("bt-dep-level", "options"), Output("bt-dep-level", "value"),
           Input(VIEW, "data"), Input("bt-dep-mats", "value"), State("editor", "value"),
-          prevent_initial_call=True)
-def dep_shared(_view, mats, text):
-    """Depleting cells in a universe placed more than once: each placement needs its own
-    cells (Split the repeated structures)."""
+          State("bt-dep-level", "value"), prevent_initial_call=True)
+def dep_levels(_view, mats, text, cur):
+    """The lattices whose elements can be zoned (outermost first: the default)."""
     from ..geometry import unfold
-    try:
-        sh = unfold.shared(text or "", mats or None)
-    except ValueError:
-        return HIDE, ""
-    if not sh:
-        return HIDE, ""
-    u = sh[0]
-    n = sum(x["placements"] for x in sh)
-    what = (f"cell{'s' if len(u['cells']) > 1 else ''} {', '.join(map(str, u['cells'][:6]))}"
-            f" in universe {u['universe']}, placed {u['placements']} times"
-            + (f" (and {len(sh) - 1} more universe{'s' if len(sh) > 2 else ''}, {n} "
-               "placements in all)" if len(sh) > 1 else ""))
-    return {}, (f"Depleting {what}: MCNP tallies a universe's cell over all its placements, "
-                "so each placement needs cells of its own.")
-
-
-@callback(Output("card-edit", "data", allow_duplicate=True),
-          Output("bt-dep-split-msg", "children"),
-          Input("bt-dep-unfold", "n_clicks"), State("bt-dep-mats", "value"),
-          State("editor", "value"), prevent_initial_call=True)
-def dep_unfold(n, mats, text):
-    """Every placement of a universe holding a depleting material gets cells of its own."""
-    from ..geometry import unfold
-    if not n:
-        raise PreventUpdate
-    try:
-        new, rep = unfold.unfold(text or "", mats or None)
-    except ValueError as err:
-        return no_update, html.Span(f"✕ {err}", className="err")
-    msg = (f"Split: {rep['universes']} universe cop{'ies' if rep['universes'] != 1 else 'y'}, "
-           f"{rep['cells']} new cells (at the end of the cell block)")
-    return {"text": new, "message": msg}, [html.Div(msg)] + [
-        html.Div(x, className="muted") for x in rep["notes"][:6]]
+    lv = unfold.levels(text or "", mats or None)
+    if not lv:
+        return HIDE, HIDE, [], None
+    opts = [{"label": x["label"], "value": x["cell"]} for x in lv] + [
+        {"label": "no zones: a cell placed several times depletes as their average",
+         "value": NO_ZONES}]
+    have = {o["value"] for o in opts}
+    return {}, {}, opts, cur if cur in have else lv[0]["cell"]
 
 
 @callback(Output("bt-dep-hist", "data"), Input("bt-dep-add", "n_clicks"),
@@ -1139,9 +1124,10 @@ def dep_add(n, rows):
           Output("bt-dep-status", "children"),
           Input("run-request", "data"), State("bt-dep-s", "value"), State("bt-dep-q", "value"),
           State("bt-dep-mats", "value"), State("bt-dep-hist", "data"),
-          State("editor", "value"), State("xsdir-key", "data"),
+          State("bt-dep-level", "value"), State("bt-dep-ztol", "value"),
+          State("bt-dep-zones", "style"), State("editor", "value"), State("xsdir-key", "data"),
           *_dep_states(), prevent_initial_call=True)
-def dep_go(request, strength, q, mats, rows, text, xkey, *mesh):
+def dep_go(request, strength, q, mats, rows, level, ztol, zstyle, text, xkey, *mesh):
     """Start the plan the Run tab asked for (Run tab › Depletion steps › Run)."""
     from .. import jobs
     from ..source import depletion
@@ -1160,13 +1146,17 @@ def dep_go(request, strength, q, mats, rows, text, xkey, *mesh):
         why = "give an irradiation period in the Bateman tab's history"
     elif kcode and not (q or 0) > 0:
         why = "give the energy per fission (MeV) in the Bateman tab"
+    elif level and zstyle != HIDE and not (ztol is not None and float(ztol) >= 0):
+        why = "give the zone tolerance (%) in the Bateman tab"
     if why:
         return jobs.start("depletion plan", _dep_refuse, why), False, ""
     norm = {"mode": "power", "value": float(strength), "q": float(q)} if kcode else \
         {"mode": "source", "value": float(strength)}
     s = mesh_settings(text, *mesh)
+    zoning = {"level": int(level), "tol": float(ztol) / 100} if level and zstyle != HIDE \
+        else None
     jid = jobs.start("depletion plan", _plan_job, text or "", s, xkey["path"], norm, hist,
-                     list(mats or []))
+                     list(mats or []), zoning)
     return jid, False, "Planning…"
 
 

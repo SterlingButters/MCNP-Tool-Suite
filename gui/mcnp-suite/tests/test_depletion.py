@@ -8,6 +8,7 @@ power, and repeated structures split per placement. Every deck has several cells
 * depletion_kcode.i a U-235 core and shell at a power (needs a U-235 table: set
                     SUITE_TEST_U235 to a folder holding 92235.710nc)
 * lattice_unfold.i  a 3×3 lattice of pins placed twice
+* core_zones.i      a 5×5 core of 3×3-pin assemblies (two designs), zoned
 """
 import math
 import os
@@ -26,6 +27,7 @@ DATA = Path(__file__).parent / "data"
 ACE = Path(__file__).resolve().parents[3] / "ordinates" / "tests" / "data"
 DECK = (DATA / "depletion3.i").read_text()
 LATTICE = (DATA / "lattice_unfold.i").read_text()
+CORE = (DATA / "core_zones.i").read_text()
 YEAR = 3.156e7
 HISTORY = [P.Period("irradiate", YEAR), P.Period("cool", YEAR),
            P.Period("irradiate", YEAR, 0.5)]
@@ -122,10 +124,7 @@ def test_only_the_materials_that_deplete(xsdir, cache):
 
 
 def test_the_plan_refuses_what_it_cannot_deplete():
-    with pytest.raises(ValueError, match="placed 18 times.*Split the repeated structures"):
-        P.check_cells(LATTICE, None, P.Norm("source", 1.0))
-    P.check_cells(LATTICE, [3], P.Norm("source", 1.0))            # nothing repeated depletes
-    P.check_cells(U.unfold(LATTICE, [1])[0], [1], P.Norm("source", 1.0))
+    P.check_cells(LATTICE, None, P.Norm("source", 1.0))          # repeated: their average
     kc = (DATA / "depletion_kcode.i").read_text().replace("2  1 -18.7", "2  2 -18.7") \
         + "m2  92235 1\n"
     with pytest.raises(ValueError, match="M2 .* doesn't deplete"):
@@ -370,3 +369,78 @@ def test_materials_keep_what_has_a_table(xsdir):
     rows, left = P.transport_rows({"He-3": 1e22, "H-3": 1e20, "Li-7": 1e-3}, "71c", X)
     assert rows == [("2003.71c", 1e22)]
     assert "no transport table" in left["H-3"] and "Li-7" not in left   # (below the floor)
+
+
+# ============================================================================ zones
+def core_settings():
+    s = settings(CORE)
+    s.update(sample=4, lo=[-20, -20, -6], hi=[20, 20, 6], cells=[20, 20, 2], groups_n=4)
+    return s
+
+
+@pytest.fixture(scope="module")
+def zoned(xsdir, cache):
+    if not (ACE / "2003.710nc").exists():
+        pytest.skip("needs the ordinates package's test tables")
+    return P.plan(CORE, core_settings(), xsdir, P.Norm("source", STRENGTH),
+                  [P.Period("irradiate", YEAR)], materials=[1], log=lambda m: None,
+                  cache=cache, zoning={"level": 40, "tol": 0.10})
+
+
+def test_multiplicity_and_levels():
+    m = U.multiplicity(CORE)
+    assert m[1] == 20 * 9 + 8 and m[3] == 1 and m[10] == 20 and m[40] == 1 and m[30] == 1
+    lv = U.levels(CORE, [1])
+    assert lv[0]["cell"] == 40 and lv[0]["elements"] == 21 and lv[0]["designs"] == [2, 5]
+
+
+def test_zones_share_one_copy_of_each_universe():
+    from mcnp_suite.siblings import ensure_path
+    ensure_path()
+    from mcnpcsg.model import MCNPModel
+    zone_of = {n: (0 if n != 12 else 1) for n in range(25)}        # the centre: its own
+    out, rep = U.unfold_zones(CORE, 40, lambda n: zone_of[n], [1])
+    m = U.multiplicity(out)
+    assert m[1] == 20 * 9 and m[3] == 1                             # zone 0 keeps the originals
+    copy = [c for c in rep["zones"][1] if rep["source"].get(c) == 1]
+    assert len(copy) == 1 and m[copy[0]] == 8                       # the centre's own pins
+    model = MCNPModel.from_string(out)
+    assert model.locate(3.6, 0, 0).cell == 1 and model.locate(1.2, 0, 0).cell == copy[0]
+    with pytest.raises(ValueError, match="placed more than once"):
+        U.unfold_zones(LATTICE, 10, None, [1])
+
+
+@needs_he3
+def test_assemblies_are_grouped_into_zones(zoned):
+    z = zoned.zoning
+    assert z["level"] == 40 and len(z["zones"]) < 21              # fewer zones than elements
+    assert all(x["spread"] <= 0.10 for x in z["zones"])
+    designs = {x["design"] for x in z["zones"]}
+    assert designs == {2, 5} and [x["elements"] for x in z["zones"] if x["design"] == 5] == \
+        [[[0, 0, 0]]]                                               # the other design: alone
+    sym = next(x["elements"] for x in z["zones"] if [0, -1, 0] in x["elements"])
+    assert sorted(sym) == [[-1, 0, 0], [0, -1, 0], [0, 1, 0], [1, 0, 0]]   # the source's ring
+    assert "→ %d zones" % len(z["zones"]) in zoned.notes[0]
+    # the zoned regions: one per zone and depleting cell, their volume all their elements'
+    assert len(zoned.cells) == len(z["zones"]) + 1                  # (+ the centre pin's own)
+    assert sum(v for c, v in zoned.volumes.items() if c != 3) == pytest.approx(
+        188 * math.pi * 0.16 * 10, rel=0.05)
+    assert all(s.limited_by.startswith("cell ") and " in [" in s.limited_by
+               for s in zoned.steps)
+
+
+@needs_he3
+def test_zoned_mcnp_steps(xsdir, zoned, tmp_path):
+    X = xsd.load(xsdir)
+    d, st, notes = P.start(CORE, zoned, X)
+    assert d.count("(zone ") == len(zoned.zoning["zones"]) - 2      # (a design's first: as written)
+    assert st.counts[1] == 9 * len(next(x["elements"] for x in zoned.zoning["zones"]
+                                        if x["design"] == 2))
+    with pytest.raises(ValueError, match="changed since the plan"):
+        P.start(CORE + "c edited\n", zoned, X)
+    # MCNP's F4 of a cell placed n times is n × their average: divided by n
+    m = tmp_path / "m"
+    m.write_text(_rates_mctal(st, PER_MT))
+    rates, *_ = P.read_rates(str(m), st)
+    one = rates[3]["He-3"][103]                                     # the centre pin: once
+    assert rates[1]["He-3"][103] == pytest.approx(one / st.counts[1])

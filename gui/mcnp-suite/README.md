@@ -268,19 +268,32 @@ Folding the panel keeps what is shown.
   (ENDF/B-VIII.0 MF9 / MF10: e.g. Am-241 → Am-242m about 10 % thermal; ENDF has no
   branching for some, e.g. Ag-109 → Ag-110m, which then all go to the ground state). The
   inventories travel in `<deck>.depletion.json` beside the deck.
-- **Repeated structures** (Bateman › Irradiate the deck): MCNP tallies a cell of a
-  universe over every placement of it, so a depleting cell in a universe placed more than
-  once is refused until **Split the repeated structures** gives each placement cells of
-  its own (`geometry/unfold.py`): followed down from the real world in deck order, the
-  first placement keeps the universe, each later one gets a copy (a new universe number,
-  new cell numbers from the next free thousand, `#n` and `LIKE n BUT` renumbered with it)
-  written at the end of the cell block under a comment naming where it sits (`c ----
-  universe 7: universe 1 in cell 10 [1 0 0]`); FILL=u and lattice FILL arrays (written
-  out element by element) name the copies, all the way down. Only universes holding a
-  depleting material are split. Per-cell data cards (IMP, VOL …) get the new cells'
-  values; tallies naming a split cell are reported (they now count its first placement).
-  Not done: U / FILL / LAT / TRCL in the data block, FILL arrays with a transformation
-  per element.
+- **Repeated structures and zones** (Bateman › Irradiate the deck): a cell placed several
+  times (a universe's) is one region, the average of its placements — MCNP's F4 of it sums
+  the placements over one placement's volume (manual §5.9.1.5.5), so the suite divides
+  its rates by their number, and its volume is all the placements'. A core's assemblies
+  are depleted by **zones** instead: **Zone by** picks a lattice (by default the outermost
+  one whose elements hold a depleting material — the core's lattice of assemblies) and
+  **Zone tolerance** (10 %) how alike its elements must be to share one. The plan then
+  runs with every element on its own (each element's universes copied once for it), and
+  groups the elements of one design whose S_N rates — the one-group flux and the per-atom
+  rates that matter, every depleting cell, every S_N solve over the history — agree within
+  the tolerance (an element joins the zone it differs least from, if within the tolerance
+  of every element already there). An assembly by a reflector or an absorber, or one
+  burning faster, ends up in a zone of its own; a different design never shares one.
+  Step 1's deck is written zoned (`geometry/unfold.py`, `unfold_zones`): the first zone
+  of a design keeps the deck's universes, each other zone gets one copy of each universe
+  below its elements (new universe and cell numbers from the next free thousand, `#n` and
+  `LIKE n BUT` renumbered, under a comment `c ---- universe 7: universe 2 in cell 40
+  [1 0 0] (zone 3)`), and the lattice's FILL array (written out element by element) names
+  them — so the deck grows with its zones, not its pins. The plan's notes give the number
+  of zones and the largest difference inside one, and warn when the mesh puts fewer than
+  about four voxels in an element. A zone's cells are the volume-weighted average of its
+  elements' in the plan's inventories; the steps are the per-element plan's. The deck the
+  steps write must be the one planned (else: plan again). Per-cell data cards (IMP, VOL …)
+  get the new cells' values. Not done: U / FILL / LAT / TRCL in the data block, FILL
+  arrays with a transformation per element, a lattice placed more than once as the zone
+  level.
 - **Sources › Distributions › New, kind *within a cell***: positions spread uniformly over
   a cell, sampled the way MCNP samples the shape exactly when it is one: a ball or a
   spherical shell (`POS` + `RAD`, SP −21 2: p(r) ∝ r²), a cylinder or an annulus (RCC, or

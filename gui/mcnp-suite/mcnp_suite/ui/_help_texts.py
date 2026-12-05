@@ -182,9 +182,9 @@ SECTIONS = {
         "transport table stay in the inventory (saved beside the deck as .depletion.json). "
         "The history mixes irradiation (at a level) and cooling; a KCODE deck is held at a "
         "fission power. Capture and (n,2n) to an isomer branch by the step's spectrum "
-        "(ENDF/B-VIII.0 MF9/MF10). A depleting cell in a repeated universe needs each "
-        "placement split into its own cells first (MCNP tallies such a cell over every "
-        "placement).",
+        "(ENDF/B-VIII.0 MF9/MF10). A lattice's elements (a core's assemblies) are grouped "
+        "into zones by their S_N rates; a cell placed several times otherwise depletes as "
+        "the average of its placements.",
     "bt-keep":
         "Keep what is there at At: as a decay source in the distribution library (its "
         "PAR / ERG spectra, WGT = the total rate if ticked; Source › Distributions › Add to "
@@ -866,9 +866,13 @@ TIPS.update({
     "bt-dep-mats": "The materials whose cells deplete (empty: every material). The others "
                    "keep their composition. With a power, every fissile material must "
                    "deplete (the power counts the depleting cells' fissions).",
-    "bt-dep-unfold": "Give every placement of a universe holding a depleting material its own "
-                     "cells: copies of the universe (new universe and cell numbers) at the "
-                     "end of the cell block, its FILLs and lattice elements naming them.",
+    "bt-dep-level": "The lattice whose elements (a core's assemblies) are grouped into "
+                    "zones: the outermost one holding a depleting material by default. No "
+                    "zones: a cell placed several times depletes as the average of all its "
+                    "placements.",
+    "bt-dep-ztol": "Elements of one design share a zone when their S_N rates (flux and the "
+                   "per-atom rates that matter, every cell, every S_N solve) differ by at most "
+                   "this much.",
     "bt-dep-add": "Add a period to the history: cooling after an irradiation, irradiation "
                   "after cooling.",
     "bt-dep-go": "Open the Run tab with Depletion steps picked: the plan runs from there.",

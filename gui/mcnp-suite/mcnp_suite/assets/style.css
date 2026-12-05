@@ -1111,10 +1111,10 @@ th.ddf-on input[type="text"], th.ddf-on .dash-filter--case { visibility: hidden;
    as a bordered container around a bordered input (two boxes, the container taller): the
    container is the box, the input inside it has no border of its own. */
 :root { --ctl-h: 34px; }
-button:not(.rail-btn):not(.files-open-btn):not(.ddf-btn):not(.dash-input-stepper) {
+button:not(.rail-btn):not(.files-open-btn):not(.ddf-btn):not(.dash-input-stepper):not(.dash-dropdown) {
   height: var(--ctl-h); box-sizing: border-box; padding-top: 0; padding-bottom: 0;
   display: inline-flex; align-items: center; justify-content: center; }
-button.dash-dropdown { min-height: var(--ctl-h); height: var(--ctl-h); justify-content: stretch; }
+button.dash-dropdown { min-height: var(--ctl-h); height: var(--ctl-h); box-sizing: border-box; }
 .row .dash-dropdown, .field .dash-dropdown { min-height: var(--ctl-h); }
 .rail button, .dash-table-container button, .dash-dropdown-content button,
 .dash-spreadsheet-container button { height: auto; display: revert; }

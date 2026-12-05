@@ -1060,8 +1060,8 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
     the lattice's own universe left as they are) naming the copies, recursively. Only
     universes holding a depleting material are split. Per-cell data cards get the new
     cells' values; U / FILL / LAT / TRCL in the data block and per-element FILL
-    transformations are refused. `shared(text, materials)` says what would be split (the
-    UI's warning above *Split the repeated structures*). Checked with mcnpcsg's locate:
+    transformations are refused. `shared(text, materials)` says what would be split (then
+    the UI's warning above *Split the repeated structures*, since replaced by zones). Checked with mcnpcsg's locate:
     a 3×3 lattice placed twice → 18 distinct fuel cells.
   - *Bateman › Keep*: the particle chips moved from Emissions to Keep ("Particles in the
     source", several at once); Emissions shows every particle emitted.
@@ -1069,6 +1069,39 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
     plate), a lattice placed twice, a U-235 core + shell (KCODE, run when
     `SUITE_TEST_U235` names a folder with 92235.710nc); the GUI test plans a history with
     cooling and steps through it.
+
+## Zones of a core's assemblies (2026-12-04)
+
+The user, on splitting every placement: a core of millions of pins would make the deck
+unwieldy. Zones instead, an assembly the zone size, grouped when S_N rates agree within
+10 %; like assemblies by reflectors or absorbers must still come out apart. No edge split
+within an assembly yet. Asked what the S_N solver does with a full core: it voxelizes the
+real geometry (sample points located through FILLs and lattices, each voxel a mix of what
+they hit) and solves it whole, so placements differ as they really do; until now the
+planner merged a repeated cell's placements because a region was a cell number.
+
+- **Engine** (`geometry/unfold.py`): one claimer for every policy — shared (as written),
+  per placement (`unfold`) and per zone (`unfold_zones`: the elements of a level lattice
+  get zone ids; memo (zone, universe) → one copy per zone; the first claim keeps the
+  original). `multiplicity` (placements per cell, nested lattices multiplied, by a
+  topological pass) and `levels` (lattices placed once whose elements hold a depleting
+  material, outermost first).
+- **Repeated cells unzoned**: no longer refused. MCNP's manual (§5.9.1.5.5, and BURN's
+  MATVOL note) says a repeated cell's volume is one occurrence's, so F4 = Σ placements /
+  V₁: the MCNP steps divide by the placements (`State.counts`); the plan's volume is VOL ×
+  placements, or sampled over the whole problem's box (all placements; 10⁶ points).
+- **Zoned plan** (`depletion.zoned_plan`): plan the per-element deck recording, at every S_N
+  solve, each region's one-group flux and per-atom rates ≥ 0.1 % of its interactions;
+  group elements of one design, brightest first, into the zone they differ least from if
+  within tol of every member (complete linkage over the whole history); write the zoned
+  deck; map the plan to it (volumes summed, inventories volume-averaged, "set by" labels
+  as "cell o in [i j k]"). The plan keeps the zoning (level, zone of each element, the
+  deck's hash): step 1's deck is the zoned deck, refused if the editor's deck changed.
+  Test core (5×5 of 3×3 He-3 pins, a point source at the centre, a design B in the
+  middle): 21 elements → 5 zones (the rings around the source, the other design alone),
+  largest in-zone difference 7 %, 12 S_N solves, 6 s.
+- **UI**: Zone by (the lattices, or no zones) and Zone tolerance (%) replace "Split the
+  repeated structures"; shown when the deck has a lattice to zone.
 
 ## Data tab; one control height; isomer gaps in the interface (2026-12-04)
 
