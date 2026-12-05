@@ -19,7 +19,7 @@ from dash import ALL, Input, Output, State, callback, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from ..geometry import axial, lattices
-from ..ui import widgets
+from ..ui import drawn, widgets
 from ..ui.widgets import HIDE, card_preview, field, num, table
 
 VIEW = "view-Geometry"            # the Geometry tab's view (app.py)
@@ -112,7 +112,8 @@ def section():
         html.Div(id="rg-msg", className="muted status-line"),
         html.Div(id="rg-cards"),
         html.Div([_pin_form(), _lattice_form(), _stack_form()], className="rg-forms"),
-        dcc.Store(id="rg-model"), dcc.Store(id="rg-sel"), dcc.Store(id="rg-picked", data=[]),
+        dcc.Store(id="rg-model"), dcc.Store(id="rg-sel"), drawn.store("rg-show-drawn"),
+        dcc.Store(id="rg-picked", data=[]),
         dcc.Store(id="rg-box-for"),
         dcc.Store(id="rg-pin-editing"), dcc.Store(id="rg-lat-editing"),
         dcc.Store(id="rg-stk-base"),
@@ -588,9 +589,10 @@ def _swatch_opts(m, exclude=()):
           Output("rg-cell", "options"), Output("rg-cards", "children"),
           Output("rg-axial", "disabled"), Output("rg-with", "options"),
           Output("rg-place", "style"), Output("rg-layer", "options"),
-          Output("rg-layer-box", "style"),
+          Output("rg-layer-box", "style"), Output("rg-show-drawn", "data"),
           Input("rg-model", "data"), Input("rg-sel", "data"), Input("rg-layer", "value"),
-          State("editor", "value"), prevent_initial_call=True)
+          State("editor", "value"), State("rg-show-drawn", "data"), prevent_initial_call=True)
+@drawn.view
 def show(m, sel, layer, text):
     """The board: the picked lattice's elements, or the pin's picture, with its controls."""
     if not m:

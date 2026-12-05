@@ -406,13 +406,12 @@ def tallies(text, tab, _all, picked, shown, _view):
 
 @callback(*[Output(f"ds-{w}-{a}", "value") for w in ("lo", "hi", "n") for a in "xyz"],
           Output("ds-mesh-note", "children"),
-          Input("ds-fit", "n_clicks"), Input("panel-tabs", "data"),
+          Input("ds-fit", "n_clicks"), Input(VIEW, "data"),
           State("editor", "value"), State("ds-result", "data"),
           prevent_initial_call=True)
-def fit(_n, tab, text, result):
+def fit(_n, _view, text, result):
     """Fits the mesh the first time the tab opens, and on the button."""
-    first = ctx.triggered_id == "panel-tabs"
-    if first and (tab != "Deterministic" or _FITTED.get("done")):
+    if ctx.triggered_id == VIEW and _FITTED.get("done"):
         raise PreventUpdate
     s = D.defaults(text or "")
     _FITTED["done"] = True
@@ -421,12 +420,11 @@ def fit(_n, tab, text, result):
 
 
 @callback(Output("ds-geom", "options"), Output("ds-geom", "value"),
-          Input("panel-tabs", "data"), State("editor", "value"), State("ds-geom", "value"),
+          Input(VIEW, "data"), State("editor", "value"), State("ds-geom", "value"),
           prevent_initial_call=True)
-def geometries(tab, text, geom):
-    """The deck's tet mesh can be solved on when it embeds one (picked when it does)."""
-    if tab != "Deterministic":
-        raise PreventUpdate
+def geometries(_view, text, geom):
+    """The deck's tet mesh can be solved on when it embeds one (picked when it does): when
+    the tab opens on a deck it hasn't seen, and at each edit while it is open."""
     tets = D.has_tets(text or "")
     opts = [dict(o, disabled=o["value"] == "tets" and not tets) for o in GEOMETRIES]
     value = "tets" if tets and _FITTED.get("geom") != "seen" else (

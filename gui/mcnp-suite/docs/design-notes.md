@@ -1131,6 +1131,17 @@ of it for a 90-line deck.
   `test_material_library_into_deck` sized the row ticks by the row (they are the uniform
   20 px checkbox now); `test_deck_material_view` looked for the old explorer's heading
   (the Data tab's first view is Cross sections now).
+- **Repeated structures**: its board view (`geometry_lattices.show`, the cell picker's
+  options for every cell: 49 KB on a 1,000-cell deck) is a `drawn.view`; it ran twice
+  when the tab first opened (the layer list emptied resets the layer picker, which redraws
+  it) and sent everything both times. **Deterministic**'s mesh fit and geometry choice
+  take `view-Deterministic`, not every tab switch. Geometry's first open on the big deck:
+  3.5 → 2.0 s; Materials, Physics, VR, Data and Reports about halve.
+- **Tables stay scrollable** (paging them was tried and dropped: scrolling is wanted).
+  A deck-length table is still drawn in full (the cell assignments of 1,000 cells: 17k
+  elements, ~0.6 s of style and layout when Materials is shown); DataTable's own
+  virtualization breaks the suite's column widths (percentages, fixed layout) and needs
+  its own work.
 - **The Boundaries table** compares with what the page holds (its data and ticks are
   State already): equal, nothing is sent, so its buttons' callback isn't set off per
   edit.
