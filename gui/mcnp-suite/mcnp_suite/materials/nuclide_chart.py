@@ -196,10 +196,10 @@ def figure(scheme: str = "mode", xr=None, yr=None, picked: Optional[List[str]] =
                paper_bgcolor=plots.PAPER, plot_bgcolor=plots.PAPER, font=plots.FONT,
                # (zooming / panning stops at the chart's edges)
                xaxis=dict(title="N (neutrons)", range=xr or [-0.5, NMAX + 0.5], zeroline=False,
-                          showgrid=False, constrain="domain", minallowed=-0.5,
+                          showgrid=False, constrain="range", minallowed=-0.5,
                           maxallowed=NMAX + 0.5),
                yaxis=dict(title="Z (protons)", range=yr or [-0.5, ZMAX + 0.5], zeroline=False,
-                          showgrid=False, scaleanchor="x", scaleratio=1, constrain="domain",
+                          showgrid=False, scaleanchor="x", scaleratio=1, constrain="range",
                           minallowed=-0.5,
                           maxallowed=ZMAX + 0.5),
                legend=dict(orientation="h", y=1.01, x=0, yanchor="bottom", font=dict(size=10.5)),

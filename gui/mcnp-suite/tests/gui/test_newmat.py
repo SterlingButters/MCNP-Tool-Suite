@@ -74,6 +74,16 @@ def test_new_material_from_the_chart(app):
     # both outlined on the chart, the ticked one filled
     shapes = app.prop("da-chart", "figure")["layout"]["shapes"]
     assert sum(1 for s in shapes if s.get("fillcolor")) == 1
+    # scrolling the wheel in and out (past the chart's edges) keeps it the pane's width
+    b = app.box("#da-chart .nsewdrag")
+    app.page.mouse.move(b["x"] + b["width"] * 0.2, b["y"] + b["height"] * 0.8)
+    for dy in [-200] * 6 + [300] * 20:
+        app.page.mouse.wheel(0, dy)
+        app.page.wait_for_timeout(60)
+    app.wait_idle(600)
+    dom = app.page.evaluate("""() => { const l = document.querySelector('#da-chart .js-plotly-plot')
+        ._fullLayout; return [l.xaxis.domain, l.yaxis.domain]; }""")
+    assert [[round(v, 6) for v in d] for d in dom] == [[0, 1], [0, 1]], dom
     # the colour schemes
     app.radio("da-scheme", "half-life")
     assert app.prop("da-chart", "figure")["data"][0]["colorscale"] == "Viridis"
@@ -124,6 +134,34 @@ def test_nuclide_data_views(app):
     modes = app.prop("da-modes", "data")
     assert (modes[0]["nuclide"], modes[0]["jp"], modes[0]["hl"]) == ("Am-241", "5/2−", "433 y")
     assert modes[0]["mode"] == "α" and modes[0]["daughter"] == "Np-237"
+    # the table filters (Mode: a menu; Q: typed, as a number) and sorts (Q as numbers)
+    app.page.locator('#da-modes th[data-dash-column="mode"] .ddf-btn').click()
+    app.page.locator(".ddf-item").filter(has_text="SF").first.click()
+    app.wait_idle()
+    app.page.keyboard.press("Escape")
+    assert [r["mode"] for r in app.prop("da-modes", "data")] == ["SF"]
+    app.page.locator('#da-modes th[data-dash-column="mode"] .ddf-btn').click()
+    app.page.locator(".ddf-item").filter(has_text="any").first.click()     # (off again)
+    app.wait_idle()
+    assert len(app.prop("da-modes", "data")) == 2
+    q = app.page.locator('#da-modes th[data-dash-column="q"] input[type=text]')
+    q.fill("> 100")
+    q.press("Enter")
+    app.wait_idle()
+    assert [r["mode"] for r in app.prop("da-modes", "data")] == ["SF"]
+    q.fill("")
+    q.press("Enter")
+    app.wait_idle()
+    app.page.locator('#da-modes th[data-dash-column="q"] .column-header--sort').click()
+    app.wait_idle()
+    got = [r["mode"] for r in app.prop("da-modes", "data")]
+    assert got == ["α", "SF"], (got, app.prop("da-modes", "filter_query"))   # 5.6 < 188
+    # one colour per particle, chips to show them
+    names = [t["name"] for t in app.prop("da-lines", "figure")["data"]]
+    assert any(n.startswith("Am-241 alphas") for n in names)
+    app.radio("da-particles", "alphas")
+    names = [t["name"] for t in app.prop("da-lines", "figure")["data"]]
+    assert names and not any("alphas" in n for n in names)
     assert app.visible("#da-lines")
     _view(app, "Reactions", "rx")
     rx = {r["reaction"]: r for r in app.prop("da-rx", "data")}
@@ -143,8 +181,18 @@ def test_nuclide_data_views(app):
     _view(app, "Fission yields", "yields")
     names = [t["name"] for t in app.prop("da-yields", "figure")["data"]]
     assert names == ["Am-241 thermal", "Am-241 500 keV", "Am-241 14 MeV"], names
-    top = app.prop("da-yield-top", "data")
-    assert top and top[0]["product"]
+    # the table holds every point: a row per mass number, a column per energy
+    rows = app.prop("da-yield-table", "data")
+    n = len(app.prop("da-yields", "figure")["data"][0]["x"])
+    assert len(rows) == min(n, 100) and app.prop("da-yield-table", "page_count") == -(-n // 100)
+    assert rows[0]["A"] < rows[1]["A"] and rows[0]["y0"]
+    # interpolated at 2 MeV (between 500 keV and 14 MeV); products: a row each
+    _fill(app, "da-yield-at", "2")
+    names = [t["name"] for t in app.prop("da-yields", "figure")["data"]]
+    assert names[-1] == "Am-241 2 MeV (interp.)", names
+    app.radio("da-yield-kind", "Cumulative")
+    assert app.prop("da-yield-table", "data")[0]["product"]
+    assert app.prop("da-yield-table", "page_count") > 1
     # a nuclide whose capture isomer ENDF doesn't split: said so (Am-241 unticked)
     _snap(app, 47, 62)                                       # Ag-109
     _click_chart_centre(app)

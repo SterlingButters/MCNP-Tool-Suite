@@ -10,7 +10,7 @@
                            residual may be left out) or "n + Li-6 -> H-3 + He-4"
     branching(n)           ENDF's isomeric branching of its reactions; gaps(n): reactions
                            to a residual with an isomer that ENDF gives no branching for
-    fission_yields(n)      chain yields by mass number per incident energy (and spontaneous)
+    fission_yields(n, at)  yields per incident energy (and spontaneous; interpolated at `at`)
 
 Q = (Σ masses before − Σ masses after) c², atomic masses (the electrons balance), an isomer's
 mass its ground state's plus its excitation energy. The lab threshold of an endothermic
@@ -430,36 +430,60 @@ def gap_text(nuclides) -> str:
 
 
 # ============================================================================ fission yields
-def fission_yields(n: str) -> Optional[dict]:
-    """{energies [(label, eV)], chain [{A: yield per fission}], top [(product, [cumulative
-    per energy])]} for a nuclide with neutron-induced or spontaneous yields, else None."""
+def fission_yields(n: str, at=()) -> Optional[dict]:
+    """{sets: [{label, E (eV; None: spontaneous), interp, ind, cum, chain}]} for a nuclide
+    with neutron-induced or spontaneous yields, else None. ind / cum: {product: yield per
+    fission}; chain: {A: Σ independent yields of that A}. ``at``: incident energies (eV)
+    to interpolate the neutron-induced yields at, linearly in energy between the two
+    tabulated energies around it (held at the end ones outside them)."""
     d = decay.yield_data().get(n)
     sets = []
     if d:
         for k, e in enumerate(d["energies"]):
-            sets.append((_energy_label(e), e, d["independent"][k], d["cumulative"][k]))
+            sets.append({"label": _energy_label(e), "E": e, "interp": False,
+                         "ind": d["independent"][k], "cum": d["cumulative"][k]})
+        tab = list(sets)
+        for E in at:
+            sets.append({"label": _energy_label(E) + " (interp.)", "E": float(E),
+                         "interp": True, **_interpolate(tab, float(E))})
     s = spontaneous_yields().get(n)
     if s:
-        for k, e in enumerate(s["energies"]):
-            sets.append(("spontaneous", None, s["independent"][k], s["cumulative"][k]))
+        for k, _e in enumerate(s["energies"]):
+            sets.append({"label": "spontaneous", "E": None, "interp": False,
+                         "ind": s["independent"][k], "cum": s["cumulative"][k]})
     if not sets:
         return None
-    chains = []
-    for _lab, _e, ind, _cum in sets:
+    for st in sets:
         by: Dict[int, float] = {}
-        for p, y in ind.items():
+        for p, y in st["ind"].items():
             A = za(p)[1]
             by[A] = by.get(A, 0.0) + y
-        chains.append(dict(sorted(by.items())))
-    first_cum = sets[0][3]
-    top = sorted(first_cum, key=lambda p: -first_cum[p])[:15]
-    return {"energies": [(lab, e) for lab, e, _i, _c in sets], "chain": chains,
-            "top": [(p, [c.get(p, 0.0) for _l, _e, _i, c in sets]) for p in top]}
+        st["chain"] = dict(sorted(by.items()))
+    return {"sets": sets}
+
+
+def _interpolate(tab: list, E: float) -> dict:
+    """ind / cum at E, linear in energy between the tabulated sets around it."""
+    tab = sorted(tab, key=lambda t: t["E"])
+    if E <= tab[0]["E"] or len(tab) == 1:
+        return {"ind": dict(tab[0]["ind"]), "cum": dict(tab[0]["cum"])}
+    if E >= tab[-1]["E"]:
+        return {"ind": dict(tab[-1]["ind"]), "cum": dict(tab[-1]["cum"])}
+    k = next(i for i in range(1, len(tab)) if tab[i]["E"] >= E)
+    lo, hi = tab[k - 1], tab[k]
+    w = (E - lo["E"]) / (hi["E"] - lo["E"])
+    out = {}
+    for key in ("ind", "cum"):
+        a, b = lo[key], hi[key]
+        out[key] = {p: (1 - w) * a.get(p, 0.0) + w * b.get(p, 0.0) for p in set(a) | set(b)}
+    return out
 
 
 def _energy_label(e: float) -> str:
-    if e < 1:
-        return "thermal"
+    if e < 0.1:
+        return "thermal" if abs(e - 0.0253) < 1e-3 else f"{e:g} eV"
+    if e < 1e3:
+        return f"{e:g} eV"
     if e < 1e6:
         return f"{e / 1e3:g} keV"
     return f"{e / 1e6:g} MeV"

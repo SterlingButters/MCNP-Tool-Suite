@@ -33,8 +33,7 @@ VIEW = f"view-{TAB}"
 MODES = [{"label": "New material", "value": "material"},
          {"label": "Deck cells", "value": "cells"}]
 PARTS_COLUMNS = [{"name": "Nuclide", "id": "nuclide", "editable": True},
-                 {"name": "Fraction", "id": "f", "type": "numeric", "editable": True},
-                 {"name": "Half-life", "id": "hl", "editable": False}]
+                 {"name": "Fraction", "id": "f", "type": "numeric", "editable": True}]
 CELL_COLUMNS = [{"name": "Cell", "id": "cell"}, {"name": "Material", "id": "mat"},
                 {"name": "Nuclide", "id": "nuclide"}, {"name": "Atom %", "id": "atom"},
                 {"name": "On the card", "id": "zaid"}, {"name": "Half-life", "id": "hl"}]
@@ -90,14 +89,10 @@ def panel():
                          "normalized. No density: a cell's is set when the material is "
                          "assigned to it. Ticked rows are shown in the plotter.",
                          className="hint"),
-                html.Div([
-                    html.Div([html.Div(className="lib-head"),
-                              table("da-parts", PARTS_COLUMNS, fit=True, compact=True,
-                                    editable=True, row_deletable=True, page_action="none",
-                                    row_selectable="multi", selected_rows=[],
-                                    data=[dict(BLANK)])], className="lib-left"),
-                    html.Div(id="da-preview", className="lib-right"),
-                ], className="lib-split lib-align"),
+                table("da-parts", PARTS_COLUMNS, fit=True, compact=True,
+                      editable=True, row_deletable=True, page_action="none",
+                      row_selectable="multi", selected_rows=[], data=[dict(BLANK)]),
+                html.Div(id="da-preview", className="top-gap"),
                 html.Div(id="da-card"),
                 html.Div("A material as it will be after decaying (daughters grown in) is "
                          "made in the Bateman tab.", className="hint"),
@@ -385,17 +380,13 @@ def preview(rows, basis):
         return html.Div(f"✕ {e}", className="err"), None, True
     act = matdb.specific_activity({"rows": comp})
     nodata = [n for n, _ in parts_ if nuclide_chart.no_data(n)]
-    top = sorted(comp, key=lambda r: -r["a"])[:12]
     head = f"{len(comp)} nuclides" + (f" · {act:.4g} Bq/g" if act else " · not radioactive")
-    body = html.Table([html.Tr([html.Th("Nuclide"), html.Th("atom fraction")])] + [
-        html.Tr([html.Td(matdb.label(r["zaid"])), html.Td(f"{r['a']:.4e}")]) for r in top],
-        className="mini-table")
     lines = ["c material preview (the number is set when it is added to a deck)"]
     lines += [f"M?   {r['zaid']:>6} {r['a']:.6e}" if i == 0 else
               f"     {r['zaid']:>6} {r['a']:.6e}" for i, r in enumerate(comp)]
     warn = (html.Div(f"⚠ {', '.join(nodata)}: " + nuclide_chart.NO_DATA, className="warn")
             if nodata else None)
-    return [html.Div(head, className="muted"), warn, body], \
+    return [html.Div(head, className="muted"), warn], \
         card_preview(lines, limit=14, title="As an M card"), False
 
 

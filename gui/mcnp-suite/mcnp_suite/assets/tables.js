@@ -288,6 +288,9 @@
     var props = tableState(id) || {};
     var keep = clauses(props.filter_query).filter(function (x) { return clauseCol(x) !== col; });
     if (values.length) { keep.push("{" + col + "} contains " + JSON.stringify(values.join(", "))); }
+    // (an empty filter_query is not read back by the table, which then keeps the old
+    // clause and puts it back with the next typed filter: an empty clause instead)
+    else if (!keep.length) { keep.push("{" + col + "} contains \"\""); }
     if (window.dash_clientside && window.dash_clientside.set_props) {
       window.dash_clientside.set_props(id, {filter_query: keep.join(" && ")});
     }

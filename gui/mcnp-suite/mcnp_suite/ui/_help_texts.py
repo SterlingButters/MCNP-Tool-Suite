@@ -717,6 +717,12 @@ TIPS.update({
     "da-view-tab": "What the plotter shows of the ticked nuclides: cross sections (with the "
                    "material's or cells' Σ), decay, neutron reactions and Q values, excited "
                    "states, isomeric branching, fission yields.",
+    "da-particles": "Which particles' emissions the decay plot shows.",
+    "da-yield-kind": "Chain: the yields of a mass number summed; cumulative: a product made "
+                     "directly or by its precursors' decay; independent: made directly.",
+    "da-yield-at": "Incident neutron energies (MeV, comma-separated) to interpolate the "
+                   "yields at, linearly between the tabulated ones; plotted and tabled with "
+                   "them.",
     "da-scheme": "Chart colouring: decay mode, half-life, or natural abundance.",
     "da-z": "Proton number Z: centres the chart on it (the valley of stability for N).",
     "da-n": "Neutron number N (A = Z + N): centres the chart on it.",
@@ -1342,15 +1348,16 @@ COLUMNS = {
                      "nuclide": "A nuclide of the material (a natural element as written).",
                      "atom": "Its share of the material's atoms (%).",
                      "zaid": "As written on the M card.", "hl": "Half-life."},
-    "da-modes": {"nuclide": "The ticked nuclide (its modes follow).", "jp": "Spin and parity.",
+    "da-modes": {"nuclide": "The ticked nuclide.", "jp": "Spin and parity.",
                  "hl": "Half-life.",
-                 "mean": "Mean energy per decay carried by light particles (β, e⁻), "
-                         "photons (γ, x) and heavy particles (α, recoil).",
+                 "e_l": "Mean energy (MeV) per decay carried by light particles (β, e⁻).",
+                 "e_g": "Mean energy (MeV) per decay carried by photons (γ, x-rays).",
+                 "e_h": "Mean energy (MeV) per decay carried by heavy particles (α, recoil).",
                  "mode": "Decay mode (β-, β+ & EC, α, IT, SF, and delayed n / p).",
-                 "br": "Share of the decays that go this way.",
+                 "br": "Share of the decays that go this way (%).",
                  "daughter": "What it decays into (SF: fission products).",
                  "q": "Energy released by this mode (ENDF/B-VIII.0)."},
-    "da-rx": {"target": "The ticked nuclide (its reactions follow).",
+    "da-rx": {"target": "The ticked nuclide.",
               "reaction": "The neutron reaction (MT of ENDF / MCNP).",
               "product": "The residual nucleus (ground state).",
               "q": "Q value: positive releases energy, negative needs it.",
@@ -1364,8 +1371,10 @@ COLUMNS = {
                         "e": "Excitation energy above the ground state.",
                         "jp": "Spin and parity.", "hl": "Half-life.",
                         "modes": "How it decays and the branchings."},
-    "da-yield-top": {"fis": "The fissioning nuclide (its products follow).",
-                     "product": "Fission product (largest cumulative yields first)."},
+    "da-yield-table": {"fis": "The fissioning nuclide.", "product": "Fission product.",
+                       "A": "Mass number.",
+                       **{f"y{k}": "Yield (% per fission) at this incident energy "
+                                   "(interp.: interpolated)." for k in range(12)}},
     "mat-list": {"card": "The M card. Tick one to see it here and assign it to cells "
                          "below.",
                  "label": "The material's name: its $ comment on the M card (edit it here).",

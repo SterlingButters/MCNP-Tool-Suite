@@ -1070,6 +1070,36 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
     `SUITE_TEST_U235` names a folder with 92235.710nc); the GUI test plans a history with
     cooling and steps through it.
 
+## Data views: sorting and filtering, particle colours, yields interpolated (2026-12-04)
+
+The user: every table of the Data views sorts and filters in the way its columns call for
+(Mode: the menu filter); decay plots coloured per particle with the Bateman tab's toggle
+chips; the yields table should hold as many entries as the curves have markers; yields at
+any energy, interpolated; Constituents one plain table without half-lives; the chart
+shrank sideways after scroll-zooming.
+
+- **`ui/tablequery.py`**: filter, sort and page in a callback (filter_action, sort_action,
+  page_action "custom"). A row keeps the number behind a shown text as `_column` (half-life
+  in s, branching in %); number columns take typed comparisons, half-life columns with a
+  unit (`< 1 d`); text columns any of the comma-separated words; menu columns (the
+  `<id>-ddf` store) the values picked. Text sorts naturally (Pu-239 before Pu-241). Rows of
+  one nuclide repeat its name (sorting or filtering would orphan blank ones).
+- **Menu filter fix** (assets/tables.js): clearing a menu to "any" when it was the only
+  clause set filter_query to "", which the DataTable doesn't read back: it kept the old
+  clause and put it back with the next typed filter. It now writes an empty clause.
+- **Decay plot** = `bateman.figure` (now with `who` / `dash` per component and a `unit`):
+  colour per particle, dash per nuclide, the β continua included; `da-particles` chips.
+- **Yields**: `ND.fission_yields(n, at)` returns sets {label, E, interp, ind, cum, chain};
+  interpolated sets are linear in E between the tabulated energies around them (held
+  outside). The old table was the 10 largest cumulative yields beside chain-yield curves
+  (two different things); now one kind at a time (chain / cumulative / independent) and the
+  table is the plotted points, a row per A or product and a column per energy, paged.
+  Depletion and decay (bateman's `fission_yield_energy`, default 0.0253 eV) use the
+  tabulated set nearest thermal for every fissioner.
+- **Chart width**: equal aspect (scaleanchor) with `constrain="domain"` shrank the plot
+  area whenever the ranges' ratio left the box's (a wheel zoom clamped at the chart's
+  edges); `constrain="range"` widens the range instead.
+
 ## Data tab in the plotter pane (2026-12-04)
 
 The user: the Data tab had too much in one pane. The chart and the new-material form stay

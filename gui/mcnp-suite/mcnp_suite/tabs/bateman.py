@@ -562,10 +562,12 @@ def sankey_figure(sol, t: float, min_fraction: float, log: bool = False):
     return fig
 
 
-def figure(comps: list[dict]) -> dict:
+def figure(comps: list[dict], unit: str = "/s") -> dict:
     """What a decay source writes (``decay.components``): lines as stems, a continuum's
     own bins per MeV, a binned spectrum per bin, SF Watt spectra per MeV; log-log, one
-    colour per particle, ten decades below the largest value."""
+    colour per particle, ten decades below the largest value. A component may carry
+    ``who`` (put before its name) and ``dash`` (its line style, for several sources in
+    one figure); ``unit``: what a line's height is ("/s", "per decay")."""
     def dens(c):
         edges, rates = (np.asarray(v, float) for v in c["data"])
         if c.get("binned"):
@@ -590,39 +592,45 @@ def figure(comps: list[dict]) -> dict:
     floor = peak * 1e-10 if peak else 1e-30
     colors = themes.particle_colors()
     traces, binned = [], False
+    per = unit if unit.startswith("/") else " " + unit
     for c in comps:
         col = colors[c["particle"]]
+        name = (c["who"] + " " if c.get("who") else "") + c["label"]
         if c["kind"] == "L":
             xs, ys = [], []
             for E, r in c["data"]:
                 xs += [E, E, None]
                 ys += [floor, r, None]
             traces.append({"type": "scatter", "mode": "lines", "x": xs, "y": ys,
-                           "name": c["label"], "line": {"color": col, "width": 1.5},
-                           "hovertemplate": "%{x:.6g} MeV<br>%{y:.4g} /s<extra></extra>"})
+                           "name": name, "line": {"color": col, "width": 1.5,
+                                                  "dash": c.get("dash") or "solid"},
+                           "hovertemplate": f"{name}<br>%{{x:.6g}} MeV<br>%{{y:.4g}}{per}"
+                                            "<extra></extra>"})
         elif c["kind"] == "H":
             edges, v = dens(c)
             binned = binned or bool(c.get("binned"))
             xs = [float(x) for x in np.repeat(edges, 2)]
             ys = [floor] + [float(max(y, floor)) for y in np.repeat(v, 2)] + [floor]
             traces.append({"type": "scatter", "mode": "lines", "x": xs, "y": ys,
-                           "name": c["label"] + ("" if c.get("binned") else " (per MeV)"),
+                           "name": name + ("" if c.get("binned") else " (per MeV)"),
                            "line": {"color": col, "width": 1.6,
-                                    "dash": None if c.get("binned") else "dot"},
+                                    "dash": c.get("dash") or (None if c.get("binned") else "dot")},
                            "hovertemplate": "%{x:.5g} MeV<br>%{y:.4g}"
-                                            + (" /s in the bin" if c.get("binned") else " /s/MeV")
+                                            + (f"{per} in the bin" if c.get("binned")
+                                               else f"{per}/MeV")
                                             + "<extra></extra>"})
         else:
             E, f = watt(c)
             traces.append({"type": "scatter", "mode": "lines", "x": E.tolist(), "y": f.tolist(),
-                           "name": c["label"] + " (per MeV)",
-                           "line": {"color": col, "dash": "dash"}})
+                           "name": name + " (per MeV)",
+                           "line": {"color": col, "dash": c.get("dash") or "dash"}})
     yr = [math.log10(peak) - 10, math.log10(peak) + 0.5] if peak > 0 else None
     return {"data": traces, "layout": {
         "height": 320, "margin": {"l": 60, "r": 12, "t": 40, "b": 44},
         "xaxis": _axis(type="log", title={"text": "Energy (MeV)"}),
-        "yaxis": _axis(type="log", title={"text": "/s per bin · /s/MeV" if binned else
-                                                  "/s (lines) · /s/MeV"},
+        "yaxis": _axis(type="log", title={"text": f"{per} per bin · {per}/MeV".strip()
+                                                  if binned else
+                                                  f"{per} (lines) · {per}/MeV".strip()},
                        **({"range": yr} if yr else {})),
         "legend": {"orientation": "h", "x": 0, "y": 1.02, "yanchor": "bottom",
                    "font": {"size": 10}},

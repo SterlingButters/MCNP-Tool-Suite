@@ -47,9 +47,17 @@ def test_neutron_reactions_and_isomer_branching():
 
 
 def test_fission_yields():
-    y = ND.fission_yields("U-235")
-    assert [lab for lab, _ in y["energies"]] == ["thermal", "500 keV", "14 MeV"]
-    assert sum(y["chain"][0].values()) == pytest.approx(2.0, rel=0.02)    # two fragments
-    assert max(y["chain"][0], key=y["chain"][0].get) in range(90, 145)
-    assert ND.fission_yields("Cf-252")["energies"] == [("spontaneous", None)]
+    y = ND.fission_yields("U-235", at=[2e6, 1e8])["sets"]
+    assert [s["label"] for s in y] == ["thermal", "500 keV", "14 MeV", "2 MeV (interp.)",
+                                       "100 MeV (interp.)"]
+    ch = y[0]["chain"]
+    assert sum(ch.values()) == pytest.approx(2.0, rel=0.02)              # two fragments
+    assert max(ch, key=ch.get) in range(90, 145)
+    # 2 MeV: 1.5 / 13.5 of the way from 500 keV to 14 MeV (linear in energy)
+    w = 1.5 / 13.5
+    cs = lambda k: y[k]["cum"]["Cs-137"]                                 # noqa: E731
+    assert cs(3) == pytest.approx((1 - w) * cs(1) + w * cs(2))
+    assert cs(4) == cs(2)                                                # held past the end
+    assert sum(y[3]["chain"].values()) == pytest.approx(2.0, rel=0.02)
+    assert [s["label"] for s in ND.fission_yields("Cf-252")["sets"]] == ["spontaneous"]
     assert ND.fission_yields("Fe-56") is None

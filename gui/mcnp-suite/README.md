@@ -371,7 +371,8 @@ Folding the panel keeps what is shown.
   - *Deck cells*: the cells picked in Constituents (Materials › Cell assignments › **View
     in Data ›** opens this mode on the ticked cells) list their materials nuclide by
     nuclide, read only, each cell's rows together.
-  Constituents' rows have tick boxes: the ticked nuclides are what the plotter shows
+  Constituents (nuclide and fraction) is one table across the pane, the material's
+  activity and M card under it. Its rows have tick boxes: the ticked nuclides are what the plotter shows
   (filled on the chart; the other constituents outlined). A nuclide comes ticked when it
   is added, a cell's rows when the cell is picked. The plotter pane belongs to the Data
   tab while it is open (as it does to the manual's PDF), with a bar of views:
@@ -379,7 +380,9 @@ Folding the panel keeps what is shown.
     path (at a density given here) or the cells' materials' at their densities (below).
   - **Decay**: per ticked nuclide, half-life, spin and parity, each mode's branching,
     daughter and Q value, the mean energy per decay carried by light particles, photons
-    and heavy particles; and the lines and β continuum one decay emits.
+    and heavy particles; and the lines and β continua one decay emits, one colour per
+    particle (as in the Bateman tab) and one line style per nuclide, with chips to show
+    or hide each particle.
   - **Reactions**: (n,γ), (n,2n), (n,p) … of each ticked nuclide — the product, Q from
     AME2020 masses (an isomer's: its ground state's plus its excitation energy), the
     lab-frame threshold −Q (Σm before + Σm after) / 2 m_target, the product's half-life,
@@ -392,9 +395,14 @@ Folding the panel keeps what is shown.
     targets), and the reactions to a residual with a long-lived isomer that ENDF gives
     none for (e.g. Ag-109 (n,γ) → Ag-110 only): the depletion sends those to the ground
     state too, and its plan lists them for the deck's nuclides.
-  - **Fission yields**: chain yields by mass number per incident energy (thermal, 500
-    keV, 14 MeV) or spontaneous, and the largest cumulative yields, per fissioning
-    nuclide.
+  - **Fission yields**: chain (by mass number), cumulative or independent yields per
+    incident energy (thermal, 500 keV, 14 MeV) or spontaneous, per fissioning nuclide;
+    **Interpolate at (MeV)** adds yields at other energies (linear in energy between the
+    tabulated ones, the end ones outside them). The table holds every point plotted: a row
+    per mass number or product, a column per energy (100 rows a page).
+  Every table of the views sorts (numbers as numbers, half-lives by their length) and
+  filters: typed comparisons in number columns (`> 5`, `< 1 d` for a half-life), words in
+  text columns, menus in the nuclide, mode, reaction and fissioning columns.
   Data: `data/decay/states.json.gz` (ENDF/B-VIII.0 decay sublibrary: MF1 ELIS, MF8 spin /
   parity / mode Q / mean energies; `tools/build_endf.py --states`), `nucdata/nuclide_data.py`.
 - **Materials**: **Material library**: left, all materials (built-in rows grey, yours in
