@@ -64,7 +64,7 @@ GREEK = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "
          "sigma": "σ", "varsigma": "ς", "tau": "τ", "upsilon": "υ", "phi": "φ",
          "varphi": "ϕ", "chi": "χ", "psi": "ψ", "omega": "ω", "Gamma": "Γ", "Delta": "Δ",
          "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π", "Sigma": "Σ", "Upsilon": "Υ",
-         "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω"}
+         "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω", "ell": "ℓ"}
 
 
 def _row(name, kind="independent", dist="discrete", values=("0",), pdf="1", lo="0", hi="1",

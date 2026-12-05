@@ -1888,7 +1888,7 @@ TIPS.update({
            "Dependent: an equation of other variables (no loop).",
     "ssv:name": "The variable's name: a letter (with a subscript, R_1), a Greek letter "
                 "(type \\nu) or a word as \\text{name}.",
-    "ssv:dist": "Discrete values: a table of values and probabilities (one value is a "
+    "ssv:dist": "Discrete: a table of values and probabilities (one value is a "
                 "constant). PDF: an equation p between two limits, divided by its integral.",
     "ssv:pdf": "The PDF, any shape ≥ 0 (it is divided by its integral between the limits). "
                "It may use other variables (then it is sampled per particle) and the limits "

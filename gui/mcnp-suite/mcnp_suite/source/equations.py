@@ -31,7 +31,7 @@ GREEK = ["alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "et
          "vartheta", "iota", "kappa", "lambda", "mu", "nu", "xi", "rho", "sigma", "tau",
          "upsilon", "phi", "varphi", "chi", "psi", "omega", "Gamma", "Delta", "Theta",
          "Lambda", "Xi", "Sigma", "Phi", "Psi", "Omega", "varsigma", "varrho", "varpi",
-         "varkappa", "omicron", "Pi", "Upsilon"]
+         "varkappa", "omicron", "Pi", "Upsilon", "ell"]
 # a name of several letters: \text{wgt}, \mathrm{wgt} (\operatorname{} names a function)
 WORD = ("text", "mathrm", "textrm", "mathit")
 FUNCS = {"sin": np.sin, "cos": np.cos, "tan": np.tan, "sinh": np.sinh, "cosh": np.cosh,

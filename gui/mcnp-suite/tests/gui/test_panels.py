@@ -660,7 +660,7 @@ def test_arbitrary_source_variables_write_and_link(app, tmp_path):
         app.page.locator("#ss-add").click()
         app.wait_idle()
     assert [r["key"] for r in app.prop("ss-vars", "data")][-3:] == ["k10", "k11", "k12"]
-    ssv_choice(app, "k10", "dist", "Discrete values")                    # R = 2
+    ssv_choice(app, "k10", "dist", "Discrete")                    # R = 2
     app.page.evaluate(f"dash_clientside.set_props({_pid(type='ssv-rows', k='k10')}, "
                       "{data: [{value: 2, p: 1}]})")
     app.wait_idle()
@@ -815,6 +815,30 @@ def test_arbitrary_source_variable_chips(app):
     ssv_choice(app, "k0", "kind", "Dependent")
     xs = offered("k0")
     assert xs and not {"w", "u", "v", "x"} & set(xs) and r"\phi" in xs
+    # a new variable: no chips while its name is typed (it can't be one that exists); its
+    # labels follow the name; ℓ is a name too
+    app.page.locator("#ss-add").click()
+    app.wait_idle()
+    k = app.prop("ss-vars", "data")[-1]["key"]
+    name = app.page.locator(f"[id='{_pid(type='ssv', k=k, f='name')}'] .mq-editable-field")
+    name.click()
+    app.page.keyboard.press("Control+A")
+    app.page.keyboard.press("Backspace")
+    app.page.keyboard.type("\\ell ")
+    app.wait_idle(600)
+    assert not app.page.locator(f"[id='{_pid(type='ssv-chips', k=k)}']").is_visible()
+    assert app.prop("ss-vars", "data")[-1]["name"] == "\\ell"
+    assert app.page.locator(f"[id='{_pid(type='ssv-lbl', k=k, f='pdf')}']").inner_text() \
+        == "p(ℓ) ∝"
+    assert "✕" not in card_text(app, k).replace("\n✕\n", "\n")      # (the remove button)
+    # its two choices on one line, the remove button at the top right
+    kind = app.box(f"[id='{_pid(type='ssv', k=k, f='kind')}']")
+    dist = app.box(f"[id='{_pid(type='ssv', k=k, f='dist')}']")
+    assert abs(kind["y"] - dist["y"]) < 2 and dist["x"] > kind["x"] + kind["width"]
+    cbox = app.box(f"[id='{_pid(type='ssv-card', k=k)}']")
+    dbox = app.box(f"[id='{_pid(type='ssv-del', k=k)}']")
+    assert dbox["x"] + dbox["width"] > cbox["x"] + cbox["width"] - 30 and \
+        dbox["y"] - cbox["y"] < 30
     assert not app.errors
 
 

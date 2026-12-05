@@ -161,16 +161,21 @@ def card(r):
                                              className="ssv-title",
                                              title="the name: a letter (with a subscript), "
                                                    "a Greek letter (\\nu) or \\text{…}"),
-            segmented({"type": "ssv", "k": key, "f": "kind"}, kind,
-                      [("Independent", "independent"), ("Dependent", "dependent")]),
             html.Span(className="grow")]
     if not fixed:
         head.append(html.Button("✕", id={"type": "ssv-del", "k": key}, className="ssv-del",
                                 title="remove this variable"))
+    modes = html.Div([
+        segmented({"type": "ssv", "k": key, "f": "kind"}, kind,
+                  [("Independent", "independent"), ("Dependent", "dependent")]),
+        html.Div(segmented({"type": "ssv", "k": key, "f": "dist"}, dist,
+                           [("Discrete", "discrete"), ("PDF", "pdf")]),
+                 id={"type": "ssv-part", "k": key, "p": "distsel"},
+                 style=show(kind == "independent"))], className="ssv-modes")
+    lbl = lambda f, text: html.Span(text, id={"type": "ssv-lbl", "k": key, "f": f},  # noqa: E731
+                                    className="ssv-lab")
     rows = [dict(x) for x in (r.get("rows") or [{"value": "0", "p": "1"}])]
     indep = html.Div([
-        segmented({"type": "ssv", "k": key, "f": "dist"}, dist,
-                  [("Discrete values", "discrete"), ("PDF", "pdf")]),
         html.Div([
             table({"type": "ssv-rows", "k": key}, ROW_COLUMNS, compact=True, editable=True,
                   row_deletable=True, page_action="none", data=rows,
@@ -182,17 +187,18 @@ def card(r):
             id={"type": "ssv-part", "k": key, "p": "discrete"}, className="ssv-discrete",
             style=show(dist == "discrete")),
         html.Div([
-            html.Div([html.Span(f"p({generic.pretty(name)}) ∝", className="ssv-lab"),
+            html.Div([lbl("pdf", f"p({generic.pretty(name)}) ∝"),
                       _eqbox(key, "pdf", r.get("pdf"), "grow")], className="ssv-line"),
             html.Div([html.Span("from", className="ssv-lab"), _eqbox(key, "lo", r.get("lo"),
                                                                      "ssv-lim"),
                       html.Span("to", className="ssv-lab"), _eqbox(key, "hi", r.get("hi"),
                                                                    "ssv-lim"),
-                      html.Span(f"in p: {lo_hi}", className="muted ssv-lim-note")],
+                      html.Span(f"in p: {lo_hi}", className="muted ssv-lim-note",
+                                id={"type": "ssv-lbl", "k": key, "f": "lims"})],
                      className="ssv-line ssv-lims"),
         ], id={"type": "ssv-part", "k": key, "p": "pdf"}, style=show(dist == "pdf")),
     ], id={"type": "ssv-part", "k": key, "p": "indep"}, style=show(kind == "independent"))
-    dep = html.Div([html.Div([html.Span(f"{generic.pretty(name)} =", className="ssv-lab"),
+    dep = html.Div([html.Div([lbl("expr", f"{generic.pretty(name)} ="),
                               _eqbox(key, "expr", r.get("expr"), "grow")],
                              className="ssv-line")],
                    id={"type": "ssv-part", "k": key, "p": "dep"},
@@ -203,7 +209,7 @@ def card(r):
     foot = html.Div([html.Div(id={"type": "ssv-spark", "k": key}, className="ssv-spark"),
                      html.Div(id={"type": "ssv-msg", "k": key}, className="ssv-msg")],
                     className="ssv-foot")
-    return html.Div([html.Div(head, className="ssv-head"), indep, dep, chips, foot],
+    return html.Div([html.Div(head, className="ssv-head"), modes, indep, dep, chips, foot],
                     className="ssv-card" + (" ssv-req" if fixed else ""),
                     id={"type": "ssv-card", "k": key})
 
@@ -486,16 +492,41 @@ def collect(values, tables, axes, model):
 clientside_callback(
     """function (kind, dist) {
         var on = {}, off = {display: "none"};
-        return [kind === "independent" ? on : off, kind === "dependent" ? on : off,
+        return [kind === "independent" ? on : off, kind === "independent" ? on : off,
+                kind === "dependent" ? on : off,
                 dist === "pdf" ? off : on, dist === "pdf" ? on : off];
     }""",
     Output({"type": "ssv-part", "k": MATCH, "p": "indep"}, "style"),
+    Output({"type": "ssv-part", "k": MATCH, "p": "distsel"}, "style"),
     Output({"type": "ssv-part", "k": MATCH, "p": "dep"}, "style"),
     Output({"type": "ssv-part", "k": MATCH, "p": "discrete"}, "style"),
     Output({"type": "ssv-part", "k": MATCH, "p": "pdf"}, "style"),
     Input({"type": "ssv", "k": MATCH, "f": "kind"}, "value"),
     Input({"type": "ssv", "k": MATCH, "f": "dist"}, "value"),
     prevent_initial_call=True)
+
+
+@callback(Output({"type": "ssv-lbl", "k": ALL, "f": ALL}, "children"),
+          Input("ss-vars", "data"), prevent_initial_call=True)
+def labels(model):
+    """The labels that hold a variable's name (p(R) ∝, R =, R_min …), renamed with it (an
+    unreadable name leaves them as they were)."""
+    names = {}
+    for r in model or []:
+        try:
+            names[r["key"]] = generic.pretty(generic.name_of(r.get("name")))
+        except (ValueError, KeyError):
+            pass
+    out = []
+    for o in ctx.outputs_list:
+        k, f = o["id"]["k"], o["id"]["f"]
+        n = names.get(k)
+        if n is None:
+            out.append(no_update)
+        else:
+            out.append({"pdf": f"p({n}) ∝", "expr": f"{n} =",
+                        "lims": f"in p: {n}_min, {n}_max"}[f])
+    return out
 
 
 @callback(Output({"type": "ssv-axes", "k": MATCH}, "children"),

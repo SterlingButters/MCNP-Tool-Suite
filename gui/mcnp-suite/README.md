@@ -1160,7 +1160,7 @@ file format), `source/arbitrary.py` (writing, deck cards), `tabs/source_arbitrar
   Names are typed in an equation box: a letter (with a subscript, `R_1`), a Greek letter
   (`\nu`, `\varsigma`) or a word as `\text{name}`.
 - Each variable is **Independent** or **Dependent**:
-  - *Independent* is sampled, from **Discrete values** (a value / probability table;
+  - *Independent* is sampled, from **Discrete** (a value / probability table;
     probabilities are divided by their sum; one value is a constant) or a **PDF**: an
     equation p between two limits, divided by its integral over them. The limits are
     numbers or equations of other variables; inside p they are `v_{min}` and `v_{max}`

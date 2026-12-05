@@ -1018,7 +1018,11 @@ input:invalid:not(:placeholder-shown), input.invalid { border-color: var(--error
 .ssv-discrete { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
   margin-top: 6px; }
 .ssv-small { padding: 2px 8px; font-size: 12px; }
-.ssv-del { padding: 2px 8px; }
+.ssv-del { padding: 0 6px; border: none !important; background: none !important;
+           box-shadow: none !important; color: var(--muted); align-self: flex-start;
+           margin-left: auto; font-size: 15px; }
+.ssv-del:hover { color: var(--text); }
+.ssv-modes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .ssv-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
 .ssv-spark > div { display: flex; align-items: center; gap: 8px; }
 .ssv-svg { display: block; }
@@ -1031,7 +1035,8 @@ input:invalid:not(:placeholder-shown), input.invalid { border-color: var(--error
 .ssv-table .ssv-spark { display: flex; flex-direction: column; gap: 4px; }
 .ssv-spark-name { font-family: var(--mono, monospace); min-width: 28px; }
 .ssv-chips { display: none; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
-.ssv-card:focus-within .ssv-chips { display: flex; }
+/* the variables to insert: only while typing an equation (not the name) */
+.ssv-card:has(.ssv-eq:not(.ssv-name):focus-within) .ssv-chips { display: flex; }
 .ssv-card .ssv-chips:empty { display: none; }
 .ssv-chips-lab { font-size: 11px; margin-right: 2px; }
 .ssv-chip { padding: 1px 8px; font-size: 12px; border-radius: 999px; min-width: 26px;
@@ -1149,3 +1154,7 @@ button.dash-dropdown { min-height: var(--ctl-h); height: var(--ctl-h); box-sizin
 .da-tools { flex-wrap: wrap; }
 .da-views { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 18px; }
 .da-view { display: flex; flex-direction: column; gap: 6px; }
+/* Arbitrary source: a variable's two choices on one line (Independent | Dependent,
+   Discrete | PDF) even in a narrow card */
+.ssv-modes { flex-wrap: nowrap; gap: 6px; }
+.ssv-modes .segmented label { padding-left: 8px; padding-right: 8px; }
