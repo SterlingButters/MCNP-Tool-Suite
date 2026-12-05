@@ -163,7 +163,8 @@ Folding the panel keeps what is shown.
   from the deck's MODE particles (n · neutron, p · photon …).
 - **Sources › Distributions**: the deck's distributions (Dn, named by their SC card) and
   the library's, side by side like the material library: names and types (H, A, L, a
-  function) on the left, the picked one's SI / SP / SB values on the right, its normalized
+  function) on the left — the row's radio button picks one — the picked one's SI / SP / SB
+  values on the right, its normalized
   curve (Plotly) and its cards under both, then **Edit**, **Add to Deck**, **Delete** and
   **New distribution** under them (as in the material library). New / Edit open the editor; SI and SP
   (and an optional SB bias) are each made one way: *typed* (type, or paste a column
@@ -213,7 +214,7 @@ Folding the panel keeps what is shown.
   the activity at 0 and at At. **Over time**: activity, atoms or mass of the eight largest
   nuclides and the total, log-log, a dashed line at At. **Transitions**: a Sankey of every
   decay from 0 to At (atoms per link; starting nuclides blue, radioactive red, stable
-  green; flows below 1e-3 … 1e-12 of the largest hidden; **Log widths** draws each link 1 +
+  green; flows below a typed fraction of the largest hidden (1e-6 to start); **Log widths** draws each link 1 +
   its decades above the smallest, so narrow branches show, the hover still giving atoms). **Emissions** at At: photons
   (γ, x-rays, 511 keV annihilation unless positrons are started too), neutrons
   (spontaneous fission with MCNP's own Listing 5.29 data — the nuclides and Watt spectra
@@ -365,7 +366,7 @@ Folding the panel keeps what is shown.
   natural abundance; drag to pan, scroll to zoom, names written in the squares when zoomed
   in; **Z =** / **N =** move the view there; it stops at N 177 and Z 118 — past
   roentgenium, Z = 111, AME2020's nuclides, greyed as *no data*) and **Constituents**. Two
-  modes:
+  modes, switched under the chart:
   - *New material*: a click adds the nuclide to Constituents (or type one in the table's
     empty last row, isomers too: Tc-99m); give fractions (atom or weight). The preview
     gives the composition, activity (Bq/g) and the M card; **Add to library** saves it
@@ -439,7 +440,7 @@ Folding the panel keeps what is shown.
   H + C: polyethylene; H + Zr: zirconium hydride; D + O: heavy water; C alone: graphite;
   Be; BeO; UO₂), one per bound nuclide nearest room temperature. Picking writes MTn right
   after Mn; the deck's tables show in the list's MT column. Code: `nucdata/thermal.py`.
-  **Depletion (BURN)** (§5.8.14; KCODE problems; needs CINDER.dat): a table of the deck's
+  **Depletion & Activation** — *Depletion (BURN)* (§5.8.14; KCODE problems; needs CINDER.dat): a table of the deck's
   materials, each *burned* (MAT positive: transmuted and counted for the power), *heating
   only* (negative) or not in the burn, with its MATVOL (the total volume of every cell
   with it — needed for repeated structures); the time steps (days, the fraction of the
@@ -450,6 +451,17 @@ Folding the panel keeps what is shown.
   written whole or not at all (a short PFRAC gives the missing steps power 0). Notes for
   what MCNP refuses: no KCODE, a material not in the deck, only heating-only materials,
   MATVOL not one per MAT entry. Code: `materials/burn.py`, `tabs/materials_burn.py`.
+  *Activation (ACT)* (§5.7.3; moved here from the Physics tab's card list): every keyword
+  of the ACT card — the delayed particles (neutrons, gammas, betas, positrons, alphas)
+  made by fission products (FISSION, default neutrons) and by activation products
+  (NONFISS, default none) as chips; the delayed-neutron data (DN), delayed-gamma sampling
+  (DG: none, lines, 25-group model); THRESH, PECUT, HLCUT, DNBIAS, NAP, SAMPLE; the
+  delayed-neutron and delayed-gamma energy biasing (DNEB, DGEB) as weight / upper-energy
+  tables. MCNP's defaults until a control is set, then each control rewrites its own
+  keyword; **Remove the ACT card**. Notes: delayed gammas or DNBIAS in a KCODE problem,
+  DNBIAS outside 1–10, THRESH = 1, a bin weight of 0 or falling energies, NAP without
+  NONFISS and lines, delayed particles of a type MODE doesn't transport. Code:
+  `materials/act.py`.
   **Cross-section explorer** (in the Data tab): neutron and
   photon plots of what the cells ticked in **Cell assignments** are made of: σ per
   nuclide on the left axis, Σ or λ of each material on the right, at its cells' density
@@ -466,7 +478,9 @@ Folding the panel keeps what is shown.
   cell card and shows in Tallies' Names. Filters, all in the table's own filter row:
   - material, universe and kind: a menu each (tick any number: any of them);
   - surfaces typed (`5 12`: the cells using both); cell typed (`3`, `1-20`, `> 10`).
-  Under it: *You have selected cells 1, 4 … to be assigned M1 · water*.
+  Under it: *You have selected cells 1, 4 … to be assigned M1 · water*. The same stays
+  in view at the bottom of the Materials pane however far it scrolls (**M1 · water
+  selected for assignment · to cells 1, 4**; a click goes to Cell assignments).
   
   **Select all shown** ticks every row the filters leave; **Assign** gives the ticked
   cells the material picked in Materials in the deck, at the density beside it. That
@@ -532,7 +546,9 @@ Folding the panel keeps what is shown.
   gives only the reference too) — paste it from your copy and two responses are made: the
   displacement kerma (MeV·mb) and the 1-MeV(Si) equivalent (÷ 95 MeV·mb, editable), which
   turns an F4 neutron tally into 1-MeV(Si) equivalent fluence. Pick a kind, search,
-  see what an item is and what it does to units; **New** opens an editor (binning:
+  see what an item is and what it does to units (the tables up to 70 % of the window's
+  height); **New** — under the tables, the whole width (Responses: **New** | **Upload**,
+  half each) — opens an editor, shown only with its own kind (binning:
   log/linear/list generator; multiplier: constant + searchable reaction numbers, × or +;
   attenuator: layers (material, thickness, density) and the constant;
   response: Upload two columns, DE/DF cards or JSON, with units and particle).
@@ -706,7 +722,8 @@ Folding the panel keeps what is shown.
   A deck is asked about at once; a CAD file is first shown in the plotter (Model › CAD)
   with its parts table, and asked about on **Replace geometry…**. Export STEP and the
   tetforge mesh are folded underneath. The plotter (Model view) draws with up to three cut
-  planes (see *Cut planes* above), a click-to-hide legend and an x-y-z axes triad in the
+  planes (see *Cut planes* above), a click-to-hide legend (cells under their material as
+  "ID: name", the name the cell card's $ comment) and an x-y-z axes triad in the
   bottom-left corner that turns with the camera. A drag turns the view about the centre of
   the screen (where a pan left it, not where the model was framed), and less the closer the
   camera is (distance ÷ the framing distance, at least 0.03), so a zoomed-in part stays in

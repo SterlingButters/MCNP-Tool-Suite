@@ -259,6 +259,21 @@ def as_float(v) -> Optional[float]:
 
 VOID_COLOR = "#e1e0d9"
 
+def legend_name(p: Part) -> str:
+    """A part's legend entry: a deck cell as "ID: name" (its $ comment; "ID" alone without
+    one, and "(in …)" when it sits inside fills), a CAD part by its name."""
+    cell = getattr(p, "cell", None)
+    if cell is None:
+        return p.name
+    name = p.name or ""
+    plain = f"cell {cell}"
+    if name == plain or not name:
+        return str(cell)
+    if name.startswith(plain + " "):                    # "cell 3 (in 10 < 20)"
+        return f"{cell}{name[len(plain):]}"
+    return f"{cell}: {name}"
+
+
 def part_colors(parts: Sequence[Part], names: Optional[Dict[int, str]] = None):
     """(colour per part, legend groups).  By material (its name in ``names``, else
     "m<n>") when any part has one, else one colour per part."""
@@ -269,12 +284,14 @@ def part_colors(parts: Sequence[Part], names: Optional[Dict[int, str]] = None):
         col = [VOID_COLOR if not p.mat else mcol[p.mat] for p in parts]
         groups = []
         for m in mats + ([0] if any(not p.mat for p in parts) else []):
-            items = [(str(i + 1), p.name, col[i]) for i, p in enumerate(parts) if p.mat == m]
+            items = [(str(i + 1), legend_name(p), col[i]) for i, p in enumerate(parts)
+                     if p.mat == m]
             label = ((names or {}).get(m) or f"m{m}") if m else "void"
             groups.append((label, mcol.get(m, VOID_COLOR), items))
         return col, groups
     col = [categorical(i) for i in range(len(parts))]
-    return col, [(None, None, [(str(i + 1), p.name, col[i]) for i, p in enumerate(parts)])]
+    return col, [(None, None, [(str(i + 1), legend_name(p), col[i])
+                               for i, p in enumerate(parts)])]
 
 
 # --------------------------------------------------------------------------- deck text

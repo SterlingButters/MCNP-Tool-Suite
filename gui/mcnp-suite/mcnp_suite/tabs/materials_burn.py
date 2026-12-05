@@ -1,7 +1,13 @@
-"""Materials tab › Depletion (BURN): which materials burn (or only count for the power
-normalisation), the time steps and their power fractions, the power, the burnup options and
-OMIT, written to the BURN card as they change (KCODE problems only). MATMOD, SWAPB and
-NOSTATS are kept as the card has them. Read and written by ``materials.burn``."""
+"""Materials tab › Depletion & Activation.
+
+Depletion (BURN): which materials burn (or only count for the power normalisation), the
+time steps and their power fractions, the power, the burnup options and OMIT, written to
+the BURN card as they change (KCODE problems only). MATMOD, SWAPB and NOSTATS are kept as
+the card has them. Read and written by ``materials.burn``.
+
+Activation (ACT): every keyword of the ACT card (delayed particles from fission and from
+other reactions, their data, line threshold, delayed-neutron biasing, energy biasing,
+cutoffs, sampling), read and written by ``materials.act`` one keyword at a time."""
 from __future__ import annotations
 
 from dash import Input, Output, State, callback, ctx, dcc, html
@@ -9,6 +15,7 @@ from dash.exceptions import PreventUpdate
 
 from ..deck import cardio, syntax
 from ..deck import model as dmodel
+from ..materials import act as A
 from ..materials import burn as B
 from ..ui import widgets
 from ..ui.widgets import card_preview, num, table
@@ -22,19 +29,26 @@ STEP_COLUMNS = [{"name": "Step", "id": "step", "editable": False},
                 {"name": "Days", "id": "days", "editable": True, "type": "numeric"},
                 {"name": "Power", "id": "pfrac", "editable": True, "type": "numeric"},
                 {"name": "Ends (days)", "id": "at", "editable": False}]
+BIAS_COLUMNS = [{"name": "Weight", "id": "w", "editable": True, "type": "numeric"},
+                {"name": "Up to (MeV)", "id": "e", "editable": True, "type": "numeric"}]
+ACT_IDS = ("act-fission", "act-nonfiss", "act-dn", "act-dg", "act-thresh", "act-dnbias",
+           "act-nap", "act-pecut", "act-hlcut", "act-sample")
+ACT_KEYS = ("FISSION", "NONFISS", "DN", "DG", "THRESH", "DNBIAS", "NAP", "PECUT", "HLCUT",
+            "SAMPLE")
 OPTION_IDS = ("burn-power", "burn-q", "burn-tier", "burn-order", "burn-each", "burn-models",
               "burn-af1", "burn-af2", "burn-omit")
 
 
 def section():
-    """The Depletion (BURN) section."""
+    """The Depletion & Activation section."""
     opt = lambda label, ctl, tip=None: html.Label([html.Span(label, className="field-label"),
                                                    ctl], className="field", title=tip)
     drop = lambda id_, options, value: dcc.Dropdown(
         id=id_, value=value, clearable=False, searchable=False, className="burn-drop",
         options=[{"label": v, "value": k} for k, v in options.items()])
     return widgets.section(
-        "Depletion (BURN)",
+        "Depletion & Activation",
+        html.Div("Depletion (BURN)", className="subhead"),
         html.Div("Burnup with CINDER90 between KCODE steps (needs CINDER.dat with the nuclear "
                  "data). Pick the materials, the steps and the power; the BURN card follows.",
                  className="hint"),
@@ -86,7 +100,60 @@ def section():
         html.Div([html.Button("Remove the BURN card", id="burn-remove")],
                  className="row top-gap"),
         html.Div(id="burn-card"),
+        act_block(opt, drop),
         id="burn-section")
+
+
+def act_block(opt, drop):
+    """Activation (ACT): delayed particles from what the transport makes radioactive."""
+    chips = lambda id_: dcc.Checklist(                                    # noqa: E731
+        id=id_, value=[], inline=True, className="chips left",
+        options=[{"label": A.NAMES[p], "value": p} for p in A.LETTERS])
+    bias = lambda key, what: html.Div([                                   # noqa: E731
+        html.Div(f"{what} energy biasing ({key})", className="subhead"),
+        table(f"act-{key.lower()}", BIAS_COLUMNS, editable=True, compact=True, fit=True,
+              row_deletable=True, page_action="none", style_table={"maxHeight": "200px"}),
+        html.Button("Add a bin", id=f"act-{key.lower()}-add", className="wide top-gap"),
+    ], className="burn-col")
+    return html.Div([
+        html.Div("Activation (ACT)", className="subhead top-gap"),
+        html.Div("Delayed particles from the radioactive nuclides the transport makes: from "
+                 "fission products and from other reactions (activation), sampled from "
+                 "delay_library_v5.dat (and cindergl.dat lines for gammas). Delayed gammas "
+                 "only in fixed-source problems. MCNP's defaults until a control is set.",
+                 className="hint"),
+        html.Div(id="act-notes", className="status-line"),
+        html.Div([html.Span("From fission", className="field-label act-lab"),
+                  chips("act-fission")], className="row"),
+        html.Div([html.Span("From other reactions", className="field-label act-lab"),
+                  chips("act-nonfiss")], className="row"),
+        html.Div([
+            opt("Delayed neutrons (DN)", drop("act-dn", A.DN, "library"),
+                "where delayed-neutron data come from"),
+            opt("Delayed gammas (DG)", drop("act-dg", A.DG, "none"),
+                "how delayed gammas are sampled (none: none made)"),
+            opt("Lines kept (THRESH)", num("act-thresh", None, "0.95"),
+                "the fraction of the strongest delayed-gamma lines kept"),
+            opt("Gamma cutoff (PECUT, MeV)", num("act-pecut", None, "0"),
+                "delayed-gamma lines below this energy are dropped"),
+            opt("Half-life cutoff (HLCUT, s)", num("act-hlcut", None, "0"),
+                "decay chains stop at a daughter living longer (0: no cut)"),
+            opt("Delayed n per event (DNBIAS)", num("act-dnbias", None, "analog"),
+                "up to this many delayed neutrons per interaction, 1–10 (not in KCODE)"),
+            opt("Products stored (NAP)", num("act-nap", None, "10"),
+                "activation products whose distributions are kept (NONFISS, lines)"),
+            opt("Sampling (SAMPLE)", drop("act-sample", {"default": "default", **A.SAMPLE}, "default"),
+                "correlated or uncorrelated"),
+        ], className="row wrap top-gap"),
+        html.Div([bias("DNEB", "Delayed-neutron"), bias("DGEB", "Delayed-gamma")],
+                 className="burn-split top-gap"),
+        html.Div("A bin runs from the last one's upper energy (the first from 0); energies "
+                 "in it are sampled evenly, the bin by its weight (weights corrected). Use a "
+                 "small weight (0.001), never 0.", className="hint"),
+        html.Div([html.Button("Remove the ACT card", id="act-remove")],
+                 className="row top-gap"),
+        html.Div(id="act-card"),
+    ], id="act-block")
 
 
 def _rows(text: str, card):
@@ -183,3 +250,77 @@ def write(_m, _s, _add, _rm, power, q, tier, order, each, models, af1, af2, omit
         raise PreventUpdate
     out = B.write(text, card)
     return {"text": out, "message": "BURN " + " ".join(after) if after else "BURN card removed"}
+
+
+# ============================================================================ ACT
+def _bin_rows(card, key):
+    return [{"w": A._num(w), "e": A._num(e)} for w, e in A.bins(card, key)]
+
+
+@callback(*[Output(i, "value") for i in ACT_IDS], Output("act-dneb", "data"),
+          Output("act-dgeb", "data"), Output("act-notes", "children"),
+          Output("act-card", "children"),
+          Input(VIEW, "data"), State("editor", "value"), prevent_initial_call=True)
+def act_load(_view, text):
+    """The deck's ACT card in the controls (MCNP's defaults when it has none)."""
+    card = A.read(text)
+    c = card or {}
+    one = lambda k: (c.get(k) or [None])[0]                       # noqa: E731
+    vals = [A.particles(card, "FISSION"), A.particles(card, "NONFISS"),
+            (one("DN") or "library").lower(), (one("DG") or "none").lower(),
+            A._num(one("THRESH")), A._num(one("DNBIAS")), A._num(one("NAP")),
+            A._num(one("PECUT")), A._num(one("HLCUT")), (one("SAMPLE") or "default").lower()]
+    notes = [html.Div(f"⚠ {n}", className="warn") for n in A.notes(text, card)]
+    preview = (card_preview("\n".join(syntax.wrap("ACT", A.tokens(card))) or "ACT",
+                            title="The card") if card is not None else
+               html.Div("No ACT card: no delayed particles but fission's delayed neutrons "
+                        "(MCNP's defaults).", className="muted"))
+    return (*vals, _bin_rows(card, "DNEB"), _bin_rows(card, "DGEB"), notes, preview)
+
+
+@callback(Output("card-edit", "data", allow_duplicate=True),
+          *[Input(i, "value") for i in ACT_IDS],
+          Input("act-dneb", "data_timestamp"), Input("act-dgeb", "data_timestamp"),
+          Input("act-dneb-add", "n_clicks"), Input("act-dgeb-add", "n_clicks"),
+          Input("act-remove", "n_clicks"),
+          State("act-dneb", "data"), State("act-dgeb", "data"), State("editor", "value"),
+          prevent_initial_call=True)
+def act_write(*args):
+    """The one control changed: its keyword rewritten, the rest of the card as it was."""
+    vals = dict(zip(ACT_IDS, args[:len(ACT_IDS)]))
+    dneb, dgeb, text = args[-3:]
+    trig = ctx.triggered_id
+    if len(ctx.triggered) != 1 or trig is None:
+        raise PreventUpdate                          # (the controls loaded from the deck)
+    card = A.read(text)
+    before = A.tokens(card) if card is not None else None
+    if trig == "act-remove":
+        if card is None:
+            raise PreventUpdate
+        return {"text": A.write(text, None), "message": "ACT card removed"}
+    if trig in ("act-fission", "act-nonfiss"):
+        key = "FISSION" if trig == "act-fission" else "NONFISS"
+        if card is None and sorted(vals[trig] or []) == sorted(A.DEFAULT[key]):
+            raise PreventUpdate
+        card = A.set_particles(card, key, vals[trig] or [])
+    elif trig in ACT_IDS:
+        key = ACT_KEYS[ACT_IDS.index(trig)]
+        v = vals[trig]
+        if isinstance(v, float):
+            v = B._g(v)
+        if v == "default":
+            v = ""
+        card = A.set_value(card, key, v)
+    else:
+        key = "DNEB" if "dneb" in trig else "DGEB"
+        rows = [(B._g(r["w"]) if r.get("w") not in (None, "") else "",
+                 B._g(r["e"]) if r.get("e") not in (None, "") else "")
+                for r in (dneb if key == "DNEB" else dgeb) or []]
+        if trig.endswith("-add"):
+            last = A._num(rows[-1][1]) if rows else None
+            rows.append(("1", B._g(last * 2) if last else ("1" if key == "DNEB" else "2")))
+        card = A.set_bins(card, key, rows)
+    after = A.tokens(card)
+    if after == before:
+        raise PreventUpdate
+    return {"text": A.write(text, card), "message": "ACT " + " ".join(after)}

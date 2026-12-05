@@ -196,6 +196,7 @@ def panel():
         materials_cells.section(),
         materials_burn.section(),                 # (depletion last: it uses all of the above)
         dcc.Store(id="xsdir-key"),                    # the loaded xsdir: {path, n}
+        materials_cells.banner(),                 # (kept in view at the pane's bottom)
     ], id=f"panel-{TAB}", className="panel")
 
 

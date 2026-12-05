@@ -50,8 +50,6 @@ EMITS = (("g", "γ"), ("x", "x"), ("b-", "β⁻"), ("ec", "β⁺/EC"), ("e", "e�
          ("n", "n"))
 QUANTITY_OPTS = [{"label": "Activity (Bq)", "value": "activity"},
                  {"label": "Atoms", "value": "atoms"}, {"label": "Mass (g)", "value": "mass"}]
-SANKEY_MIN = [{"label": f"below 1e-{k} of the largest", "value": 10.0 ** -k}
-              for k in (3, 6, 9, 12)]
 SHOWN = 8                    # nuclides drawn over time (the largest), besides the total
 
 DEFAULT_BINNING = "Energy photon 50 log 0.01 to 10 MeV"     # (a built-in: library.py)
@@ -88,10 +86,9 @@ def panel():
             id="bt-over"),
         widgets.section(
             "Transitions",
-            html.Div([html.Span("Hide flows", className="muted"),
-                      dcc.Dropdown(id="bt-sankey-min", options=SANKEY_MIN, value=1e-6,
-                                   clearable=False, searchable=False,
-                                   style={"width": "220px"}),
+            html.Div([html.Span("Hide flows below", className="muted"),
+                      num("bt-sankey-min", 1e-6, "1e-6", "110px", min=0, max=1),
+                      html.Span("of the largest", className="muted"),
                       dcc.Checklist(id="bt-sankey-log", value=[], className="chips left",
                                     options=[{"label": "Log widths", "value": "on"}])],
                      className="row wrap"),
@@ -738,7 +735,7 @@ def transitions(mode, rows, mat, cell, end, eu, at, au, _view, floor, log, text)
         return no_update, HIDE, str(err)
     if t <= 0:
         return no_update, HIDE, "At is 0: nothing has decayed yet."
-    fig = sankey_figure(sol, t, float(floor or 1e-6), bool(log))
+    fig = sankey_figure(sol, t, min(max(float(floor or 0.0), 0.0), 1.0), bool(log))
     if fig is None:
         return no_update, HIDE, "Nothing decayed by At."
     return fig, {"display": "block"}, ""

@@ -46,7 +46,7 @@ FIT_CSS = [{"selector": "table", "rule": "table-layout: fixed; width: 100% !impo
 COMPACT_CSS = [                  # about half the usual row height
     # (Dash's selector rules prefix only the first selector of a list with the table id)
     {"selector": "tr", "rule": "height: 22px !important; min-height: 22px !important;"},
-    {"selector": ".dash-spreadsheet", "rule": "--sel: 20px;"},     # row selectors (style.css)
+    {"selector": ".dash-spreadsheet", "rule": "--sel: var(--check);"},  # (style.css)
     # the header as tall as a full-size table's, so two tables side by side line up
     {"selector": "tr:first-of-type", "rule": "height: 30px !important; min-height: 30px !important;"},
     # (Inter's figures and capitals sit a pixel low in a 22 px line: lift them to centre)

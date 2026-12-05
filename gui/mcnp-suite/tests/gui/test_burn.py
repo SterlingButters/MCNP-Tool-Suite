@@ -1,6 +1,7 @@
-"""Materials › Depletion (BURN): a material set to burn makes the card (after KSRC); steps
+"""Materials › Depletion & Activation. BURN: a material set to burn makes the card (after KSRC); steps
 added and typed; the power typed; the deck edited by hand comes back to the controls;
-MATMOD kept through edits; the card removed."""
+MATMOD kept through edits; the card removed. ACT: each control writes its keyword, a
+plain-SDEF deck's notes. The picked material's banner stays in view."""
 from test_editor_tallies import table_pick
 
 DECK = """burn
@@ -77,3 +78,54 @@ def test_burn_card(app):
     app.page.locator("#burn-remove").click()
     app.settle_editor()
     assert _burn(app) is None
+
+
+def _act(app):
+    return next((ln for ln in app.editor_text().splitlines()
+                 if ln.lower().startswith("act")), None)
+
+
+def test_act_card_and_the_banner(app):
+    app.set_editor(DECK.replace("kcode 1000 1 10 50\nksrc 0 0 0\n", "mode n p\nsdef erg=14\n"))
+    if app.side_title() != "Materials":
+        app.tab("Materials")
+    # the material picked for assigning, in view at the pane's bottom wherever it scrolls
+    app.page.locator("#mat-list td.dash-select-cell input").nth(1).click()
+    app.wait_idle()
+    app.page.locator("#ca-table td.dash-select-cell input").first.click()
+    app.wait_idle()
+    app.page.locator("#act-block").scroll_into_view_if_needed()
+    app.wait_idle()
+    banner = app.page.locator("#ca-banner")
+    assert banner.is_visible() and banner.inner_text().startswith("M2")
+    assert "to cell 1" in banner.inner_text()
+    pane = app.box("#panel-Materials")
+    b = app.box("#ca-banner")
+    assert b["y"] + b["height"] <= pane["y"] + pane["height"] + 1
+    assert _act(app) is None and app.prop("act-fission", "value") == ["n"]
+    app.radio("act-nonfiss", "gammas")
+    app.settle_editor()
+    assert _act(app) == "ACT NONFISS=p"
+    app.pick("act-dg", "lines")
+    app.settle_editor()
+    assert _act(app) == "ACT NONFISS=p DG=lines"
+    box = app.page.locator("#act-pecut")
+    box.fill("0.05")
+    box.press("Enter")
+    app.wait_idle()
+    app.settle_editor()
+    app.page.locator("#act-dgeb-add").click()
+    app.settle_editor()
+    assert _act(app) == "ACT NONFISS=p DG=lines PECUT=0.05 DGEB=1 2"
+    assert app.prop("act-dgeb", "data") == [{"w": 1, "e": 2}]
+    # the deck edited by hand: the controls follow; a KCODE deck's notes
+    app.set_editor(app.editor_text().replace(_act(app), "act fission=all dn=model dnbias=3")
+                   .replace("sdef erg=14", "kcode 1000 1 10 50"))
+    assert app.prop("act-fission", "value") == ["n", "p", "e", "f", "a"]
+    assert app.prop("act-dn", "value") == "model" and app.prop("act-dnbias", "value") == 3
+    notes = app.page.locator("#act-notes").inner_text()
+    assert "DNBIAS is not allowed in a KCODE problem" in notes and "betas" in notes
+    app.page.locator("#act-remove").click()
+    app.settle_editor()
+    assert _act(app) is None
+    assert not app.errors

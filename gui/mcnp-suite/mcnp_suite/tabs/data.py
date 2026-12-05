@@ -52,11 +52,6 @@ def panel():
         widgets.section(
             "Chart of nuclides",
             html.Div([
-                dcc.RadioItems(id="da-mode", value="material", inline=True,
-                               className="segmented", options=MODES),
-                html.Span(id="da-mode-hint", className="muted"),
-            ], className="row wrap"),
-            html.Div([
                 dcc.RadioItems(id="da-scheme", value="mode", inline=True, className="segmented",
                                options=[{"label": lab, "value": v}
                                         for v, lab in nuclide_chart.SCHEMES]),
@@ -67,6 +62,11 @@ def panel():
             ], className="row wrap"),
             dcc.Graph(id="da-chart", config={"displaylogo": False, "scrollZoom": True},
                       figure=nuclide_chart.figure()),
+            html.Div([
+                dcc.RadioItems(id="da-mode", value="material", inline=True,
+                               className="segmented", options=MODES),
+                html.Span(id="da-mode-hint", className="muted"),
+            ], className="row wrap"),
             html.Div("Drag to pan, scroll to zoom (names appear when zoomed in). Outlined: "
                      "the constituents; filled: the ticked ones, which the plotter shows.",
                      className="hint"),

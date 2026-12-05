@@ -239,7 +239,10 @@ input.mono, .mono input, textarea.mono, .mono textarea { font-family: var(--mono
 /* DataTable row selectors: square boxes about 90 % of the row's height (26 px in a 30 px
    row, 20 px in a compact one: widgets.COMPACT_CSS sets --sel), drawn here so a single
    pick (radio) is square too, with a filled square instead of a tick */
-.dash-spreadsheet { --sel: 26px; }
+/* one size for every check box and radio in the suite (tables' row selectors and
+   plain check lists alike; the menus' own stay small): --check */
+:root { --check: 20px; }
+.dash-spreadsheet { --sel: var(--check); }
 .dash-spreadsheet td.dash-select-cell, .dash-spreadsheet th.dash-select-header {
   box-sizing: border-box; width: calc(var(--sel) + 10px) !important;
   min-width: calc(var(--sel) + 10px) !important; max-width: calc(var(--sel) + 10px) !important; }
@@ -1161,3 +1164,36 @@ button.dash-dropdown { min-height: var(--ctl-h); height: var(--ctl-h); box-sizin
 /* in a limit (from / to) only other variables' limits; elsewhere no limit chips */
 .ssv-card:has(.ssv-lim:focus-within) .ssv-chip-eq { display: none !important; }
 .ssv-card:not(:has(.ssv-lim:focus-within)) .ssv-chip-lim { display: none !important; }
+/* Materials: the material picked for assigning, always in view at the pane's bottom */
+.ca-banner { position: sticky; bottom: -24px; z-index: 5; margin: 0 -16px -24px;
+             padding: 10px 16px; background: var(--elevated); cursor: pointer;
+             border-top: 2px solid var(--primary); box-shadow: 0 -6px 14px rgba(0,0,0,.25); }
+.ca-banner b { color: var(--primary); }
+.ca-banner-cells { color: var(--text); }
+/* Modifiers / Responses: New (and Upload) under the tables, the whole width, 50/50 */
+.mod-acts { margin-top: 10px; display: flex !important; gap: 8px; }
+.mod-acts > * { flex: 1 1 0; min-width: 0; width: 0; }
+.mod-acts > div:has(> div[style*="display: none"]) { display: none; }   /* (Upload: Responses only) */
+.mod-acts div { width: 100%; }
+.mod-acts button { width: 100%; justify-content: center; }
+/* Special › UNC: room between the particles' switches */
+.unc-block .wwg-row + .wwg-row { margin-top: 8px; }
+/* Run › What: the Back to … button under the hint */
+.run-what > .row { margin-top: 8px; }
+/* plain check lists (not chips, not inside a dropdown menu): the table selectors' box */
+input.dash-options-list-option-checkbox:not(.dash-dropdown-option input):not(.chips input):not(.segmented input) {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; margin: 0 6px 0 0;
+  width: var(--check); height: var(--check); flex: none; cursor: pointer;
+  display: inline-grid; place-content: center; border-radius: 4px; vertical-align: middle;
+  border: 1.5px solid color-mix(in srgb, var(--muted), var(--surface) 25%);
+  background: var(--surface); }
+input.dash-options-list-option-checkbox:not(.dash-dropdown-option input):not(.chips input):not(.segmented input):hover {
+  border-color: var(--secondary); }
+input.dash-options-list-option-checkbox:not(.dash-dropdown-option input):not(.chips input):not(.segmented input):checked {
+  background: var(--secondary); border-color: var(--secondary); }
+input.dash-options-list-option-checkbox:not(.dash-dropdown-option input):not(.chips input):not(.segmented input):checked::after {
+  content: ""; width: calc(var(--check) * 0.26); height: calc(var(--check) * 0.48);
+  border: solid var(--surface); border-width: 0 2.5px 2.5px 0;
+  transform: translate(0, -12%) rotate(45deg); }
+.act-lab { width: 170px; flex: none; }
+button.wide { width: 100%; justify-content: center; }

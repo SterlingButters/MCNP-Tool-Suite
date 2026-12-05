@@ -218,7 +218,17 @@ class TracedDeckView:
         self.scene = self.view.scene
         # the viewer's legend (one row per cell, keyed by cell id), with this tab's group
         # names ("m1", as the solid view has them)
-        groups = [(re.sub(r"^mat (\d+)$", r"m\1", str(name)) if name else name, col, items)
+        # (cells as "ID: name", their $ comments, as the solid view's)
+        from cadcsg.csg2cad import _cell_comments
+        names = _cell_comments(text)
+
+        def item(key, label, col):
+            c = int(key) if str(key).isdigit() else None
+            if c is None or label != f"cell {c}":
+                return key, label, col
+            return key, f"{c}: {names[c]}" if names.get(c) else str(c), col
+        groups = [(re.sub(r"^mat (\d+)$", r"m\1", str(name)) if name else name, col,
+                   [item(*it) for it in items])
                   for name, col, items in self.view.legend.sections[0]["groups"]]
         self.legend = Legend([{"key": "geo", "title": None, "groups": groups}])
         self.lo, self.hi = self.scene.lo, self.scene.hi

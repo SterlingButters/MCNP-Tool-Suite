@@ -202,7 +202,11 @@ def pick_row(app, table, name):
     f.fill(name)
     f.press("Enter")
     app.page.wait_for_timeout(300)
-    app.page.locator(f'#{table} td[data-dash-column="name"]').filter(has_text=name).first.click()
+    cells = app.page.locator(f'#{table} td[data-dash-column="name"]').filter(has_text=name)
+    radio = app.page.locator(f'#{table} tr').filter(
+        has=app.page.locator('td[data-dash-column="name"]', has_text=name)).locator(
+        "td.dash-select-cell input")
+    (radio.first if radio.count() else cells.first).click()      # (a radio: its row's)
     app.wait_idle()
 
 
@@ -303,9 +307,9 @@ def test_source_cards_and_distributions(app):
     assert re.search(r"^SP1\s", text, re.M | re.I), text
     app.page.locator("#dl-close").click()
     app.wait_idle()
-    row = app.page.locator('#dl-list td[data-dash-column="name"]').filter(
+    row = app.page.locator('#dl-list tr').filter(
         has=app.page.get_by_text("D1", exact=True))
-    row.click()
+    row.locator("td.dash-select-cell input").click()
     app.wait_idle()
     app.page.locator("#dl-del").click()
     app.settle_editor()
@@ -355,7 +359,8 @@ def test_bateman_inventory(app):
     # the inventory keeps what the filter hides
     assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
     menu_filter(app, "dk-catalog", "emits")
-    assert not app.prop("dk-catalog", "filter_query")
+    # (cleared: an empty clause, which the table reads back — an empty query it doesn't)
+    assert app.prop("dk-catalog", "filter_query") in ("", '{emits} contains ""')
     # the catalog is beside the inventory's table, not above it
     assert app.box("#dk-nucs")["x"] > app.box("#dk-catalog")["x"] + 100
     # solved to 10 y, shown at 1 y: over time (a line at At), the flows, the emissions

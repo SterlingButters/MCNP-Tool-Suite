@@ -97,7 +97,12 @@ SECTIONS = {
         "TIME (days per step) with PFRAC (fraction of POWER during the step) set the "
         "power history; MAT lists the materials (negative: counted for the power but "
         "not transmuted); MATVOL gives their total volumes when MCNP can't compute them "
-        "(repeated structures!). Results go to the OUTP burnup tables.",
+        "(repeated structures!). Results go to the OUTP burnup tables.\n\n"
+        "Activation (ACT, §5.7.3): delayed particles — neutrons, gammas, betas, positrons, "
+        "alphas — from the radioactive nuclides the transport makes, fission products "
+        "(FISSION) and activation products (NONFISS); the delayed-neutron and gamma data "
+        "(DN, DG), how many lines are kept (THRESH), delayed-neutron biasing (DNBIAS), "
+        "energy biasing (DNEB, DGEB), cutoffs (PECUT, HLCUT), NAP and SAMPLE.",
     "da-chart-section":
         "The chart of nuclides (Z up, N across): every nuclide with ENDF/B-VIII.0 decay data, "
         "the stable ones and, past roentgenium, AME2020's. New material: a click adds the "
@@ -761,6 +766,31 @@ TIPS.update({
                  "transport (no tables): m n za1 za2 …, m = −1 for every MAT material.",
     "burn-add": "Add a time step (a copy of the last one).",
     "burn-remove": "Delete the BURN card from the deck.",
+    "act-fission": "Delayed particles made by fission products (FISSION; MCNP's default: "
+                   "neutrons). None ticked: none; all: all.",
+    "act-nonfiss": "Delayed particles made by activation products — residuals of non-fission "
+                   "reactions (NONFISS; default none).",
+    "act-dn": "Delayed-neutron data (DN): library (ACE, fission only; the default), model "
+              "(delay_library_v5.dat, fission and activation), both (model where no "
+              "library), or as prompt.",
+    "act-dg": "Delayed gammas (DG): none (the default), lines (cindergl.dat line data with "
+              "the model; detailed, slow) or 25-group model emission (fast). Fixed-source "
+              "problems only.",
+    "act-thresh": "The fraction of the strongest delayed-gamma lines kept (THRESH; 0.95). 1 "
+                  "keeps them all — slow, and may run out of memory.",
+    "act-dnbias": "Make up to this many delayed neutrons per interaction (DNBIAS, 1–10; "
+                  "weights adjust). Empty: analog. Not in KCODE problems.",
+    "act-nap": "How many activation products' distributions are computed once and kept "
+               "(NAP; 10). NONFISS with DG = lines only.",
+    "act-pecut": "Delayed-gamma lines below this energy (MeV) are dropped (PECUT; 0).",
+    "act-hlcut": "Decay chains stop at a daughter whose half-life (s) is longer (HLCUT; 0: "
+                 "no truncation).",
+    "act-sample": "Correlated or uncorrelated (nonfiss_cor) delayed-particle sampling "
+                  "(SAMPLE).",
+    "act-dneb-add": "Add a delayed-neutron energy bin (weight, upper energy).",
+    "act-dgeb-add": "Add a delayed-gamma energy bin (weight, upper energy).",
+    "act-remove": "Delete the ACT card from the deck (MCNP's defaults: fission's delayed "
+                  "neutrons only).",
 })
 
 # ---------------------------------------------------------------- Source tab
@@ -835,7 +865,7 @@ TIPS.update({
                     "β⁺, spontaneous-fission neutrons … MCNP samples one particle type per "
                     "history with the right probabilities. Emissions above shows them all.",
     "bt-quantity": "What is drawn over time: activity (Bq), atoms, or mass (g).",
-    "bt-sankey-min": "Flows smaller than this fraction of the largest are left out (a long "
+    "bt-sankey-min": "Flows smaller than this fraction of the largest (0 to 1, e.g. 1e-6) are left out (a long "
                      "chain's are tiny next to its parent's).",
     "bt-sankey-log": "Link widths on a log scale (1 + decades above the smallest flow shown), so "
                      "narrow decay paths are visible; hovering still gives the atoms.",
@@ -1400,6 +1430,10 @@ COLUMNS = {
                  "surfaces": "Surfaces its geometry uses. Filter: 5 12 shows the cells "
                              "using both.",
                  "comment": "Its $ comment (editable)."},
+    "act-dneb": {"w": "The bin's sampling weight (never 0).",
+                 "e": "The bin's upper energy (MeV); it starts at the last bin's."},
+    "act-dgeb": {"w": "The bin's sampling weight (never 0).",
+                 "e": "The bin's upper energy (MeV); it starts at the last bin's."},
     "burn-mats": {"name": "A material of the deck.",
                   "role": "burned: transmuted and counted for the power (MAT +m); heating "
                           "only: counted, not transmuted (MAT −m); —: not in the burn.",

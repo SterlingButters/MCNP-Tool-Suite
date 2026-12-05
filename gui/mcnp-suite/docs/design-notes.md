@@ -1070,6 +1070,33 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
     `SUITE_TEST_U235` names a folder with 92235.710nc); the GUI test plans a history with
     cooling and steps through it.
 
+## Eleven small things, and ACT in Materials (2026-12-05)
+
+- **Assignment banner** (`materials_cells.banner`): `position: sticky; bottom` inside the
+  Materials panel (the scroll container): "M3 · fuel selected for assignment · to cells 1,
+  2"; a click scrolls to Cell assignments. Not a second Assign button (one way to assign).
+- **Depletion & Activation**: the BURN section renamed; ACT (`materials/act.py`) gets every
+  keyword: FISSION / NONFISS as particle chips (all five → `all`, none → `none`), DN, DG,
+  THRESH, PECUT, HLCUT, DNBIAS, NAP, SAMPLE, DNEB / DGEB as weight / upper-energy tables.
+  Written one keyword at a time like BURN; MCNP's defaults until a control changes (a
+  click on the default chip set writes nothing). The Physics tab's generic ACT block is
+  dropped (`cards.OWN_SECTION`), so there is one place to set it.
+- **Data**: the New material | Deck cells switch under the chart.
+- **Sources › Distributions**: the list's rows have radio buttons (single row selection)
+  that pick the distribution; the click on a cell no longer does (one way). The radio
+  follows its row when the list reloads.
+- **Bateman › Transitions**: "Hide flows below [1e-6] of the largest", a number box.
+- **Modifiers / Responses**: list and definition tables up to 70vh; New (Responses: New |
+  Upload, 50/50) under the tables, the whole width; room between the UNC switches. The
+  editor shows only while its kind is the library shown (`editing == kind`): an attenuator
+  being made no longer shows in Responses.
+- **Run**: the Back to … buttons under the hint.
+- **Check boxes**: one size, `--check` (20 px): the tables' row selectors (regular and
+  compact alike, so no row heights change) and plain check lists; chips and segmented
+  controls hide theirs; the dropdown menus' and the filter menus' stay their own size.
+- **Plotter legend**: cells as "ID: name" ($ comment; "ID" alone without one), in the solid
+  view (`cad.legend_name`) and the ray-traced one (cadcsg's comment reader).
+
 ## Data views: sorting and filtering, particle colours, yields interpolated (2026-12-04)
 
 The user: every table of the Data views sorts and filters in the way its columns call for

@@ -13,12 +13,12 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from dash import Input, Output, State, callback, ctx, dcc, html, no_update
+from dash import Input, Output, State, callback, clientside_callback, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from .. import deck
 from ..ui import widgets
-from ..ui.widgets import table
+from ..ui.widgets import HIDE, SHOW, table
 from .parameterization import deck_model
 
 VIEW = "view-Materials"            # the Materials tab's view (app.py)
@@ -264,6 +264,40 @@ def section():
         dcc.Store(id="ca-rows"),
         dcc.Store(id="ca-table-ddf"),        # the filter row's menus (assets/tables.js)
         id="ca-section")
+
+
+def banner():
+    """The material picked for assigning and the cells ticked, kept at the bottom of the
+    pane however far it is scrolled; a click goes to Cell assignments."""
+    return html.Div(id="ca-banner", className="ca-banner", style=HIDE, n_clicks=0,
+                    title="Cell assignments: assign it")
+
+
+@callback(Output("ca-banner", "children"), Output("ca-banner", "style"),
+          Input("mat-select", "data"), Input("ca-table", "selected_row_ids"),
+          State("editor", "value"), State("study-preview", "value"), Input(VIEW, "data"),
+          prevent_initial_call=True)
+def banner_text(mat_id, ids, text_, preview_, _view):
+    """"M3 · fuel selected for assignment … to cells 1, 2, 5"."""
+    from .materials import material_name
+    model = deck_model(text_, preview_)
+    m = next((x for x in (model or {}).get("materials", []) if x["id"] == mat_id), None)
+    if m is None:
+        return None, HIDE
+    n = len(ids or [])
+    to = (f"to cell{'s' if n != 1 else ''} {_cell_list(ids)}" if n else
+          "tick the cells in Cell assignments")
+    return [html.B(material_name(m)), html.Span(" selected for assignment · "),
+            html.Span(to, className="ca-banner-cells")], SHOW
+
+
+clientside_callback(
+    """function(n) {
+        if (n) { const s = document.getElementById("ca-section");
+                 if (s) { s.scrollIntoView({behavior: "smooth", block: "start"}); } }
+        return window.dash_clientside.no_update;
+    }""",
+    Output("ca-banner", "title"), Input("ca-banner", "n_clicks"), prevent_initial_call=True)
 
 
 # ============================================================================ callbacks

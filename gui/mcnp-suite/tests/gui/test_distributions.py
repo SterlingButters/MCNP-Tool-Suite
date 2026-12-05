@@ -25,7 +25,7 @@ def test_list_view_and_edit_a_deck_distribution(app):
     app.set_editor(DECK)
     app.tab("Source")
     assert _names(app)[0] == "D1"
-    app.page.locator('#dl-list td[data-dash-column="name"]').first.click()
+    app.page.locator('#dl-list td.dash-select-cell input').first.click()
     app.wait_idle()
     assert [r["sp"] for r in app.prop("dl-values", "data")] == ["0", "0.5", "0.3", "0.2"]
     assert "SI1 H 0 1 2 5" in app.page.locator("#dl-card").inner_text()
@@ -77,9 +77,9 @@ def test_new_from_an_equation_saved_and_used_by_sdef(app):
     field.press("Enter")
     app.wait_idle()
     assert app.editor_text() == before and "D7 isn't in the deck" in app.status()
-    row = app.page.locator('#dl-list td[data-dash-column="name"]').filter(
+    row = app.page.locator('#dl-list tr').filter(
         has=app.page.get_by_text("Maxwell test", exact=True))
-    row.click()
+    row.locator("td.dash-select-cell input").click()
     app.wait_idle()
     app.page.locator("#dl-add").click()
     app.settle_editor()
@@ -90,9 +90,9 @@ def test_new_from_an_equation_saved_and_used_by_sdef(app):
     app.settle_editor()
     assert re.search(r"(?i)^sdef .*erg=d2", app.editor_text(), re.M)
     # the library item can go
-    row = app.page.locator('#dl-list td[data-dash-column="name"]').filter(
+    row = app.page.locator('#dl-list tr').filter(
         has=app.page.get_by_text("Maxwell test", exact=True))
-    row.click()
+    row.locator("td.dash-select-cell input").click()
     app.wait_idle()
     app.page.locator("#dl-del").click()
     app.wait_idle()

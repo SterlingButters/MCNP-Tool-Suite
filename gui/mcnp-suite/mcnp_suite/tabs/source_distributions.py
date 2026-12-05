@@ -91,6 +91,7 @@ def section():
                 html.Div(className="lib-head"),
                 table("dl-list", LIST_COLUMNS, fit=True, page_action="none",
                       filter_action="native", filter_options={"case": "insensitive"},
+                      row_selectable="single", selected_rows=[], selected_row_ids=[],
                       style_cell_conditional=[{"if": {"column_id": "name"}, "width": "42%"},
                                               {"if": {"column_id": "used"}, "width": "18%"}],
                       style_data_conditional=[{"if": {"filter_query": '{origin} = "library"'},
@@ -347,18 +348,21 @@ def names(rows):
 
 @callback(Output("dl-sel", "data"), Output("dl-edit", "disabled"),
           Output("dl-add", "disabled"), Output("dl-del", "disabled"),
-          Input("dl-list", "active_cell"), Input("dl-list", "data"),
+          Output("dl-list", "selected_rows"),
+          Input("dl-list", "selected_row_ids"), Input("dl-list", "data"),
           State("dl-sel", "data"), prevent_initial_call=True)
-def select(cell, rows, sel):
-    """The picked distribution, and what can be done with it."""
-    if ctx.triggered_id == "dl-list" and cell and ctx.triggered[0]["prop_id"].endswith(
-            "active_cell"):
-        sel = cell.get("row_id")
-    ids = {r["id"] for r in rows or []}
+def select(picked, rows, sel):
+    """The distribution picked by its row's radio button (the right-hand table shows it),
+    and what can be done with it; the radio follows it when the list changes."""
+    if ctx.triggered[0]["prop_id"].endswith("selected_row_ids"):
+        sel = (picked or [None])[0]
+    rows = rows or []
+    ids = [r["id"] for r in rows]
     if sel not in ids:
         sel = None
     lib = bool(sel and sel.startswith("lib:"))
-    return sel, not sel or _decay_of(sel) is not None, not lib, not sel
+    pos = [ids.index(sel)] if sel else []
+    return sel, not sel or _decay_of(sel) is not None, not lib, not sel, pos
 
 # ---- opening the editor: its fields from a recipe
 fields = ["dl-name", "dl-si-from", "dl-si-opt", "dl-lo", "dl-hi", "dl-count", "dl-spacing",

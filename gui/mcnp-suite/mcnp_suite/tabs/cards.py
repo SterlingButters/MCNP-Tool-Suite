@@ -184,8 +184,9 @@ def card_block(head: str, spec: cardspec.Card, st: dict, force_open: bool = Fals
 
 
 # cards a tab edits elsewhere: MODE is the Physics tab's particle table; KSRC is edited in
-# the KCODE card's block (with the search for points in the fuel)
-OWN_SECTION = {"Physics": {"MODE"}, "Sources": {"KSRC"}}
+# the KCODE card's block (with the search for points in the fuel); ACT in Materials ›
+# Depletion & Activation
+OWN_SECTION = {"Physics": {"MODE", "ACT"}, "Sources": {"KSRC"}}
 # more in a card's block: head -> function(deck text) -> component (``source_ksrc``)
 EXTRAS: dict = {}
 

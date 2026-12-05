@@ -295,12 +295,7 @@ def panel():
                            className="segmented"),
         ], id="mod-kind-wrap", className="row"),
             html.Div([
-            html.Div([
-                html.Div(id="mod-count", className="muted status-line grow"),
-                html.Button("New", id="mod-new"),
-                dcc.Upload(html.Button("Upload"), id="mod-upload",
-                           accept=".csv,.txt,.dat,.json,.i,.inp", style=HIDE),
-            ], className="row top-gap"),
+            html.Div(id="mod-count", className="muted status-line top-gap"),
             html.Div([
                 # names on the left (filter / sort), the picked item's definition on the right
                 # (special and multipliers: one list, the whole width; see modifier_split).
@@ -310,7 +305,7 @@ def panel():
                     html.Div(className="lib-head"),
                     table("mod-list", MOD_LIST_COLUMNS["binning"], filter_action="native",
                           filter_options={"case": "insensitive"}, sort_action="native",
-                          page_action="none",
+                          page_action="none", style_table={"maxHeight": "70vh"},
                           style_cell_conditional=[    # fit the half: names wrap
                               {"if": {"column_id": c}, "width": w, "minWidth": w,
                                "maxWidth": w, "whiteSpace": "normal"}
@@ -325,10 +320,16 @@ def panel():
                               for c, w in (("r", "12%"), ("sym", "22%"), ("what", "48%"),
                                            ("units", "18%"), ("mat", "34%"), ("t", "20%"),
                                            ("rho", "18%"), ("px", "20%"))],
-                          style_table={"maxHeight": "300px", "overflowY": "auto"}),
+                          style_table={"maxHeight": "70vh", "overflowY": "auto"}),
                              id="mod-def-wrap"),
                 ], className="lib-right"),
             ], className=SPLIT, id="mod-split"),
+            # New (and, for responses, Upload) under the tables, the whole width
+            html.Div([
+                html.Button("New", id="mod-new"),
+                dcc.Upload(html.Button("Upload"), id="mod-upload",
+                           accept=".csv,.txt,.dat,.json,.i,.inp", style=HIDE),
+            ], className="lib-acts mod-acts"),
             # the picked item's plot: the whole width, under both tables
             dcc.Graph(id="mod-plot", config=GRAPH_CONFIG, style=HIDE, className="wide-plot"),
             # the card as it goes in the deck: last, under the plot
@@ -855,7 +856,9 @@ def modifier_view(name, kind, editing, draft, b_axis, b_spacing, b_start, b_stop
         {"display": "block"} if b_spacing == "list" else HIDE,           # list of bounds
         HIDE if b_spacing == "list" else {"display": "flex"},              # or a range
         {"display": "flex"} if m_const == "value" else HIDE)                # a constant's value
-    if editing:
+    # the editor only with its own kind's library: an attenuator being made isn't shown in
+    # Responses or under Binnings (it comes back with its kind, draft and all)
+    if editing and editing == kind:
         fig, fig_style, preview, cols, rows = _draft_view(
             editing, draft, xs_key, b_axis, b_spacing, b_start, b_stop, b_count, b_list,
             b_total, m_particle, m_const, m_value, m_units, m_reactions, m_op, r_units,
