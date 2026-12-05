@@ -94,6 +94,45 @@ def branching_data() -> dict:
         return json.load(fh)["nuclides"]
 
 
+def interpolate_yields(sets: list, E: float, keys=("ind", "cum")) -> dict:
+    """Yields at incident energy E (eV) from tabulated sets [{E, ind, cum …}]: linear in
+    energy between the two sets around E, held at the end sets outside them (the Data
+    tab's Yields view and the depletion use this one rule)."""
+    tab = sorted(sets, key=lambda t: t["E"])
+    if E <= tab[0]["E"] or len(tab) == 1:
+        return {k: dict(tab[0][k]) for k in keys}
+    if E >= tab[-1]["E"]:
+        return {k: dict(tab[-1][k]) for k in keys}
+    j = next(i for i in range(1, len(tab)) if tab[i]["E"] >= E)
+    lo, hi = tab[j - 1], tab[j]
+    w = (E - lo["E"]) / (hi["E"] - lo["E"])
+    return {k: {p: (1 - w) * lo[k].get(p, 0.0) + w * hi[k].get(p, 0.0)
+                for p in set(lo[k]) | set(hi[k])} for k in keys}
+
+
+def yields_at(nuclide: str, E: float) -> Optional[Dict[str, float]]:
+    """A nuclide's independent fission yields at incident energy E (eV), interpolated
+    (``interpolate_yields``); None: no neutron-induced yields."""
+    y = yield_data().get(nuclide)
+    if not y or not y["independent"]:
+        return None
+    sets = [{"E": e, "ind": ind} for e, ind in zip(y["energies"], y["independent"])]
+    return interpolate_yields(sets, E, ("ind",))["ind"]
+
+
+def fission_energy(bounds_ev, group_rates) -> Optional[float]:
+    """The fission-rate-weighted mean incident energy (eV) of a spectrum given as the fission
+    rate per group (groups between ``bounds_ev``, G + 1 edges in either order); a group
+    stands at the geometric mean of its edges (the lower one at least 1e-5 eV)."""
+    b = np.asarray(bounds_ev, float)
+    r = np.asarray(group_rates, float)
+    if len(b) != len(r) + 1:
+        raise ValueError("bounds: G + 1 edges")
+    mid = np.sqrt(np.maximum(b[:-1], 1e-5) * np.maximum(b[1:], 1e-5))
+    tot = float(r.sum())
+    return float((r * mid).sum() / tot) if tot > 0 else None
+
+
 def branch(target: str, mt: int, bounds_ev, group_rates) -> Optional[Dict[str, float]]:
     """The products of ``target``'s reaction ``mt`` and their shares for a spectrum given
     as the reaction's rate per energy group (``group_rates``, groups between ``bounds_ev``,
@@ -273,12 +312,8 @@ def _suite_data():
             return out
 
         def fission_yields(self, nuclide, energy):
-            y = yield_data().get(_ours(nuclide))
-            if not y or not y["independent"]:
-                return None
-            es = np.maximum(np.asarray(y["energies"], float), 1e-5)
-            k = int(np.argmin(np.abs(np.log(es / max(float(energy), 1e-5)))))
-            return {_gnds(p): v for p, v in y["independent"][k].items()}
+            y = yields_at(_ours(nuclide), float(energy))
+            return None if y is None else {_gnds(p): v for p, v in y.items()}
 
     return SuiteData()
 

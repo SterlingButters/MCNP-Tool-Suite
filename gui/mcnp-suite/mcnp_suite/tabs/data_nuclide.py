@@ -130,7 +130,9 @@ def views() -> list:
                      "(ENDF/B-VIII.0 NFY and SFY). Interpolated: linear in incident energy "
                      "between the tabulated energies around it (the end ones' outside them). "
                      "The table holds every point plotted: one row per mass number (chain) "
-                     "or product, one column per energy.", className="hint"),
+                     "or product, one column per energy. The depletion (Bateman › Irradiate "
+                     "the deck) interpolates each region's yields the same way, at its "
+                     "fissions' mean incident energy.", className="hint"),
         ], id="da-v-yields", className="da-view", style=HIDE),
     ]
 

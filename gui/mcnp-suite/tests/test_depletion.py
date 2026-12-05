@@ -251,7 +251,7 @@ def test_capture_branches_to_the_isomer_by_the_spectrum(tmp_path):
     m = tmp_path / "m"
     m.write_text(_mctal([(14, [list(np.array(thermal) * 1e-3) + [1e-3]], eb),
                          (24, [list(np.array(fast) * 1e-3) + [1e-3]], eb)]))
-    rates, prods, worst, k = P.read_rates(str(m), st)
+    rates, prods, worst, k, _ye = P.read_rates(str(m), st)
     assert rates[1]["Am-241"][102] == pytest.approx(1e-3 * P.BARN * 1e12)
     th, fa = prods[1]["Am-241"][102], prods[2]["Am-241"][102]
     assert sum(th.values()) == pytest.approx(1) and set(th) == {"Am-242", "Am-242m"}
@@ -271,11 +271,59 @@ def test_a_kcode_run_is_scaled_to_the_power(tmp_path):
     m = tmp_path / "m"
     m.write_text(_mctal([(14, [[2e-4], [4e-5]], []), (24, [[5e-5], [1e-5]], [])],
                         kcode=1.0123))
-    rates, prods, worst, k = P.read_rates(str(m), st)
+    rates, prods, worst, k, _ye = P.read_rates(str(m), st)
     fis = sum(st.volumes[c] * 4.8e22 * rates[c]["U-235"][18] for c in (1, 2))
     assert fis * 200 * P.MEV == pytest.approx(0.5e6)              # W, at level 0.5
     assert rates[1]["U-235"][102] / rates[1]["U-235"][18] == pytest.approx(0.2)
     assert k == pytest.approx(1.0123)
+
+
+def test_fission_yields_at_the_spectrum_s_mean_energy(tmp_path):
+    """Each region's yields are interpolated (as in Data › Fission yields) at its fissions'
+    mean incident energy: a fast region makes more of the valley between the humps."""
+    if not decay.yield_data().get("U-235"):
+        pytest.skip("no fission yields (data/decay/yields.json.gz)")
+    bounds = [2e7, 1e5, 1.0, 1e-5]                                # eV, falling (as S_N's)
+    st = _state([1, 2], [("92235.71c", 18)], {"U-235": 1e21}, bounds,
+                {"mode": "source", "value": 1e12, "q": 200.0})
+    eb = [e / 1e6 for e in sorted(bounds)[1:]]
+    thermal, fast = [1.0, 1e-9, 1e-9], [1e-9, 1e-9, 1.0]
+    m = tmp_path / "m"
+    m.write_text(_mctal([(14, [list(np.array(thermal) * 1e-3) + [1e-3]], eb),
+                         (24, [list(np.array(fast) * 1e-3) + [1e-3]], eb)]))
+    rates, _p, _w, _k, ye = P.read_rates(str(m), st)
+    assert ye[1]["U-235"] < 0.01 and ye[2]["U-235"] == pytest.approx(
+        decay.fission_energy(sorted(bounds), fast))
+    assert ye[2]["U-235"] == pytest.approx(math.sqrt(1e5 * 2e7), rel=1e-3)
+    # the yields used: the Data tab's interpolation at that energy
+    from mcnp_suite.nucdata import nuclide_data as ND
+    at = ND.fission_yields("U-235", [ye[2]["U-235"]])["sets"][-1]["ind"]
+    assert decay.yields_at("U-235", ye[2]["U-235"]) == pytest.approx(at)
+    # A = 118 (the valley) over a second: its atoms are its chain yield × fissions
+    inv = {c: P.transmute(st.inventories[0][c], rates[c], 1.0, None, ye[c]) for c in (1, 2)}
+    a118 = {c: sum(v for n, v in inv[c].items() if decay.nuclide_za(n)[1] == 118)
+            for c in (1, 2)}
+    chain = lambda E: sum(v for n, v in decay.yields_at("U-235", E).items()     # noqa: E731
+                          if decay.nuclide_za(n)[1] == 118)
+    ratio = chain(ye[2]["U-235"]) / chain(ye[1]["U-235"])
+    assert ratio > 5 and a118[2] / a118[1] == pytest.approx(ratio, rel=0.02)
+    # no energy: at 0.0253 eV, as before
+    plain = P.transmute(st.inventories[0][2], rates[2], 1.0)
+    assert sum(v for n, v in plain.items() if decay.nuclide_za(n)[1] == 118) == \
+        pytest.approx(a118[1], rel=0.02)
+
+
+def test_fission_energy_and_interpolation():
+    assert decay.fission_energy([1e6, 1e2, 1e-5], [0.0, 1.0]) == pytest.approx(
+        math.sqrt(1e2 * 1e-5))
+    assert decay.fission_energy([1e6, 1e2, 1e-5], [1.0, 1.0]) == pytest.approx(
+        0.5 * (1e4 + math.sqrt(1e-3)))
+    assert decay.fission_energy([1, 2], [0.0]) is None
+    sets = [{"E": 0.0253, "ind": {"a": 1.0}}, {"E": 5e5, "ind": {"a": 0.0, "b": 2.0}}]
+    assert decay.interpolate_yields(sets, 2.5e5, ("ind",))["ind"] == pytest.approx(
+        {"a": 0.5, "b": 1.0}, rel=1e-6)
+    assert decay.interpolate_yields(sets, 1e-3, ("ind",))["ind"] == {"a": 1.0}
+    assert decay.interpolate_yields(sets, 1e7, ("ind",))["ind"] == {"a": 0.0, "b": 2.0}
 
 
 U235 = os.environ.get("SUITE_TEST_U235", "")

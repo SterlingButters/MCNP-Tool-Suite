@@ -266,8 +266,12 @@ Folding the panel keeps what is shown.
   tallies and no run: **Decay to the next step**. Capture, (n,2n) and the other
   reactions that can end in an isomer branch by the run's spectrum in those E bins
   (ENDF/B-VIII.0 MF9 / MF10: e.g. Am-241 → Am-242m about 10 % thermal; ENDF has no
-  branching for some, e.g. Ag-109 → Ag-110m, which then all go to the ground state). The
-  inventories travel in `<deck>.depletion.json` beside the deck.
+  branching for some, e.g. Ag-109 → Ag-110m, which then all go to the ground state).
+  Fission yields are interpolated (as in Data › Fission yields) at each cell's
+  fission-rate-weighted mean incident energy, from the same E bins (and from the S_N
+  groups in the plan, whose notes give the energies). The
+  inventories travel in `<deck>.depletion.json` beside the deck. (The whole scheme, for
+  developers: "Depletion: planning, zones and the MCNP steps" below.)
 - **Repeated structures and zones** (Bateman › Irradiate the deck): a cell placed several
   times (a universe's) is one region, the average of its placements — MCNP's F4 of it sums
   the placements over one placement's volume (manual §5.9.1.5.5), so the suite divides
@@ -1508,6 +1512,181 @@ distributions in **Sources › Distributions**; pins and lattices in **Geometry 
 structures**; runs in **Run**; materials added via
 **Materials → Library**; neutron tables picked per ZAID and photon/electron
 libraries per material in **Materials**.
+
+## Depletion: planning, zones and the MCNP steps
+
+How Bateman › Irradiate the deck works, for whoever changes it. The physics and the
+bookkeeping are in `mcnp_suite/source/depletion.py` (no Dash), the geometry copies in
+`geometry/unfold.py`, the nuclear data in `source/decay.py`, the Bateman solves in the
+user's `bateman` package (CRAM-48), and the page in `tabs/bateman.py` (the plan runs as a
+job from the Run tab). Tests: `tests/test_depletion.py` (unit), `tests/gui/test_depletion.py`.
+
+### Inputs
+
+- `Norm(mode, value, q)`: `"source"` — a fixed source at `value` particles/s (MCNP's
+  tallies are per source particle, so rates × value); `"power"` — a KCODE deck at `value`
+  W, the flux scaled so that Σ over the depleting regions of V · Σₙ Nₙ · R_{n,18} · q · MeV
+  = power (q: MeV per fission, 200 by default). Only the depleting cells' fissions count:
+  `check_cells` refuses a power whose fissile material isn't depleting.
+- `Period(kind, seconds, level)`: the history, irradiation periods at `level` × the nominal
+  strength or power, and cooling periods (no transport).
+- `materials`: the M numbers that deplete (None: all). `zoning`: `{"level": lattice cell,
+  "tol": 0.10}` or nothing.
+
+### Regions
+
+`initial_regions` builds a `Region(cell, volume, atoms, lib)` for every deck cell of a
+depleting material that the S_N mesh's sample points find (a cell smaller than a voxel gets
+the voxels its points fall in; a cell no point finds is left out, with a note). Atoms in
+atoms/cm³ from the M card and the cell's density; `lib` the most common neutron library
+suffix of its tables. Volume: the deck's VOL × the cell's placements
+(`unfold.multiplicity`), else sampled — `box_volumes` throws 10⁶ points into
+`model.guess_bounds` (the mesh box as a fallback) and counts each cell's share (all
+placements). A cell placed n times is **one** region: the average of its placements.
+
+Each region's composition is written back as its own M card (`write_materials`, numbers
+from the next free thousand, `material_numbers`), between the comment lines
+`c ---- depletion materials (written by the MCNP suite)` and `… end of depletion
+materials`, and the cell is pointed at it with the region's total atom density. Nuclides
+without a transport table stay in the inventory (Bateman keeps them) but out of the card;
+one whose isotope has no table folds into its natural element's table when there is one
+(`transport_rows`); below 1e-12 of the atoms they are left off the card.
+
+### Phase 1: the plan (S_N stands in for MCNP)
+
+`plan` → `_plan`. The S_N solve (`sn_rates`: the Deterministic Solve tab's mesh, groups,
+quadrature and solver; `ordinates.forward`, or `ordinates.eigenvalue` for KCODE, warm-started
+with the last k and flux shape) gives, per region, the voxel-volume-weighted group flux φ_g
+and from the region's own cross sections:
+
+- one-group per-atom rates R_{n,MT} = Σ_g σ_{n,MT,g} φ_g (1/s), every MT that bateman's
+  `CHANNELS` transmutes, plus MT 1 (total, for "matters");
+- isomeric branching per (n, MT): `decay.branch` averages ENDF's MF9/MF10 fractions over
+  each group in lethargy and weights the groups by the reaction's group rate;
+- the fission-yield energy per fissioning nuclide: `decay.fission_energy` = Σ_g r_g Ē_g /
+  Σ_g r_g, r_g its fission rate in group g, Ē_g the geometric mean of the group's edges
+  (the lower one at least 1e-5 eV);
+- the region's one-group flux, and k (KCODE).
+
+Each irradiation period is stepped with a predictor-corrector:
+
+1. rates at the start composition (S_N solve) → `transmute` over h with them held
+   (the *predictor* — what an MCNP step will do);
+2. S_N at the predicted end composition → `transmute` again from the start with the
+   start and end rates averaged (and the branching averaged, and the yield energies
+   averaged) — the *corrector*;
+3. `step_error`: the largest relative predictor–corrector difference among the nuclides
+   that matter (≥ `SIGNIFICANT` = 1e-3 of the region's interaction rate or of its
+   activity at the end); the step is kept if ≤ `tol` (`TOL` = 5 %), else redone shorter
+   (h × max(0.2, 0.9 √(tol/err))); the next step is h × min(4, max(0.2, 0.9 √(tol/err)))
+   (× 4 on no error). The first step is `first`, else 10⁻³ of the period (≥ 1 s); a step
+   is cut at the period's end; at most `MAX_STEPS` = 400.
+
+The corrector's composition carries on (it is the better estimate). A cooling period is a
+single decay step (`transmute` with no rates). The schedule (`Plan.steps`: start, length,
+error, the nuclide that limited it, redos, the largest flux change, kind, level, k) is the
+output; the S_N inventories at each step's start (`Plan.guide`) are only a guide — MCNP
+decides in phase 2. `Plan.notes` say what was left out, the isomers ENDF gives no
+branching to (`nuclide_data.gap_text`), the yield energies, and the cells that deplete as
+an average of their placements. `Plan.bounds` keeps the S_N neutron group edges (eV) for
+phase 2's E bins.
+
+`transmute(atoms, rates, seconds, products, yield_e)`: one `bateman.Problem` over the
+region (ENDF/B-VIII.0 decay chains from `decay.bateman_data()`), with a `ManualData` layer
+stacked on top for the step's isomeric branching (`set_products`) and fission yields
+(`add_fission_yields`: `decay.yields_at(n, E)` — ENDF/B-VIII.0 NFY independent yields
+interpolated linearly in energy between the tabulated energies around E, held at the end
+ones outside them; the same `decay.interpolate_yields` the Data tab's Fission yields view
+uses). Without an energy a fissioner's yields are at 0.0253 eV.
+
+### Zones (Zone by a lattice)
+
+A cell placed many times can only have one material, so the average above is all MCNP can
+give it unless the placements get cells of their own. Every placement its own
+(`unfold.unfold`) makes a core of millions of pins unwieldy; zones keep the deck growing
+with the number of *zones*. `zoned_plan`:
+
+1. **Per-element deck**: `unfold.unfold_zones(text, level, None, materials)` — every element
+   of the lattice cell `level`'s FILL array (that holds a depleting material at any depth)
+   gets one copy of each universe below it (the first element keeps the originals); report
+   `{elements {n: {design, zone, index (i, j, k)}}, zones {element: its cells}, source {new
+   cell: original}}`. The lattice must have a FILL array and be placed once
+   (`unfold.levels` lists the candidates, outermost first — the page's default).
+2. **Plan it** (`_plan(..., record=True)`): one plan over all elements; at every S_N solve
+   `_compact` records, per region, its one-group flux and the per-atom rates of the
+   reactions that matter (≥ `SIGNIFICANT` of its interaction rate).
+3. **Group**: an element's record is a list over the solves of {original cell: {flux,
+   "nuclide MT": rate}}; `_difference` is the largest relative difference of two elements'
+   records over everything both have. Elements, brightest first (the first solve's flux),
+   join the zone of the **same design** (the universe the element holds) they differ least
+   from if that is ≤ `ztol` (`ZONE_TOL` = 10 %) against **every** member (complete
+   linkage, so a zone never spreads past the tolerance); else they start a new zone. So an
+   element by a reflector or a control rod, burning differently, gets a zone of its own;
+   different designs never share one.
+4. **Zoned deck**: `unfold_zones(text, level, zone_of, materials)` — the elements of a zone
+   share one copy of each universe below them (the first zone keeps the originals); the
+   FILL array is written out element by element and names the zone's universes; copies go
+   at the end of the cell block under `c ---- ` comment lines (`… [1 0 0] (zone 3)`);
+   per-cell data cards (IMP, VOL …) get each copy's value; #n and LIKE n BUT inside a copy
+   are renumbered with it.
+5. **The zoned plan**: the steps as planned (the limiting cell relabelled `cell 12 in
+   [2 3 0]`), each zone cell's volume the sum of its elements', its guide inventories the
+   volume-weighted average of its elements' cells, cells outside the lattice as planned.
+   `Plan.zoning` = {level, tol, materials, zone_of {element: zone}, zones [{design, spread,
+   elements}], hash (SHA-1 of the deck planned)}. Notes: elements → zones, the largest
+   in-zone difference, and a warning when the mesh puts a median of fewer than 4 voxels
+   in an element (too coarse to tell neighbours apart).
+
+`zoned_deck(text, plan)` rebuilds the zoned deck from `Plan.zoning` (refusing a deck whose
+hash changed: plan again); `start` applies it. The unfold engine (`_Engine`) claims
+universes top-down from the real world with a policy per placement: shared (as written),
+`PER` (a copy each) or a zone id (one copy per zone), memoised on (zone, universe), so a
+universe below several elements of one zone is copied once. Refused (`ValueError`): U,
+FILL, LAT or TRCL on data cards, FILL arrays with a transformation per element, more than
+`LIMIT` = 200 000 new cells. Not done yet: splitting an element at a zone edge (half by
+the reflector), zoning a lattice placed more than once (zone its parent).
+
+Without zones, a cell placed n times stays shared: its rates are the average of its
+placements in both phases (S_N: its voxels together; MCNP: F4 of a repeated cell sums the
+placements over one placement's volume, manual §5.9.1.5.5, so `read_rates` divides by
+`State.counts` = its multiplicity).
+
+### Phase 2: the MCNP steps
+
+`start(text, plan, xs_dir)`: the zoned deck, a `State` (the plan's steps, norm, region M
+numbers, libraries, volumes, group bounds, the inventories at t = 0, placement counts),
+and step 1's deck (`step_deck`): the regions' materials at the step's start and, for an
+irradiation step, the rate tallies (`rate_tallies`, between `c ---- depletion rate tallies
+(written by the MCNP suite)` and its end line): per region an F4:n on its cell, FM bins
+`(1 m MT)` for every transported table × every MT its ACE file has that transmutes
+(`transmuting_mts`), each through a single-nuclide material `m` (`M… <table> 1` — MCNP's
+own continuous-energy per-atom rates per source particle), and E bins on the S_N group
+edges. The user runs MCNP; `advance(text, state, mctal, xs_dir)` reads the MCTAL
+(`read_rates`): the FM bins' totals × BARN → per-atom rates (÷ placements), scaled by the
+strength or to the power with the run's own fission rates; per FM bin the E-binned line
+gives the branching (`decay.branch`) and, for MT 18, the yield energy
+(`decay.fission_energy`); the largest relative error among the rates that count (noted
+over 10 %); k from the KCODE block. Bateman runs over the step with those rates held (no
+corrector: MCNP is the truth, the plan sized the step for it); the inventory is pruned
+below 1e-20 of the atoms; the next step's deck is written. A cooling step needs no run
+(`advance` with no MCTAL). After the last step the deck carries the final materials.
+`State` is saved beside the deck as `<deck>.depletion.json` (inventories of every step,
+k per run), so the steps can stop and resume across sessions.
+
+### Data
+
+- Decay chains and half-lives: `data/decay/chains.json.gz` (ENDF/B-VIII.0 decay
+  sublibrary); fission yields `yields.json.gz` (NFY: energies, independent and cumulative
+  per energy); isomeric branching `branching.json.gz` (neutron sublibrary MF8/9/10, 100
+  targets); built by `tools/build_endf.py`.
+- Gaps: a reaction (capture, (n,2n), (n,p), (n,α), (n,np), (n,3n)) to a residual with an
+  isomer living ≥ 1 min that ENDF gives no branching for goes entirely to the ground state;
+  the plan lists them for the deck's nuclides (`nuclide_data.gaps`).
+
+### Constants
+
+`TOL` 0.05 · `SIGNIFICANT` 1e-3 · `ZONE_TOL` 0.10 · `GROW` 4 · `SHRINK` 0.2 · `SAFETY` 0.9 ·
+`MAX_STEPS` 400 · `unfold.LIMIT` 200 000 new cells.
 
 ## Parameter studies
 

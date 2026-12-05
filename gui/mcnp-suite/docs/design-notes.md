@@ -1094,8 +1094,13 @@ shrank sideways after scroll-zooming.
   outside). The old table was the 10 largest cumulative yields beside chain-yield curves
   (two different things); now one kind at a time (chain / cumulative / independent) and the
   table is the plotted points, a row per A or product and a column per energy, paged.
-  Depletion and decay (bateman's `fission_yield_energy`, default 0.0253 eV) use the
-  tabulated set nearest thermal for every fissioner.
+  The depletion then used the tabulated set nearest 0.0253 eV for every fissioner; the
+  user asked for the same interpolation there: each region's fissioning nuclides get their
+  yields at their fission-rate-weighted mean energy (`decay.fission_energy` over the S_N
+  group rates in the plan, over the MT 18 FM bin's E bins in the MCNP steps), layered on
+  bateman's data with `ManualData.add_fission_yields` in `transmute`; the corrector averages
+  the start and end energies. One rule for both: `decay.interpolate_yields`. The developer
+  README's "Depletion: planning, zones and the MCNP steps" covers the whole scheme.
 - **Chart width**: equal aspect (scaleanchor) with `constrain="domain"` shrank the plot
   area whenever the ranges' ratio left the box's (a wheel zoom clamped at the chart's
   edges); `constrain="range"` widens the range instead.

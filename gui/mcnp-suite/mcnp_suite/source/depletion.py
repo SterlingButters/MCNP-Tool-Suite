@@ -39,7 +39,12 @@ Zones (``zoned_plan``): the elements of a lattice (the assemblies of a core) are
 by one, then grouped — one design per zone, S_N rates within ``ZONE_TOL`` (10 %) over the
 whole history — and the deck is written with one copy of each element's universes per zone
 (``geometry.unfold.unfold_zones``), so a core's deck grows with its zones, not its pins.
+Fission yields: each region's fissioning nuclides get their yields interpolated
+(``decay.yields_at``, as Data › Fission yields) at their fission-rate-weighted mean incident
+energy (``decay.fission_energy``) — from the S_N group rates in the plan, from the MT 18
+FM bin's E bins in the MCNP steps.
 Units: atoms/cm³ for compositions, 1/s for per-atom rates.
+The developer README ("Depletion: planning, zones and the MCNP steps") has the whole scheme.
 """
 from __future__ import annotations
 
@@ -314,6 +319,9 @@ class Rates:
     flux: Dict[int, float]
     k: Optional[float] = None
     shape: Optional[np.ndarray] = None                  # (a KCODE warm start)
+    # cell -> fissioning nuclide -> its fission-rate-weighted mean incident energy (eV),
+    # where its fission yields are interpolated
+    yield_e: Dict[int, Dict[str, float]] = field(default_factory=dict)
 
 
 def _branches(nuc: str, mt: int, bounds_ev, group_rates) -> Optional[Dict[str, float]]:
@@ -347,7 +355,7 @@ def sn_rates(text: str, settings: dict, xsdir_path: str, norm: Norm, level: floa
     bounds = np.asarray((b.xs.particle_bounds or {}).get("n", b.xs.bounds), float) * 1e6
     mat_of = {int(c[1]): i for i, c in enumerate(b.combos)}
     w = _weights(b)
-    by_cell, prods, flux, groups = {}, {}, {}, {}
+    by_cell, prods, flux, groups, yield_e = {}, {}, {}, {}, {}
     for r in regions:
         if r.cell not in w:
             continue
@@ -367,6 +375,10 @@ def sn_rates(text: str, settings: dict, xsdir_path: str, norm: Norm, level: floa
                     grp[(tab, mt)] = rg
             for n in _nuclides_of(int(tab.split(".")[0]), r.atoms):
                 out[n] = per
+                if 18 in per:
+                    e = decay.fission_energy(bounds, grp[(tab, 18)])
+                    if e is not None:
+                        yield_e.setdefault(r.cell, {})[n] = e
                 for mt in per:
                     if mt != 1:
                         bb = _branches(n, mt, bounds, grp[(tab, mt)])
@@ -384,7 +396,7 @@ def sn_rates(text: str, settings: dict, xsdir_path: str, norm: Norm, level: floa
             by_cell[cell] = {n: {mt: v * c for mt, v in per.items()}
                              for n, per in by_cell[cell].items()}
             flux[cell] *= c
-    return Rates(by_cell, prods, flux, k, phi if kcode else None), b.samples, bounds
+    return Rates(by_cell, prods, flux, k, phi if kcode else None, yield_e), b.samples, bounds
 
 
 def _nuclides_of(za: int, atoms: Dict[str, float]) -> List[str]:
@@ -408,28 +420,40 @@ class _Quiet:
 
 
 def transmute(atoms: Dict[str, float], rates: Per, seconds: float,
-              products: Optional[Prods] = None) -> Dict[str, float]:
+              products: Optional[Prods] = None,
+              yield_e: Optional[Dict[str, float]] = None) -> Dict[str, float]:
     """A region's atoms after ``seconds`` at constant per-atom rates (and decay); with
     ``products``, the reactions' isomeric branching (else each goes to the residual's
-    ground state)."""
+    ground state); with ``yield_e`` {fissioning nuclide: eV}, its fission yields
+    interpolated at that energy (``decay.yields_at``; else at 0.0253 eV)."""
     bt = decay._bt()
     rr = {decay._gnds(n): {mt: v for mt, v in per.items() if mt != 1}
           for n, per in rates.items() if n in atoms}
     rr = {k: v for k, v in rr.items() if v}
     init = {decay._gnds(n): v for n, v in atoms.items() if v > 0}
     data = decay.bateman_data()
-    if products:
+    if products or yield_e:
         from bateman.data import ManualData, Stack
         over = ManualData()
-        for n, per in products.items():
+        for n, per in (products or {}).items():
             for mt, to in per.items():
                 over.set_products(decay._gnds(n), mt,
                                   {decay._gnds(p): f for p, f in to.items()})
+        for n, e in (yield_e or {}).items():
+            y = decay.yields_at(n, e) if n in atoms else None
+            if y:
+                over.add_fission_yields(decay._gnds(n), {decay._gnds(p): v
+                                                         for p, v in y.items()})
         data = Stack(over, data)
     hist = [bt.Irradiate(float(seconds), rates=rr)] if rr else [bt.Decay(float(seconds))]
     with _Quiet():
         res = bt.Problem(data).run(init, hist, [float(seconds)])
     return {decay._ours(g): float(v) for g, v in zip(res.nuclides, res.atoms[-1]) if v > 0}
+
+
+def _mean_energies(a: Dict[str, float], b: Dict[str, float]) -> Dict[str, float]:
+    return {n: 0.5 * (a[n] + b[n]) if n in a and n in b else a.get(n, b.get(n))
+            for n in set(a) | set(b)}
 
 
 def _average(a: Per, b: Per) -> Per:
@@ -605,9 +629,10 @@ def _plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[
             out.records.append(_compact(rs, rt))
         return rt
 
-    def advance_with(rs, rates, h, prods=None):
+    def advance_with(rs, rates, h, prods=None, ye=None):
         return [Region(r.cell, r.volume, transmute(r.atoms, rates.get(r.cell, {}), h,
-                                                   (prods or {}).get(r.cell)), r.lib)
+                                                   (prods or {}).get(r.cell),
+                                                   (ye or {}).get(r.cell)), r.lib)
                 for r in rs]
 
     t, state = 0.0, regions
@@ -626,6 +651,10 @@ def _plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[
         if h is None:
             h = max(min(per.seconds, per.seconds * 1e-3), 1.0)
         r0 = rates_of(state, f"t = {t:.4g} s", per.level)
+        if not any("fission yields at" in n for n in out.notes):
+            note = yield_note(r0.yield_e)
+            if note:
+                out.notes.append(note)
         while t < t_end * (1 - 1e-12) and len(out.steps) < MAX_STEPS:
             if cancelled():
                 out.notes.append("stopped before the end")
@@ -633,14 +662,16 @@ def _plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[
             h = min(h, t_end - t)
             redone = 0
             while True:
-                pred = advance_with(state, r0.by_cell, h, r0.products)
+                pred = advance_with(state, r0.by_cell, h, r0.products, r0.yield_e)
                 r1 = rates_of(pred, f"predicted end of step {len(out.steps) + 1}", per.level)
                 corr, err, who = [], 0.0, ""
                 for r, p in zip(state, pred):
                     avg = _average(r0.by_cell.get(r.cell, {}), r1.by_cell.get(r.cell, {}))
                     pr = _mean_products(r0.products.get(r.cell, {}),
                                         r1.products.get(r.cell, {}))
-                    c = transmute(r.atoms, avg, h, pr)
+                    ye = _mean_energies(r0.yield_e.get(r.cell, {}),
+                                        r1.yield_e.get(r.cell, {}))
+                    c = transmute(r.atoms, avg, h, pr, ye)
                     corr.append(Region(r.cell, r.volume, c, r.lib))
                     e, n = step_error(p.atoms, c, r1.by_cell.get(r.cell, {}))
                     if e > err:
@@ -665,6 +696,24 @@ def _plan(text: str, settings: dict, xsdir_path: str, norm: Norm, history: List[
     out.guide.append({r.cell: dict(r.atoms) for r in state})
     out.seconds = time.time() - t0
     return out
+
+
+def yield_note(yield_e: Dict[int, Dict[str, float]]) -> str:
+    """What energies the fission yields are interpolated at (over the regions)."""
+    by: Dict[str, List[float]] = {}
+    for per in yield_e.values():
+        for n, e in per.items():
+            if decay.yield_data().get(n):
+                by.setdefault(n, []).append(e)
+    if not by:
+        return ""
+    def ev(x):
+        return f"{x:.3g} eV" if x < 1e3 else f"{x / 1e3:.3g} keV" if x < 1e6 else \
+            f"{x / 1e6:.3g} MeV"
+    parts = [f"{n} {ev(min(v))}" + (f"–{ev(max(v))}" if max(v) > min(v) * 1.001 else "")
+             for n, v in sorted(by.items(), key=lambda kv: decay.nuclide_za(kv[0]))[:6]]
+    return ("fission yields at each region's fission-weighted mean energy, interpolated "
+            "(Data › Fission yields): " + ", ".join(parts) + " at the start")
 
 
 def _compact(rs, rt) -> Dict[int, Dict[str, float]]:
@@ -936,9 +985,10 @@ def advance(text: str, st: State, mctal_path: Optional[str], xs_dir) -> Tuple[st
     else:
         if not mctal_path:
             raise ValueError(f"step {st.step + 1} is an irradiation: give its run's MCTAL")
-        rates, prods, worst, k = read_rates(mctal_path, st)
+        rates, prods, worst, k, ye = read_rates(mctal_path, st)
         st.k.append(k)
-        inv = {c: _prune(transmute(a, rates.get(c, {}), s["length"], prods.get(c)))
+        inv = {c: _prune(transmute(a, rates.get(c, {}), s["length"], prods.get(c),
+                                   ye.get(c)))
                for c, a in st.inventories[-1].items()}
         if worst[0] > 0.1:
             notes.append(f"the rate of {worst[1]} has a {worst[0]:.0%} relative error in "
@@ -1006,11 +1056,14 @@ def rate_tallies(text: str, st: State, xs_dir, mts_of: Callable[[str], List[int]
 def read_rates(mctal_path: str, st: State):
     """From a run of the step's deck: per-atom rates (1/s) by region, nuclide and MT, the
     isomeric branching (its group rates averaged over the branching data), the largest
-    relative error among the rates that count (value, "cell: nuclide MT"), and k (KCODE)."""
+    relative error among the rates that count (value, "cell: nuclide MT"), k (KCODE),
+    and each fissioning nuclide's fission-weighted mean energy (eV) by region (its fission
+    rate's E bins), where its yields are interpolated."""
     from ..runs import mctal as M
     mc = M.read(mctal_path)
     raw: Dict[int, Dict[str, Dict[int, float]]] = {}
     prods: Dict[int, Prods] = {}
+    yield_e: Dict[int, Dict[str, float]] = {}
     worst = (0.0, "")
     norm = Norm(**st.norm)
     for k, cell in enumerate(sorted(st.numbers)):
@@ -1036,12 +1089,18 @@ def read_rates(mctal_path: str, st: State):
                 per.setdefault(nuc, {})[mt] = float(v) * BARN
                 if v * atoms.get(nuc, 0.0) > 0 and e > worst[0]:
                     worst = (float(e), f"cell {cell}: {nuc} MT {mt}")
-                if st.bounds and mt != 18:
+                if st.bounds:
                     g, _ = t.line("e", {"m": j})             # (E bins rising, as written)
-                    if g.size == len(st.bounds) - 1:
-                        bb = decay.branch(nuc, mt, sorted(st.bounds), g)
-                        if bb:
-                            prods.setdefault(cell, {}).setdefault(nuc, {})[mt] = bb
+                    if g.size != len(st.bounds) - 1:
+                        continue
+                    if mt == 18:
+                        fe = decay.fission_energy(sorted(st.bounds), g)
+                        if fe is not None:
+                            yield_e.setdefault(cell, {})[nuc] = fe
+                        continue
+                    bb = decay.branch(nuc, mt, sorted(st.bounds), g)
+                    if bb:
+                        prods.setdefault(cell, {}).setdefault(nuc, {})[mt] = bb
         raw[cell] = per
     keff = None
     if norm.mode == "power":
@@ -1057,7 +1116,7 @@ def read_rates(mctal_path: str, st: State):
         scale = norm.value * st.steps[st.step]["level"]
     rates = {c: {n: {mt: v * scale for mt, v in per.items()} for n, per in p.items()}
              for c, p in raw.items()}
-    return rates, prods, worst, keff
+    return rates, prods, worst, keff, yield_e
 
 
 def _keff(mctal_path: str) -> Optional[float]:

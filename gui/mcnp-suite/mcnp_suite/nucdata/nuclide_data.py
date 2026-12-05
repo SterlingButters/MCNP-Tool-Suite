@@ -463,20 +463,8 @@ def fission_yields(n: str, at=()) -> Optional[dict]:
 
 
 def _interpolate(tab: list, E: float) -> dict:
-    """ind / cum at E, linear in energy between the tabulated sets around it."""
-    tab = sorted(tab, key=lambda t: t["E"])
-    if E <= tab[0]["E"] or len(tab) == 1:
-        return {"ind": dict(tab[0]["ind"]), "cum": dict(tab[0]["cum"])}
-    if E >= tab[-1]["E"]:
-        return {"ind": dict(tab[-1]["ind"]), "cum": dict(tab[-1]["cum"])}
-    k = next(i for i in range(1, len(tab)) if tab[i]["E"] >= E)
-    lo, hi = tab[k - 1], tab[k]
-    w = (E - lo["E"]) / (hi["E"] - lo["E"])
-    out = {}
-    for key in ("ind", "cum"):
-        a, b = lo[key], hi[key]
-        out[key] = {p: (1 - w) * a.get(p, 0.0) + w * b.get(p, 0.0) for p in set(a) | set(b)}
-    return out
+    """ind / cum at E: ``decay.interpolate_yields`` (the depletion's rule too)."""
+    return decay.interpolate_yields(tab, E)
 
 
 def _energy_label(e: float) -> str:
