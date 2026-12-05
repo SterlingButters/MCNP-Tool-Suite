@@ -5,9 +5,10 @@ Every variable is one of
 * **independent**: sampled, from
     - *discrete values* with probabilities (one value: a constant), or
     - a *PDF*: an equation p(v) between two limits, divided by its integral over them. The
-      limits may be numbers or equations of other variables; inside p they are the names
-      v_{min} and v_{max} (only in v's own PDF). p may use other variables too (then v is
-      drawn from p given them, per particle);
+      X
+      the same for every particle — a limit can't be a variable that takes a range of
+      values); inside p they are the names v_{min} and v_{max} (only in v's own PDF). p may
+      use other variables too (then v is drawn from p given them, per particle);
 * **dependent**: an equation of other variables (x = R cos ν cos ς, u = −x / R …);
 * **from a joint table**: an array in a .npz file (with each axis' values) over several
   variables, one per axis
@@ -115,6 +116,7 @@ class Var:
     expr: Optional[Q.Eq] = None
     uses: Set[str] = field(default_factory=set)
     table: Optional[JT.Joint] = None           # "joint": the table it is an axis of
+    bound_uses: Set[str] = field(default_factory=set)  # other variables' B_min / B_max
 
     @property
     def joint(self) -> bool:
@@ -270,7 +272,15 @@ def parse(model, folder: Optional[str] = None) -> List[Var]:
                 if bad:
                     raise VarError(key, f"{pretty(name)}'s limits can't use "
                                         f"{', '.join(pretty(b) for b in sorted(bad))}")
-                v.uses = (v.pdf.names - own) | v.lo.names | v.hi.names
+                plain = sorted(x for x in v.lo.names | v.hi.names
+                               if not x.endswith(("_min", "_max")))
+                if plain:
+                    b0 = pretty(plain[0])
+                    raise VarError(key, f"{pretty(name)}'s limits can't use {b0}: it takes a "
+                                        f"range of values; use its limits ({b0}_min, "
+                                        f"{b0}_max) or a number")
+                v.bound_uses = v.lo.names | v.hi.names
+                v.uses = v.pdf.names - own
             else:
                 raise VarError(key, f"{pretty(name)}: discrete values or a PDF")
         else:
@@ -285,9 +295,54 @@ def parse(model, folder: Optional[str] = None) -> List[Var]:
             hint = (f" ({pretty(u)} is only for {pretty(base)}'s own PDF)"
                     if u.endswith(("_min", "_max")) and base in names else "")
             raise VarError(v.key, f"{v.label} uses {pretty(u)}, which isn't defined{hint}")
+    by = {v.name: v for v in out}
+    for v in out:
+        for b in sorted(v.bound_uses):
+            base = b.rsplit("_", 1)[0]
+            w = by.get(base)
+            if w is None:
+                raise VarError(v.key, f"{v.label}'s limits use {pretty(b)}: there is no "
+                                      f"{pretty(base)}")
+            if not _bounded(w):
+                raise VarError(v.key, f"{v.label}'s limits use {pretty(b)}: only a sampled "
+                                      "variable (discrete values or a PDF) has limits")
     missing = [n for n in REQUIRED if n not in names]
     if missing:
         raise ValueError("give " + ", ".join(missing) + " (what a particle is made of)")
+    return out
+
+
+def _bounded(v: "Var") -> bool:
+    """Has limits another variable's may use: sampled from discrete values or a PDF."""
+    return v.kind == "independent" and v.dist in ("discrete", "pdf")
+
+
+def bounds(vs: List["Var"]) -> Dict[str, float]:
+    """Every sampled variable's limits as numbers: {R_min: …, R_max: …} (discrete values:
+    the smallest and largest; a PDF: its limits, which may use others' — no loop)."""
+    by = {v.name: v for v in vs if _bounded(v)}
+    out: Dict[str, float] = {}
+    busy: Set[str] = set()
+
+    def get(name: str):
+        if f"{name}_min" in out:
+            return
+        v = by[name]
+        if v.dist == "discrete":
+            out[f"{name}_min"], out[f"{name}_max"] = float(v.values.min()), float(v.values.max())
+            return
+        if name in busy:
+            raise VarError(v.key, f"{v.label}'s limits lead back to themselves")
+        busy.add(name)
+        for b in v.bound_uses:
+            get(b.rsplit("_", 1)[0])
+        env = {b: out[b] for b in v.bound_uses}
+        lo = float(_evaluate(v.lo, env, (), v.key, f"{v.label} from"))
+        hi = float(_evaluate(v.hi, env, (), v.key, f"{v.label} to"))
+        busy.discard(name)
+        out[f"{name}_min"], out[f"{name}_max"] = lo, hi
+    for name in by:
+        get(name)
     return out
 
 
@@ -312,7 +367,7 @@ def insertable(model) -> Dict[object, List[tuple]]:
         latex = LATEX.get(name, r.get("name") or name)
         u: Set[str] = set()
         fields = (["expr"] if (r.get("kind") or "independent") == "dependent" else
-                  (["pdf", "lo", "hi"] if (r.get("dist") or "discrete") == "pdf" else []))
+                  (["pdf"] if (r.get("dist") or "discrete") == "pdf" else []))
         for f_ in fields:
             try:
                 u |= Q.parse(str(r.get(f_) or "")).names
@@ -344,6 +399,44 @@ def insertable(model) -> Dict[object, List[tuple]]:
         others = [(pretty(n2), l2) for _k, n2, l2, _r in rows
                   if n2 != name and not reaches(n2, name)]
         out[key] = own + others
+    return out
+
+
+def limit_insertable(model) -> Dict[object, List[tuple]]:
+    """For each PDF row (by key): what its limits may use, as (label, LaTeX) — the limits
+    (B_min, B_max) of every other variable sampled from discrete values or a PDF whose own
+    limits don't lead back to this one."""
+    rows, deps = [], {}
+    for k, r in enumerate(model or []):
+        if r.get("kind") == "joint" or (r.get("kind") or "independent") != "independent":
+            continue
+        try:
+            name = name_of(r.get("name"))
+        except ValueError:
+            continue
+        d: Set[str] = set()
+        if (r.get("dist") or "discrete") == "pdf":
+            for f_ in ("lo", "hi"):
+                try:
+                    d |= {x.rsplit("_", 1)[0] for x in Q.parse(str(r.get(f_) or "")).names}
+                except Q.EquationError:
+                    pass
+        deps[name] = d
+        rows.append((r.get("key", k), name, LATEX.get(name, r.get("name") or name), r))
+
+    def reaches(a, b, seen=None):                        # do a's limits use b's?
+        seen = seen if seen is not None else set()
+        for x in deps.get(a, ()):
+            if x == b or (x not in seen and not seen.add(x) and reaches(x, b, seen)):
+                return True
+        return False
+    out = {}
+    for key, name, _latex, r in rows:
+        if (r.get("dist") or "discrete") != "pdf":
+            continue
+        out[key] = [item for _k, n2, l2, _r in rows if n2 != name and not reaches(n2, name)
+                    for item in ((pretty(f"{n2}_min"), f"{l2}_{{min}}"),
+                                 (pretty(f"{n2}_max"), f"{l2}_{{max}}"))]
     return out
 
 
@@ -434,12 +527,11 @@ def _evaluate(eq: Q.Eq, env, shape, key, what):
     return np.broadcast_to(np.asarray(val, float), shape)
 
 
-def _pdf(v: Var, env, u, notes):
+def _pdf(v: Var, env, u, notes, lims):
     n = u.size
     a_, b_ = v.lim
+    a, b = lims[a_], lims[b_]                            # (numbers: ``bounds``)
     if not v.uses:                                       # one table for every particle
-        a = float(_evaluate(v.lo, {}, (), v.key, f"{v.label} from"))
-        b = float(_evaluate(v.hi, {}, (), v.key, f"{v.label} to"))
         if not b > a:
             raise VarError(v.key, f"{v.label}: its upper limit ({b:g}) must be above the "
                                   f"lower ({a:g})")
@@ -464,11 +556,10 @@ def _pdf(v: Var, env, u, notes):
     for k0 in range(0, n, step):
         k1 = min(n, k0 + step)
         e = {k: np.asarray(x)[k0:k1] for k, x in env.items()}
-        L = _evaluate(v.lo, e, (k1 - k0,), v.key, f"{v.label} from")
-        H = _evaluate(v.hi, e, (k1 - k0,), v.key, f"{v.label} to")
-        if not (H > L).all():
-            raise VarError(v.key, f"{v.label}: its upper limit is not above the lower for "
-                                  "some particles")
+        if not b > a:
+            raise VarError(v.key, f"{v.label}: its upper limit ({b:g}) must be above the "
+                                  f"lower ({a:g})")
+        L, H = np.full(k1 - k0, a), np.full(k1 - k0, b)
         X = L[:, None] + (H - L)[:, None] * s[None, :]
         e2 = {k: x[:, None] for k, x in e.items()}
         e2.update({v.name: X, a_: L[:, None], b_: H[:, None]})
@@ -507,6 +598,7 @@ def sample(model, n: int, particle: str = "n", rng: str = "pcg64",
     if not 1 <= n <= 50_000_000:
         raise ValueError("between 1 and 50 000 000 particles")
     vs = _ordered(parse(model, folder))
+    lims = bounds(vs)
     rand = [v for v in vs if v.random]
     n_draw = max(n, min(POOL * n, POOL_MAX)) if importance is not None else n
     U, notes = R.uniforms(rng, n_draw, len(rand), seed, rng_fn)
@@ -544,7 +636,7 @@ def sample(model, n: int, particle: str = "n", rng: str = "pcg64",
             env[v.name] = _discrete(v, U[:, col[v.name]] if v.random else
                                     np.zeros(n_draw)).astype(float)
         else:
-            env[v.name] = _pdf(v, env, U[:, col[v.name]], mine)
+            env[v.name] = _pdf(v, env, U[:, col[v.name]], mine, lims)
         by_var[v.name] = mine
         rep += mine
     d = np.stack([env["u"], env["v"], env["w"]], 1)

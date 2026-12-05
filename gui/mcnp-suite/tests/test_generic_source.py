@@ -67,17 +67,39 @@ def test_pdf_divided_by_its_integral_and_inverted():
 
 
 def test_pdf_given_another_variable_and_limits_from_one():
-    # E | nu: a narrow peak at 1 + nu; y on 0 … R with R from a discrete pair
-    extra = [row(r"\nu", values=("0", "1"), fixed=False), row("R", values=("1", "3"))]
+    # E | nu: a narrow peak at 1 + nu; y on 0 … R_max (R a discrete pair 1, 3; a PDF's
+    # limits, 2 R_max, through another); a limit can't be R itself (a range of values)
+    extra = [row(r"\nu", values=("0", "1"), fixed=False), row("R", values=("1", "3")),
+             row("s", dist="pdf", pdf="1", lo="0", hi=r"2R_{max}")]
     m = model(*extra,
               E=row("E", dist="pdf", pdf=r"e^{-\frac{(E-1-\nu)^{2}}{0.0002}}", lo="0.5",
                     hi="3"),
-              y=row("y", dist="pdf", pdf="1", lo="0", hi="R", fixed=True))
+              y=row("y", dist="pdf", pdf="1", lo="0", hi=r"R_{max}", fixed=True),
+              z=row("z", dist="pdf", pdf="1", lo=r"-s_{max}", hi=r"s_{max}", fixed=True))
     s = G.sample(m, 20_000, seed=5)
-    nu, R_ = s.local["nu"], s.local["R"]
+    nu = s.local["nu"]
     assert abs((s.erg - 1 - nu).mean()) < 2e-3 and (s.erg - 1 - nu).std() < 0.02
-    assert (s.y <= R_ + 1e-9).all() and s.y[R_ == 3].max() > 2.9
+    assert s.y.max() <= 3 and s.y.max() > 2.99 and s.z.min() < -5.9 and s.z.max() <= 6
     assert any("per particle" in m_ for m_ in s.by_var["E"])
+    with pytest.raises(G.VarError, match="can't use R: it takes a range of values"):
+        G.sample(model(*extra, y=row("y", dist="pdf", pdf="1", lo="0", hi="R", fixed=True)),
+                 100, seed=1)
+    with pytest.raises(G.VarError, match="only a sampled variable"):
+        G.sample(model(*extra, row("q", "dependent", expr="1"),
+                       y=row("y", dist="pdf", pdf="1", lo="0", hi=r"q_{max}", fixed=True)),
+                 100, seed=1)
+    loop = [row("a", dist="pdf", pdf="1", lo="0", hi=r"b_{max}"),
+            row("b", dist="pdf", pdf="1", lo="0", hi=r"a_{max}")]
+    with pytest.raises(G.VarError, match="lead back"):
+        G.sample(model(*loop), 100, seed=1)
+    # what a limit may insert: others' limits, not its own or a loop's
+    m2 = model(row("a", dist="pdf", pdf="1", lo="0", hi=r"b_{max}"),
+               row("b", dist="pdf", pdf="1", lo="0", hi="1"), *extra)
+    got = G.limit_insertable(m2)
+    can = {G.name_of(r["name"]): [lab for lab, _ in got[k]] for k, r in enumerate(m2)
+           if k in got}
+    assert "R_max" in can["s"] and "s_min" not in can["s"] and "a_max" in can["s"]
+    assert "a_max" not in can["b"] and "b_max" in can["a"]          # (a's limits use b's)
 
 
 def test_discrete_values_and_probabilities():

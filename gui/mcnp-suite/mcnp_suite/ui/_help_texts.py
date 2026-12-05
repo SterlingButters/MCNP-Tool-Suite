@@ -1893,8 +1893,10 @@ TIPS.update({
     "ssv:pdf": "The PDF, any shape ≥ 0 (it is divided by its integral between the limits). "
                "It may use other variables (then it is sampled per particle) and the limits "
                "as v_{min}, v_{max}.",
-    "ssv:lo": "The lower limit: a number or an equation of other variables.",
-    "ssv:hi": "The upper limit: a number or an equation of other variables.",
+    "ssv:lo": "The lower limit: a number, or an equation of other variables' limits "
+              "(R_max …) — the same for every particle, never a variable itself.",
+    "ssv:hi": "The upper limit: a number, or an equation of other variables' limits "
+              "(R_max …) — the same for every particle, never a variable itself.",
     "ssv:expr": "The equation that gives this variable from others (e.g. R\\cos\\nu\\cos"
                 "\\varsigma).",
     "ssv-del": "Remove this variable (equations that use it then say so).",

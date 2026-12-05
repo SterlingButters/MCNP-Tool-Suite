@@ -1163,7 +1163,10 @@ file format), `source/arbitrary.py` (writing, deck cards), `tabs/source_arbitrar
   - *Independent* is sampled, from **Discrete** (a value / probability table;
     probabilities are divided by their sum; one value is a constant) or a **PDF**: an
     equation p between two limits, divided by its integral over them. The limits are
-    numbers or equations of other variables; inside p they are `v_{min}` and `v_{max}`
+    numbers or equations of other sampled variables' limits (`R_{max}`, `2R_{max}` — the
+    same for every particle: a limit can't be a variable that takes a range of values;
+    discrete values' limits are their smallest and largest); inside p they are `v_{min}`
+    and `v_{max}`
     (only in v's own PDF). p may use other variables (then v is drawn from p given them,
     per particle) — e.g. E with PDF `e^{-(E-1-\nu)^2/0.01}` peaks at 1 + ν.
   - *Dependent* is an equation of other variables: `x = R\cos\nu\cos\varsigma`,

@@ -7,8 +7,9 @@ A card per variable. The nine the particle is made of (x y z, u v w, E, t, wgt) 
 and can't be removed; any others are yours. Each is
 
 * **Independent**: sampled from *discrete values* (value / probability rows; one row is a
-  constant) or a *PDF*: an equation between two limits (numbers or equations), divided by
-  its integral. In the PDF the limits are v_{min} and v_{max}.
+  constant) or a *PDF*: an equation between two limits (numbers, or equations of other
+  variables' limits R_{min}, R_{max}), divided by its integral. In the PDF the limits are
+  v_{min} and v_{max}.
 * **Dependent**: an equation of other variables.
 
 A **joint table** (its own card) is an .npz file holding an array and each axis' values
@@ -205,7 +206,8 @@ def card(r):
                    style=show(kind == "dependent"))
     chips = html.Div(id={"type": "ssv-chips", "k": key}, className="ssv-chips",
                      title="click to put a variable into the equation box you were in "
-                           "(only those that don't lead back to this one)")
+                           "(only those that don't lead back to this one; in a limit, "
+                           "other variables' limits)")
     foot = html.Div([html.Div(id={"type": "ssv-spark", "k": key}, className="ssv-spark"),
                      html.Div(id={"type": "ssv-msg", "k": key}, className="ssv-msg")],
                     className="ssv-foot")
@@ -557,13 +559,21 @@ def chips(model):
     """Under each card's equations: the variables they can use without a loop, as buttons
     (assets/ssv_chips.js puts a clicked one at the cursor of the box last typed in)."""
     can = generic.insertable(model or [])
+    lims = generic.limit_insertable(model or [])
     out = []
     for o in ctx.outputs_list:
-        names = can.get(o["id"]["k"], [])
+        k = o["id"]["k"]
+        names, lnames = can.get(k, []), lims.get(k, [])
+        # (equation chips while an equation is edited, limit chips — other variables'
+        # limits only — while a limit is: style.css picks by the box in focus)
         out.append([html.Span("insert", className="muted ssv-chips-lab")] + [
-            html.Button(label, className="ssv-chip", **{"data-latex": latex}, type="button",
-                        title=f"insert {label}")
-            for label, latex in names] if names else [])
+            html.Button(label, className="ssv-chip ssv-chip-eq", **{"data-latex": latex},
+                        type="button", title=f"insert {label}")
+            for label, latex in names] + [
+            html.Button(label, className="ssv-chip ssv-chip-lim", **{"data-latex": latex},
+                        type="button", title=f"insert {label} (a limit: the same for every "
+                                             "particle)")
+            for label, latex in lnames] if names or lnames else [])
     return out
 
 

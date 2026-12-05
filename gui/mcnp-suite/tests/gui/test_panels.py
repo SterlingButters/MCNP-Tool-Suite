@@ -815,6 +815,13 @@ def test_arbitrary_source_variable_chips(app):
     ssv_choice(app, "k0", "kind", "Dependent")
     xs = offered("k0")
     assert xs and not {"w", "u", "v", "x"} & set(xs) and r"\phi" in xs
+    # in a limit: only other variables' limits (the same for every particle)
+    lo = app.page.locator(f"[id='{_pid(type='ssv', k='k9', f='hi')}'] .mq-editable-field")
+    lo.click()
+    shown = app.page.locator(f"[id='{_pid(type='ssv-chips', k='k9')}'] .ssv-chip:visible") \
+        .evaluate_all("cs => cs.map(c => c.innerText)")
+    assert shown and all(c.endswith(("_min", "_max")) for c in shown), shown
+    assert "w_max" in shown and "φ_max" not in shown and "ϕ_max" not in shown
     # a new variable: no chips while its name is typed (it can't be one that exists); its
     # labels follow the name; ℓ is a name too
     app.page.locator("#ss-add").click()

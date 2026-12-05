@@ -1158,3 +1158,6 @@ button.dash-dropdown { min-height: var(--ctl-h); height: var(--ctl-h); box-sizin
    Discrete | PDF) even in a narrow card */
 .ssv-modes { flex-wrap: nowrap; gap: 6px; }
 .ssv-modes .segmented label { padding-left: 8px; padding-right: 8px; }
+/* in a limit (from / to) only other variables' limits; elsewhere no limit chips */
+.ssv-card:has(.ssv-lim:focus-within) .ssv-chip-eq { display: none !important; }
+.ssv-card:not(:has(.ssv-lim:focus-within)) .ssv-chip-lim { display: none !important; }
