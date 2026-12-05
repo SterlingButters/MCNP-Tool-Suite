@@ -425,7 +425,10 @@ def test_bateman_source_as_a_histogram(app):
     assert app.visible("#dk-bins-box")
     # binned on an energy binning of Modifiers › Binning (its bins that hold something)
     assert app.prop("dk-binning", "value") == "Energy photon 50 log 0.01 to 10 MeV"
-    assert all("Energy" in o["value"] for o in app.prop("dk-binning", "options"))
+    offered = {o["value"] for o in app.prop("dk-binning", "options")}   # energy ones only
+    assert "Energy decades 1e-9 to 20 MeV" in offered
+    assert not offered & {"Time decades 1 to 1e8 sh", "Cosine 10 equal"}  # (other tests
+    #   may have added energy binnings of their own names)
     app.pick("dk-binning", "Energy decades")
     app.wait_idle(600)
     names = [t["name"] for t in app.prop("dk-plot", "figure")["data"]]

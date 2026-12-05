@@ -133,12 +133,57 @@
       }
       top += rows[i].getBoundingClientRect().height;
     }
+    // A table drawing only the rows in view makes its body as tall as its rows: the
+    // header (in the same table) pushes the last ones past the end of its scroll, and
+    // it counts its rows without their lines (1 px each). Taller than its view, the body
+    // is padded by the header's height and a row's worth of lines.
+    var body = inner.closest(".dash-virtualized .cell-1-1");
+    if (body) {
+      var view = body.parentElement;
+      var pad = parseFloat(body.style.height) > view.clientHeight ? Math.ceil(top) + 24 + "px"
+                                                                  : "";
+      if (body.style.paddingBottom !== pad) { body.style.paddingBottom = pad; }
+    }
   }
   var known = new WeakSet();
+  // A table drawing only the rows in view measures its first row once, as soon as it has
+  // one: hidden then (its tab closed, its block folded), 0 px, and it never draws a row.
+  // A hidden cell of such a table gives the height its style sets instead (22 px in a
+  // compact table, else a full row's 30 px).
+  (function () {
+    var d = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight");
+    if (!d || !d.get) { return; }
+    Object.defineProperty(Element.prototype, "clientHeight", {
+      configurable: true, enumerable: d.enumerable,
+      get: function () {
+        var h = d.get.call(this);
+        if (h === 0 && (this.tagName === "TD" || this.tagName === "TH") &&
+            this.closest(".dash-virtualized")) {
+          var css = parseFloat(getComputedStyle(this).height);
+          return css > 0 ? css : 30;
+        }
+        return h;
+      }
+    });
+  })();
+  // A table drawing only the rows in view counts them when it scrolls; one whose rows
+  // came while it was hidden (0 px tall) drew none: when its view changes size (its tab
+  // opens) it is told it scrolled, and draws the rows now in view.
+  var sized = new WeakSet();
+  var resized = window.ResizeObserver && new ResizeObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.contentRect.height > 0) { e.target.dispatchEvent(new Event("scroll")); }
+    });
+  });
+  function watchSize(c) {
+    var view = resized && c.querySelector(".dash-virtualized .dt-table-container__row-1");
+    if (view && !sized.has(view)) { sized.add(view); resized.observe(view); }
+  }
   function refreshHeads() {
     if (typeof watchTips === "function") { watchTips(); }
     document.querySelectorAll(".dash-table-container").forEach(function (c) {
       stickHeads(c);
+      watchSize(c);
       if (c.id && typeof menuFilters === "function") { menuFilters(c); }
       if (c.id && !known.has(c)) {
         known.add(c);

@@ -1126,6 +1126,7 @@ of it for a 90-line deck.
   of what was sent goes wrong when Dash drops an older response for a newer request.
 - **Page scripts** that dress new elements (tooltips, folded sections) look only at the
   added nodes, not every element with an id at every change.
+- **A test that failed only in long runs**: `test_bateman_source_as_a_histogram` took every energy binning's name to hold "Energy"; another test adds one that doesn't. It checks that only energy binnings are offered (none of time or cosine).
 - **Stale tests** brought up to date: `test_ksrc_points` assumed the KCODE block opens by
   itself (the Sources tab's blocks start closed since the Materials/RSSA pass);
   `test_material_library_into_deck` sized the row ticks by the row (they are the uniform
@@ -1152,6 +1153,15 @@ of it for a 90-line deck.
   they belong to the table's grid, not the sticky header cells, and the rows show
   through the header's lines). One rule per selector (DataTable keeps a selector's
   last rule). A ticked row is redrawn as a new element (a test clicks, not `check()`).
+  Three more: DataTable measures a row's height once, as soon as it has a row: hidden then
+  (its tab closed, its block folded) it reads 0 px and never draws one (the material
+  library, filled with the page, showed none) — a hidden cell of such a table gives its
+  style's height (`tables.js` reads `clientHeight` through that); its body counts the
+  rows only, so a few rows sat under the header (the body is at least as tall as its
+  table: `min-height: max-content`) and at the end of a long one the last rows couldn't
+  be scrolled to (`tables.js` pads a body taller than its view by the header's height
+  and a row's worth of lines); and a table whose view changes size (its tab opens) is
+  told it scrolled, so it counts again. The material library list draws in view too.
   Shift-click (`tables.js`) mapped a box to its row by its place among the drawn rows,
   but `derived_viewport_indices` still lists every row: scrolled, it ticked the wrong
   ones. Where the drawn run starts is found by matching its rows' text to the data in

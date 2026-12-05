@@ -95,14 +95,15 @@ def section(title, *children, aside=None, id=None, style=None, className=None, i
 # - at 1e6 px wide when it was drawn hidden: the fragment and its table follow the
 #   table's width instead (not the empty fixed-column fragment, .cell-1-0; and exactly
 #   it: a width the columns may grow sets DataTable measuring again, without end);
-# - 0 px tall with no rows, hiding the header in it: at least the header's height;
+# - as tall as its rows (the header not counted), so with a few rows (or none) the
+#   header covers them: at least as tall as the header and the rows drawn;
 # - with the borders collapsed they belong to the table's grid, not the sticky cells,
 #   and the rows show through the header's lines: kept separate, each cell carries its
 #   own (the header's in the rows' colour, as a collapsed table shows them).
 # (One rule per selector: DataTable keeps the last of a selector's rules.)
 _FULL = "width: 100% !important; max-width: 100% !important;"
 IN_VIEW_CSS = [
-    {"selector": ".cell-1-1", "rule": _FULL + " min-height: 60px;"},
+    {"selector": ".cell-1-1", "rule": _FULL + " min-height: max-content;"},
     {"selector": ".cell-0-1", "rule": _FULL},
     {"selector": ".cell-0-1 table", "rule": _FULL},
     {"selector": ".cell-1-1 table",
