@@ -12,7 +12,7 @@ from dash.exceptions import PreventUpdate
 
 from .. import library
 from ..source import dependent, distributions, equations, functions, sdef
-from ..ui import widgets
+from ..ui import drawn, widgets
 from ..ui.widgets import GRAPH_CONFIG, HIDE, card_preview, num, segmented, table
 
 VIEW = "view-Sources"            # the Sources tab's view (app.py)
@@ -137,7 +137,7 @@ def section():
                 _row("Cell", dcc.Dropdown(id="dl-cell", options=[], searchable=True,
                                           placeholder="pick a cell", className="grow")),
                 html.Div(id="dl-cell-plan", className="muted"),
-                html.Div(id="dl-cell-cards"),
+                html.Div(id="dl-cell-cards"), drawn.store("dl-cell-drawn"),
             ], id="dl-cell-block", style=HIDE),
             _ds_block(),
             html.Div([
@@ -834,8 +834,10 @@ def _card(lines):
 
 
 # ============================================================================ uniform in a cell
-@callback(Output("dl-cell", "options"), State("editor", "value"), Input(VIEW, "data"),
-          Input("dl-kind", "value"), prevent_initial_call=True)
+@callback(Output("dl-cell", "options"), Output("dl-cell-drawn", "data"),
+          State("editor", "value"), Input(VIEW, "data"), Input("dl-kind", "value"),
+          State("dl-cell-drawn", "data"), prevent_initial_call=True)
+@drawn.view
 def cell_options(text, _view, _kind):
     """The deck's real-world cells (a cell inside a universe has its universe's
     coordinates), the graveyard (importance 0) left out."""

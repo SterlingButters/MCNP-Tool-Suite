@@ -38,7 +38,7 @@ from .. import jobs
 from ..source import arbitrary as ss
 from ..source import equations, generic, joint, rng
 from ..ui import help as H
-from ..ui import themes, widgets
+from ..ui import drawn, themes, widgets
 from ..ui.widgets import GRAPH_CONFIG, HIDE, num, row, segmented, table, text_input
 
 VIEW = "view-Sources"            # the Sources tab's view (app.py)
@@ -246,6 +246,7 @@ def section():
         html.Div(id="ss-order-note", className="muted status-line"),
         dcc.Store(id="ss-vars", data=model),
         dcc.Store(id="ss-drawn", data=False),     # the cards are drawn when the tab opens
+        dcc.Store(id="ss-preview-of"),            # what the preview was drawn from (digest)
         html.Div([
             row("Particle", dcc.Dropdown(id="ss-par", value="n", clearable=False,
                                          searchable=False, className="grow",
@@ -443,7 +444,7 @@ def structure(_a, _t, _r, _d, _view, model, drawn):
         if drawn:
             raise PreventUpdate
         return ([card(r) for r in model if r.get("fixed")],
-                [card(r) for r in model if not r.get("fixed")], model, True)
+                [card(r) for r in model if not r.get("fixed")], model, True)  # (their plots, chips)
     if t == "ss-reset":
         model = start_model()
     elif t in ("ss-add", "ss-add-table"):
@@ -614,15 +615,29 @@ FORM = [Input("ss-vars", "data"), Input("ss-par", "value"), Input("ss-seed", "va
           Output("ss-plot", "style"), Output("ss-order-note", "children"),
           Output({"type": "ssv-spark", "k": ALL}, "children"),
           Output({"type": "ssv-msg", "k": ALL}, "children"),
+          Output("ss-preview-of", "data"),
           *FORM, Input(VIEW, "data"), State("editor", "value"),
           State("panel-tabs", "data"), State("ds-result", "data"),
-          State("editor-file", "data"), prevent_initial_call=True)
+          State("editor-file", "data"), State("ss-preview-of", "data"),
+          prevent_initial_call=True)
 def preview(model, par, seed, strength, rng_kind, rng_fn, bias, _view, text, tab, dx,
-            efile):
+            efile, was):
     """16 384 particles: the report, the plots, and each card's histogram and notes (when
-    the tab opens, and on every change)."""
+    the tab opens, and on every change of the source). The deck is only the spare surface
+    number of its records: an edit that leaves that (and the importances it is biased by)
+    as they were draws nothing again."""
     if tab != "Sources":
         raise PreventUpdate
+    of = drawn.digest([model, par, seed, strength, rng_kind, rng_fn, bias,
+                       ss.dummy_surface(text) if text else None,
+                       dx if bias else None, (efile or {}).get("path")])
+    if ctx.triggered_id == VIEW and of == was:
+        raise PreventUpdate
+    return (*_preview(model, par, seed, strength, rng_kind, rng_fn, bias, text, dx, efile),
+            of)
+
+
+def _preview(model, par, seed, strength, rng_kind, rng_fn, bias, text, dx, efile):
     keys = [o["id"]["k"] for o in ctx.outputs_list[4]]
     names = {}
     for r in model or []:

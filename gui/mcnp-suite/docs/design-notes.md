@@ -1152,6 +1152,13 @@ of it for a 90-line deck.
   they belong to the table's grid, not the sticky header cells, and the rows show
   through the header's lines). One rule per selector (DataTable keeps a selector's
   last rule). A ticked row is redrawn as a new element (a test clicks, not `check()`).
+- **Sources**: the arbitrary-source preview (16,384 particles, 37 KB) re-sampled at
+  every deck edit, though the deck is only its records' spare surface number: it keeps
+  a digest of what it was drawn from (`ss-preview-of`) and an edit that leaves that as
+  it was draws nothing. The default u, v equations are written as the equation boxes
+  write them (`w^2`, not `w^{2}`): the boxes rewrote them as they mounted, which changed
+  the model and drew the preview again. The Cell picker's options (58 KB) are a
+  `drawn.view`. Per edit on the big deck: 0.87 s settled, the 37 KB + 58 KB gone.
 - **The Boundaries table** compares with what the page holds (its data and ticks are
   State already): equal, nothing is sent, so its buttons' callback isn't set off per
   edit.

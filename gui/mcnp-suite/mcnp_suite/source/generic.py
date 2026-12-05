@@ -78,8 +78,8 @@ def _row(name, kind="independent", dist="discrete", values=("0",), pdf="1", lo="
 # an isotropic 1 MeV point source at the origin: w uniform on −1 … 1, φ uniform on 0 … 2π
 DEFAULTS = [
     _row("x", fixed=True), _row("y", fixed=True), _row("z", fixed=True),
-    _row("u", "dependent", expr=r"\sqrt{1-w^{2}}\cos\left(\phi\right)", fixed=True),
-    _row("v", "dependent", expr=r"\sqrt{1-w^{2}}\sin\left(\phi\right)", fixed=True),
+    _row("u", "dependent", expr=r"\sqrt{1-w^2}\cos\left(\phi\right)", fixed=True),
+    _row("v", "dependent", expr=r"\sqrt{1-w^2}\sin\left(\phi\right)", fixed=True),
     _row("w", dist="pdf", pdf="1", lo="-1", hi="1", fixed=True),
     _row("E", values=("1",), fixed=True), _row("t", fixed=True),
     _row("wgt", values=("1",), fixed=True),
