@@ -13,13 +13,26 @@ with what that view sent last (a digest per output, kept in the browser in the v
 
 ``force`` sends everything (a refused edit puts the table back as the deck has it, even
 where that equals what was drawn before the user typed over it).
+
+``view`` does the same for a callback as it stands: its last output the digests, its last
+argument them (State); ``always`` names outputs sent every time.
+
+    @callback(*outputs, Output("x-drawn", "data"), ..., State("x-drawn", "data"))
+    @drawn.view
+    def draw(...):
+        return a, b
+
+A table the user types in, drawn by such a view, is reset by its edit's callback writing
+``[]`` to the digests (``Output("x-drawn", "data", allow_duplicate=True)``): the next
+redraw sends everything, so a refused edit doesn't stay on screen.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 
-from dash import dcc, no_update
+from dash import ctx, dcc, no_update
 
 
 def store(id: str):
@@ -52,3 +65,32 @@ def changed(values, last, force: bool = False) -> list:
         out.append(v if force or d != d0 else no_update)
         now.append(d)
     return [*out, no_update if now == last else now]
+
+
+def _named(spec, names) -> bool:
+    prop = spec.get("property")
+    return prop in names or f"{spec.get('id')}.{prop}" in names
+
+
+def view(*always):
+    """Wrap a view (under ``@callback``) to send only what changed. ``@drawn.view`` looks at
+    every output; ``@drawn.view("value")`` sends those always (by property, or output:
+    "x.value"): an input's value the user may have changed since it was drawn."""
+    if len(always) == 1 and callable(always[0]):
+        return _view(always[0], set())
+    return lambda fn: _view(fn, set(always))
+
+
+def _view(fn, always):
+    @functools.wraps(fn)
+    def wrapper(*args):
+        *args, last = args
+        out = fn(*args)
+        specs = ctx.outputs_list[:-1]
+        values = [out] if len(specs) == 1 else list(out)
+        res = changed(values, last)
+        for i, spec in enumerate(specs):
+            if always and _named(spec, always):
+                res[i] = values[i]
+        return res
+    return wrapper

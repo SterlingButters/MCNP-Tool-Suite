@@ -8,7 +8,7 @@ from dash import Input, Output, State, callback, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from ..deck import refs
-from ..ui import widgets
+from ..ui import drawn, widgets
 from ..ui.widgets import HIDE, num
 from .parameterization import deck_model
 
@@ -39,7 +39,7 @@ def section():
             html.Button("Precedents", id="ref-prec", title="what it is built from"),
         ], className="row"),
         html.Div(id="ref-tree", className="ref-tree"),
-        dcc.Store(id="ref-mode"),
+        dcc.Store(id="ref-mode"), drawn.store("ref-id-drawn"),
         html.Div("Renumber", className="subhead"),
         html.Div([
             dcc.RadioItems(id="ref-how", value="one", inline=True, className="segmented",
@@ -96,8 +96,12 @@ def _summary(kind, m):
 
 
 @callback(Output("ref-id", "options"), Output("ref-id", "value"),
+          Output("ref-id-drawn", "data"),
           State("editor", "value"), State("study-preview", "value"), Input("ref-kind", "value"),
-          State("ref-id", "value"), Input(VIEW, "data"), prevent_initial_call=True)
+          State("ref-id", "value"), Input(VIEW, "data"),
+          State("ref-id-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view("value")
 def options(text_, preview_, kind, value, _view):
     """The cells or surfaces the deck defines, to pick from."""
     model = deck_model(text_, preview_)

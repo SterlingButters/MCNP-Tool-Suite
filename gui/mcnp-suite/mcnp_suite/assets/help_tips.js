@@ -19,22 +19,31 @@
     for (let i = 0; i < ks.length; i++) if (TIPS[ks[i]]) return TIPS[ks[i]];
     return null;
   }
-  function apply() {
+  function tip(el) {
+    if (el.hasAttribute("title") || el.dataset.tipHeld !== undefined) return;
+    const t = tipFor(el.id);
+    if (t) el.setAttribute("title", t);
+  }
+  function apply(root) {
     if (!TIPS) return;
-    document.querySelectorAll("[id]").forEach(function (el) {
-      if (el.hasAttribute("title") || el.dataset.tipHeld !== undefined) return;
-      const t = tipFor(el.id);
-      if (t) el.setAttribute("title", t);
+    if (root.id) tip(root);
+    root.querySelectorAll("[id]").forEach(tip);
+  }
+  // only what was added since (the whole page once, at the start)
+  let added = [];
+  function soon(records) {
+    const first = !added.length;
+    records.forEach(function (r) {
+      r.addedNodes.forEach(function (n) { if (n.nodeType === 1) added.push(n); });
+    });
+    if (!first || !added.length) return;
+    requestAnimationFrame(function () {
+      const roots = added; added = [];
+      roots.forEach(function (n) { if (n.isConnected) apply(n); });
     });
   }
-  let pending = false;
-  function soon() {
-    if (pending) return;
-    pending = true;
-    requestAnimationFrame(function () { pending = false; apply(); });
-  }
   fetch("/_suite/help.json").then(function (r) { return r.json(); }).then(function (t) {
-    TIPS = t; apply();
+    TIPS = t; apply(document.documentElement);
     new MutationObserver(soon).observe(document.documentElement, {childList: true, subtree: true});
   }).catch(function () {});
 })();

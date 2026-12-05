@@ -1094,6 +1094,47 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
   the module's API (`decay.atoms_from`, `decay.write_source`, `axial.set_swaps` — hand
   swaps are still honoured —, `reactor.remove_tallies`, `rssa.track_size`).
 
+## What an edit costs the browser (2026-12-05)
+
+Measured on a 1,000-cell deck (`MCNP_SUITE_PROFILE` for the server, Chrome's profiler
+and a count of the store's dispatches for the browser): the server answers an edit's
+callbacks in well under a second; the browser took 2–3 s to settle, and the same 1.3 s
+of it for a 90-line deck.
+
+- **Where it went**: Dash's renderer keeps the page in a Redux store; each callback makes
+  some ten changes to it (asked for, prioritized, sent, answered, its outputs' loading
+  state on and off), an edit's ~25 callbacks some 300–430. At each change every component
+  on the page (~2,600: every tab is in the layout) runs its selector. Adding 2,600 empty
+  components to the page doubled the time, so it is that, not the deck.
+- **One redraw per burst** (`assets/batch_render.js`): the store is caught as the
+  renderer sets `window.store`, and the components' subscription (react-redux's, the one
+  made after the renderer's own) is told once per task instead of once per change. The
+  renderer's observers still run at each change; a user's input event still reaches the
+  components at once (a controlled input must not lag a key). The store's dispatches cost
+  2.4 s → 0.24 s per edit on the big deck; Materials settles in ~1.1 s (was 3.3).
+- **Views send only what changed**, beyond Tallies: `@drawn.view` wraps a callback whose
+  last output and argument are its digests (`drawn.store`). The Materials views (cell
+  assignments: two 146 KB payloads per edit before; the material list, MT, nuclides, the
+  library, BURN and ACT, banner, counts), Geometry's volumes (92 KB), areas, the
+  reference picker's and the transform target's options and the transform preview.
+  Inputs' values the user may have changed since are sent always where a stale one would
+  stay (`@drawn.view("value")`); a refused edit in a table resets its view's digests so
+  the next redraw puts the deck's values back. Unchanged controls no longer echo into
+  their writers (BURN, ACT, MT each fired a callback per edit to find nothing to write).
+- Kept digests in the browser, not on the server: the digests come back with the outputs
+  in one response, so they always describe what the page applied — a server-side record
+  of what was sent goes wrong when Dash drops an older response for a newer request.
+- **Page scripts** that dress new elements (tooltips, folded sections) look only at the
+  added nodes, not every element with an id at every change.
+- **Stale tests** brought up to date: `test_ksrc_points` assumed the KCODE block opens by
+  itself (the Sources tab's blocks start closed since the Materials/RSSA pass);
+  `test_material_library_into_deck` sized the row ticks by the row (they are the uniform
+  20 px checkbox now); `test_deck_material_view` looked for the old explorer's heading
+  (the Data tab's first view is Cross sections now).
+- **The Boundaries table** compares with what the page holds (its data and ticks are
+  State already): equal, nothing is sent, so its buttons' callback isn't set off per
+  edit.
+
 ## Eleven small things, and ACT in Materials (2026-12-05)
 
 - **Assignment banner** (`materials_cells.banner`): `position: sticky; bottom` inside the

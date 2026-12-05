@@ -1,3 +1,17 @@
+/* What a change of the page added (the elements), and the matches in and under them:
+   each pass looks only at what is new, not the whole page. */
+function added(recs) {
+  const out = [];
+  recs.forEach(function (r) { r.addedNodes.forEach(function (n) { if (n.nodeType === 1) out.push(n); }); });
+  return out;
+}
+function within(roots, sel, f) {
+  roots.forEach(function (root) {
+    if (root.matches && root.matches(sel)) f(root);
+    root.querySelectorAll(sel).forEach(f);
+  });
+}
+
 /* Sections fold: a click on a section's title opens or closes it (<details>), and the
    state is remembered in this browser (localStorage, per tab and section) and put back
    whenever the section is drawn again. */
@@ -10,9 +24,9 @@
     const h = d.querySelector(":scope > summary h3");
     return (panel ? panel.id : "") + "/" + (d.id || (h ? h.textContent.trim() : ""));
   }
-  function apply(root) {
+  function apply(roots) {
     const s = load();
-    (root.querySelectorAll ? root : document).querySelectorAll("details.section").forEach(function (d) {
+    within(roots, "details.section", function (d) {
       if (d.dataset.secInit) return;
       d.dataset.secInit = "1";
       const k = key(d);
@@ -25,9 +39,9 @@
     if (!d.dataset.secInit) return;
     const s = load(); s[key(d)] = d.open; save(s);
   }, true);
-  new MutationObserver(function () { apply(document); })
+  new MutationObserver(function (recs) { const r = added(recs); if (r.length) apply(r); })
     .observe(document.documentElement, {childList: true, subtree: true});
-  document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  document.addEventListener("DOMContentLoaded", function () { apply([document]); });
 })();
 
 /* Card blocks (<details class="card-block">) are drawn again whenever their tab's cards
@@ -39,8 +53,8 @@
     const h = d.querySelector(":scope > summary .card-head");
     return (panel ? panel.id : "") + "/" + (h ? h.textContent.trim() : "");
   }
-  function apply() {
-    document.querySelectorAll("details.card-block").forEach(function (d) {
+  function apply(roots) {
+    within(roots, "details.card-block", function (d) {
       if (d.dataset.cardInit) return;
       d.dataset.cardInit = "1";
       const k = key(d);
@@ -53,5 +67,6 @@
     const d = s.parentElement;
     setTimeout(function () { state[key(d)] = d.open; }, 0);
   }, true);
-  new MutationObserver(apply).observe(document.documentElement, {childList: true, subtree: true});
+  new MutationObserver(function (recs) { const r = added(recs); if (r.length) apply(r); })
+    .observe(document.documentElement, {childList: true, subtree: true});
 })();

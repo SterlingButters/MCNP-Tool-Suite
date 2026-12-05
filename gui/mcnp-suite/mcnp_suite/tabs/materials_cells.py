@@ -17,7 +17,7 @@ from dash import Input, Output, State, callback, clientside_callback, ctx, dcc, 
 from dash.exceptions import PreventUpdate
 
 from .. import deck
-from ..ui import widgets
+from ..ui import drawn, widgets
 from ..ui.widgets import HIDE, SHOW, table
 from .parameterization import deck_model
 
@@ -263,6 +263,8 @@ def section():
         html.Div(id="ca-msg", className="muted status-line"),
         dcc.Store(id="ca-rows"),
         dcc.Store(id="ca-table-ddf"),        # the filter row's menus (assets/tables.js)
+        *[drawn.store(i) for i in ("ca-rows-drawn", "ca-show-drawn", "ca-banner-drawn",
+                                   "ca-count-drawn")],
         id="ca-section")
 
 
@@ -274,9 +276,12 @@ def banner():
 
 
 @callback(Output("ca-banner", "children"), Output("ca-banner", "style"),
+          Output("ca-banner-drawn", "data"),
           Input("mat-select", "data"), Input("ca-table", "selected_row_ids"),
           State("editor", "value"), State("study-preview", "value"), Input(VIEW, "data"),
+          State("ca-banner-drawn", "data"),
           prevent_initial_call=True)
+@drawn.view
 def banner_text(mat_id, ids, text_, preview_, _view):
     """"M3 · fuel selected for assignment … to cells 1, 2, 5"."""
     from .materials import material_name
@@ -302,8 +307,11 @@ clientside_callback(
 
 # ============================================================================ callbacks
 @callback(Output("ca-rows", "data"), Output("ca-table-ddf", "data"),
+          Output("ca-rows-drawn", "data"),
           State("editor", "value"), State("panel-tabs", "data"), Input(VIEW, "data"),
+          State("ca-rows-drawn", "data"),
           prevent_initial_call=True)
+@drawn.view
 def rows(text, tab, _view):
     """The deck's cells (material, density, universe, surfaces), and the choices of the
     filter row's menus."""
@@ -325,8 +333,11 @@ def rows(text, tab, _view):
     return r, menus
 
 
-@callback(Output("ca-table", "data"), Input("ca-rows", "data"),
-          Input("ca-table", "filter_query"), prevent_initial_call=True)
+@callback(Output("ca-table", "data"), Output("ca-show-drawn", "data"),
+          Input("ca-rows", "data"),
+          Input("ca-table", "filter_query"), State("ca-show-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view
 def show(rows_, query):
     """The cells the filter row lets through (filled cells never: they hold no
     material)."""
@@ -361,10 +372,13 @@ def _cell_list(ids) -> str:
 
 @callback(Output("ca-count", "children"), Output("ca-go", "disabled"),
           Output("ca-void", "disabled"),
+          Output("ca-count-drawn", "data"),
           Input("ca-table", "selected_row_ids"), Input("ca-table", "data"),
           Input("mat-select", "data"), State("editor", "value"), State("study-preview", "value"),
           State("ca-rows", "data"), Input(VIEW, "data"),
+          State("ca-count-drawn", "data"),
           prevent_initial_call=True)
+@drawn.view
 def status(ids, shown, mat_id, text_, preview_, rows_, _view):
     """What assigning the picked material to the selected cells would do."""
     from .materials import material_name
@@ -395,22 +409,24 @@ def density(mat_id, text_, preview_):
 @callback(Output("card-edit", "data", allow_duplicate=True),
           Output("ca-msg", "children", allow_duplicate=True),
           Output("ca-rows", "data", allow_duplicate=True),
+          Output("ca-show-drawn", "data", allow_duplicate=True),
           Input("ca-table", "data_timestamp"),
           State("ca-table", "data"), State("ca-table", "data_previous"),
           State("editor", "value"), prevent_initial_call=True)
 def comment(_ts, data, previous, text):
-    """A Comment edited in place: the cell card's $ comment."""
+    """A Comment edited in place: the cell card's $ comment (refused: the table drawn again
+    as the deck has it)."""
     for row, old in zip(data or [], previous or []):
         if row.get("id") == old.get("id") and row.get("comment") != old.get("comment"):
             try:
                 new = deck.set_card_comment(text or "", "cells", int(row["id"]),
                                             row.get("comment") or "")
             except ValueError as e:                 # (the table shows the deck again)
-                return no_update, html.Span(f"✕ {e}", className="err"), cell_rows(text)
+                return no_update, html.Span(f"✕ {e}", className="err"), cell_rows(text), []
             what = (row.get("comment") or "").strip()
             msg = (f"Cell {row['id']}: $ {what}" if what
                    else f"Cell {row['id']}: comment removed")
-            return {"text": new, "message": msg}, msg, no_update
+            return {"text": new, "message": msg}, msg, no_update, no_update
     raise PreventUpdate
 
 

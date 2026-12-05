@@ -13,7 +13,7 @@ from dash import Input, Output, State, callback, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from ..geometry import transforms as T
-from ..ui import plots, widgets
+from ..ui import drawn, plots, widgets
 from ..ui.widgets import GRAPH_CONFIG, HIDE
 
 VIEW = "view-Geometry"
@@ -77,7 +77,7 @@ def section():
                               "the original left where it is"),
         ], className="row top-gap"),
         html.Div(id="tr-msg", className="status-line"),
-        dcc.Store(id="tr-loaded"),
+        dcc.Store(id="tr-loaded"), drawn.store("tr-target-drawn"), drawn.store("tr-preview-drawn"),
         id="tr-section")
 
 
@@ -102,8 +102,11 @@ def _users(rec) -> str:
 
 
 @callback(Output("tr-target", "options"), Output("tr-target", "value"),
+          Output("tr-target-drawn", "data"),
           Input(VIEW, "data"), Input("tr-what", "value"), State("editor", "value"),
-          State("tr-target", "value"), prevent_initial_call=True)
+          State("tr-target", "value"), State("tr-target-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view("value")
 def targets(_view, what, text, current):
     """The deck's cells (moved ones marked) or its TR cards and a new one."""
     r = T.read(text or "")
@@ -316,8 +319,12 @@ def card_line(kind, num, d, Q, u=None) -> str:
 @callback(Output("tr-matrix", "children"), Output("tr-view", "figure"),
           Output("tr-card", "children"), Output("tr-apply", "disabled"),
           Output("tr-copy", "disabled"), Output("tr-copy", "style"),
+          Output("tr-preview-drawn", "data"),
           *[Input(i, "value") for i in MOVES + ANGLES], Input("tr-target", "value"),
-          Input(VIEW, "data"), State("editor", "value"), prevent_initial_call=True)
+          Input(VIEW, "data"), State("editor", "value"),
+          State("tr-preview-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view
 def preview(dx, dy, dz, ax, ay, az, target, _view, text):
     """The matrix, the axes and the card as the controls stand."""
     d, Q = controls(dx, dy, dz, ax, ay, az)

@@ -12,6 +12,7 @@ from ..materials import matdb
 from ..deck import cardio
 from ..nucdata import resolve, thermal, xsdir, xsview
 from ..nucdata.elements import symbol
+from ..ui import drawn
 from ..ui.widgets import HIDE, MISSING, SHOW, TABLE_STYLE, card_preview, section, table
 from . import materials_burn, materials_cells
 from .parameterization import deck_model
@@ -195,6 +196,8 @@ def panel():
         ),
         materials_cells.section(),
         materials_burn.section(),                 # (depletion last: it uses all of the above)
+        *[drawn.store(i) for i in ("mat-list-drawn", "mat-mt-drawn", "iso-drawn", "lib-drawn",
+                                   "lib-picked-drawn")],
         dcc.Store(id="xsdir-key"),                    # the loaded xsdir: {path, n}
         materials_cells.banner(),                 # (kept in view at the pane's bottom)
     ], id=f"panel-{TAB}", className="panel")
@@ -256,10 +259,13 @@ def material_name(m: dict) -> str:
 @callback(Output("mat-list", "data"), Output("mat-select", "data"),
           Output("mat-list", "selected_rows"), Output("mat-list", "selected_row_ids"),
           Output("mat-list", "style_data_conditional"), Output("mat-picked", "children"),
+          Output("mat-list-drawn", "data"),
           State("editor", "value"), State("study-preview", "value"),
           Input("mat-list", "selected_row_ids"),
           State("mat-select", "data"), State("mat-list", "data"), Input(VIEW, "data"),
+          State("mat-list-drawn", "data"),
           prevent_initial_call=True)
+@drawn.view("selected_rows", "selected_row_ids")
 def material_list(text_, preview_, ticked, current, before, _view):
     """The deck's materials; the one ticked is picked (the right half shows it, Cell
     assignments gives it to cells). Keeps the pick; a material that just appeared (Add,
@@ -286,20 +292,22 @@ def material_list(text_, preview_, ticked, current, before, _view):
 
 
 @callback(Output("card-edit", "data", allow_duplicate=True),
+          Output("mat-list-drawn", "data", allow_duplicate=True),
           Input("mat-list", "data_timestamp"), State("mat-list", "data"),
           State("mat-list", "data_previous"), State("editor", "value"),
           prevent_initial_call=True)
 def rename(_ts, data, previous, text):
-    """A Name typed in the list: the M card's $ comment (empty: removed)."""
+    """A Name typed in the list: the M card's $ comment (empty: removed; refused: the list
+    drawn again in full at the next redraw)."""
     for row, old in zip(data or [], previous or []):
         if row.get("id") == old.get("id") and row.get("label") != old.get("label"):
             name = (row.get("label") or "").strip()
             try:
                 new = deck.set_card_comment(text or "", "materials", int(row["id"]), name)
             except ValueError as e:
-                return {"text": text, "message": f"✕ {e}"}
+                return {"text": text, "message": f"✕ {e}"}, []
             return {"text": new, "message": (f"M{row['id']}: $ {name}" if name
-                                              else f"M{row['id']}: name removed")}
+                                              else f"M{row['id']}: name removed")}, no_update
     raise PreventUpdate
 
 
@@ -317,8 +325,12 @@ def _zas(m: dict) -> list:
 
 @callback(Output("mat-mt", "options"), Output("mat-mt", "value"),
           Output("mat-mt-note", "children"), Output("mat-mt-block", "style"),
+          Output("mat-mt-drawn", "data"),
           State("editor", "value"), State("study-preview", "value"),
-          Input("mat-select", "data"), Input("xsdir-key", "data"), Input(VIEW, "data"), prevent_initial_call=True)
+          Input("mat-select", "data"), Input("xsdir-key", "data"), Input(VIEW, "data"),
+          State("mat-mt-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view
 def thermal_tables(text_, preview_, mat_id, key, _view):
     """The picked material's MT card, and the thermal tables that could go on it (those
     fitting its composition first, marked)."""
@@ -383,9 +395,12 @@ def _lib_option(lib: str, xs: xsdir.Xsdir, za) -> dict:
     Output("iso-table", "dropdown_data"), Output("iso-table", "tooltip_data"),
     Output("xs-libs", "data"), Output("xs-libs", "dropdown_data"), Output("xs-libs-block", "style"),
     Output("iso-block", "style"), Output("mat-meta", "children"), Output("mat-hint", "children"),
+    Output("iso-drawn", "data"),
     State("editor", "value"), State("study-preview", "value"),
     Input("mat-select", "data"), Input("xsdir-key", "data"), Input(VIEW, "data"),
-    prevent_initial_call=True)
+    State("iso-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view
 def render_material(text_, preview_, mat_id, key, _view):
     """The picked deck material's nuclides, each with the table MCNP loads and the choices, and
     its library keywords."""
@@ -626,6 +641,7 @@ def library_edit(trig, cell, sel, version, list_data, list_prev, data, previous,
               Output("lib-notes", "children"), Output("lib-card", "children"),
               Output("lib-about", "children"), Output("lib-about-box", "style"),
               Output("lib-list", "style_data_conditional"),
+              Output("lib-drawn", "data"),
               Input("lib-list", "active_cell"), Input("lib-list", "data_timestamp"),
               Input("lib-dup", "n_clicks"), Input("lib-del", "n_clicks"),
               Input("lib-comp", "data_timestamp"), State("editor", "value"),
@@ -634,7 +650,9 @@ def library_edit(trig, cell, sel, version, list_data, list_prev, data, previous,
               State("lib-list", "data"), State("lib-list", "data_previous"),
               State("lib-comp", "data"), State("lib-comp", "data_previous"),
               State("lib-list", "selected_row_ids"), Input(VIEW, "data"),
-              prevent_initial_call=True)
+              State("lib-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view("lib-version.data", "lib-comp.data")   # (an edit there: as rescaled)
 def material_library(cell, _list_ts, _dup, _del, _ts, text_, preview_, sel, version, list_data,
                      list_prev, data, previous, ticked, _view):
     """Edits and the right-hand view in one callback (the material shown is both shown and
@@ -727,9 +745,12 @@ def keep_ticks(data, ids):
 @callback(Output("lib-picked", "children"), Output("lib-dup", "disabled"),
           Output("lib-del", "disabled"), Output("lib-select", "disabled"),
           Output("lib-select", "children"),
+          Output("lib-picked-drawn", "data"),
           Input("lib-list", "selected_row_ids"), Input("lib-version", "data"),
           State("editor", "value"), State("study-preview", "value"), Input(VIEW, "data"),
+          State("lib-picked-drawn", "data"),
           prevent_initial_call=True)
+@drawn.view
 def ticked(ids, _version, text_, preview_, _view):
     """What the buttons under the library would act on: the ticked materials."""
     items = [x for x in (matdb.get(i) for i in ids or []) if x]

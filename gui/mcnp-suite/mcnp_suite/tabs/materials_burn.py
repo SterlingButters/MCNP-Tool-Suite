@@ -17,7 +17,7 @@ from ..deck import cardio, syntax
 from ..deck import model as dmodel
 from ..materials import act as A
 from ..materials import burn as B
-from ..ui import widgets
+from ..ui import drawn, widgets
 from ..ui.widgets import card_preview, num, table
 
 VIEW = "view-Materials"
@@ -52,7 +52,7 @@ def section():
         html.Div("Burnup with CINDER90 between KCODE steps (needs CINDER.dat with the nuclear "
                  "data). Pick the materials, the steps and the power; the BURN card follows.",
                  className="hint"),
-        html.Div(id="burn-notes", className="status-line"),
+        html.Div(id="burn-notes", className="status-line"), drawn.store("burn-drawn"),
         html.Div([
             html.Div([
                 html.Div("Materials", className="subhead"),
@@ -122,7 +122,7 @@ def act_block(opt, drop):
                  "delay_library_v5.dat (and cindergl.dat lines for gammas). Delayed gammas "
                  "only in fixed-source problems. MCNP's defaults until a control is set.",
                  className="hint"),
-        html.Div(id="act-notes", className="status-line"),
+        html.Div(id="act-notes", className="status-line"), drawn.store("act-drawn"),
         html.Div([html.Span("From fission", className="field-label act-lab"),
                   chips("act-fission")], className="row"),
         html.Div([html.Span("From other reactions", className="field-label act-lab"),
@@ -179,7 +179,11 @@ def _rows(text: str, card):
 @callback(Output("burn-mats", "data"), Output("burn-steps", "data"),
           *[Output(i, "value") for i in OPTION_IDS], Output("burn-notes", "children"),
           Output("burn-card", "children"),
-          Input(VIEW, "data"), State("editor", "value"), prevent_initial_call=True)
+          Output("burn-drawn", "data"),
+          Input(VIEW, "data"), State("editor", "value"),
+          State("burn-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view
 def load(_view, text):
     """The deck's BURN card in the controls."""
     card = B.read(text)
@@ -260,7 +264,11 @@ def _bin_rows(card, key):
 @callback(*[Output(i, "value") for i in ACT_IDS], Output("act-dneb", "data"),
           Output("act-dgeb", "data"), Output("act-notes", "children"),
           Output("act-card", "children"),
-          Input(VIEW, "data"), State("editor", "value"), prevent_initial_call=True)
+          Output("act-drawn", "data"),
+          Input(VIEW, "data"), State("editor", "value"),
+          State("act-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view
 def act_load(_view, text):
     """The deck's ACT card in the controls (MCNP's defaults when it has none)."""
     card = A.read(text)

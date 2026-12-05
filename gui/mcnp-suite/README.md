@@ -1459,8 +1459,10 @@ as few callbacks as possible:
 - the editor reports its text after a 500 ms pause (`ui/editor.DEBOUNCE_MS`), and
   everything an edit changes outside the open tab — the deck's revision, its name (●), the
   study's cases, a renumbered tally's modifiers — is one callback (`app.deck_changed`);
-- a view sends only what changed (`ui/drawn.changed`: a digest per output, kept in the
-  browser): a redraw that changes nothing re-renders nothing and sets off nothing chained.
+- a view sends only what changed (`ui/drawn.changed`, or `@drawn.view` on a callback: a
+  digest per output, kept in the browser): a redraw that changes nothing re-renders nothing
+  and sets off nothing chained (the Materials, Geometry and Tallies views; a table the
+  user types in is drawn again in full after a refused edit);
   The Tallies tab's tables (the slowest on a big deck: every library item checked against
   every tally) are kept by the model as they read it (`tallyrows.memo`);
 - a background job's poll declares only its progress: what a finished job made reaches
@@ -1468,7 +1470,15 @@ as few callbacks as possible:
   renderer recheck the whole app at every poll); it polls every 0.5 s, every 1.5 s after
   the first 3 s;
 - the plotter redraws after typing once the editor's keys have been quiet for a second
-  (`geo-edit`); a tab's edit redraws it at once.
+  (`geo-edit`); a tab's edit redraws it at once;
+- the components hear of the store's changes once per burst (`assets/batch_render.js`):
+  one edit makes some 300 changes to Dash's store (each callback asked for, sent,
+  answered, its loading state), and at each one every component on the page (~2,600)
+  checks whether it changed. The renderer's own bookkeeping still sees each change at
+  once; the components are told when the burst is over (the next task), and at once for a
+  user's own input (a key, a click). Half of what an edit cost the browser;
+- the page's scripts that dress new elements (`help_tips.js`, `sections.js`) look only at
+  what a change added, not the whole page.
 
 **The page starts with the open tab.** A hidden tab's views don't run at page load
 (`prevent_initial_call`): they run when the tab first opens. Callbacks whose first result

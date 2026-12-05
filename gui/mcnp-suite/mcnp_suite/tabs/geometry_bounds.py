@@ -72,7 +72,10 @@ def rows(_view, show, text, old, picked):
     zero-importance cell, or with a boundary already), the picks kept by number."""
     data = _rows(text, show)
     keep = {(old or [])[i]["id"] for i in (picked or []) if i < len(old or [])}
-    return data, [k for k, r in enumerate(data) if r["id"] in keep]
+    sel = [k for k, r in enumerate(data) if r["id"] in keep]
+    if data == old and sel == (picked or []):
+        raise PreventUpdate                     # (as the page has them: nothing re-renders)
+    return data if data != old else no_update, sel if sel != (picked or []) else no_update
 
 
 @callback(*[Output(bid, "disabled") for bid, *_ in BUTTONS],

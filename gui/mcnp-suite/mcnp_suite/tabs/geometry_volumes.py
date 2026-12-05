@@ -14,7 +14,7 @@ from dash.exceptions import PreventUpdate
 
 from ..deck import syntax
 from ..geometry import volumes as V
-from ..ui import widgets
+from ..ui import drawn, widgets
 from ..ui.widgets import num, table
 
 VIEW = "view-Geometry"
@@ -61,7 +61,7 @@ def section():
             table("area-table", AREA_COLUMNS, editable=True, compact=True, page_action="none",
                   style_table={"maxHeight": "260px"}),
         ])], className="fill top-gap", id="area-block"),
-        dcc.Store(id="vol-est"),
+        dcc.Store(id="vol-est"), drawn.store("vol-drawn"), drawn.store("area-drawn"),
         id="vol-section")
 
 
@@ -133,7 +133,11 @@ def _box(est) -> str:
 
 
 @callback(Output("vol-table", "data"), Output("vol-note", "children"),
-          Input(VIEW, "data"), Input("vol-est", "data"), State("editor", "value"), prevent_initial_call=True)
+          Output("vol-drawn", "data"),
+          Input(VIEW, "data"), Input("vol-est", "data"), State("editor", "value"),
+          State("vol-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view
 def vol_rows(_view, est, text):
     """The cells' VOL and the estimate beside it."""
     return rows(text, est)
@@ -161,12 +165,14 @@ def vol_use_ready(picked, data):
 
 
 @callback(Output("card-edit", "data", allow_duplicate=True),
+          Output("vol-drawn", "data", allow_duplicate=True),
           Input("vol-table", "data_timestamp"), Input("vol-use", "n_clicks"),
           State("vol-table", "data"), State("vol-table", "data_previous"),
           State("vol-table", "selected_rows"), State("vol-est", "data"),
           State("editor", "value"), prevent_initial_call=True)
 def vol_write(_ts, _use, data, previous, picked, est, text):
-    """A VOL typed in the table, or the estimates of the ticked cells, into the deck."""
+    """A VOL typed in the table, or the estimates of the ticked cells, into the deck (a
+    refused one: the table is drawn again in full at the next redraw)."""
     if ctx.triggered_id == "vol-use":
         cells = {int(k): v for k, v in (est or {}).get("cells", {}).items()}
         if not est or est.get("key") != geometry_key(text):
@@ -185,13 +191,13 @@ def vol_write(_ts, _use, data, previous, picked, est, text):
             raise PreventUpdate
         bad = [v for v in values.values() if v and not _number(v)]
         if bad:
-            return {"text": text, "message": f"✕ VOL must be a number, not {bad[0]!r}"}
+            return {"text": text, "message": f"✕ VOL must be a number, not {bad[0]!r}"}, []
         msg = "; ".join(f"cell {k}: VOL {v}" if v else f"cell {k}: VOL removed"
                         for k, v in values.items())
     out = V.set_vol(text or "", values)
     if out == text:
         raise PreventUpdate
-    return {"text": out, "message": msg}
+    return {"text": out, "message": msg}, no_update
 
 
 def _number(v: str) -> bool:
@@ -201,7 +207,11 @@ def _number(v: str) -> bool:
         return False
 
 
-@callback(Output("area-table", "data"), Input(VIEW, "data"), State("editor", "value"), prevent_initial_call=True)
+@callback(Output("area-table", "data"), Output("area-drawn", "data"),
+          Input(VIEW, "data"), State("editor", "value"),
+          State("area-drawn", "data"),
+          prevent_initial_call=True)
+@drawn.view
 def area_rows(_view, text):
     lines = (text or "").replace("\r\n", "\n").split("\n")
     areas = V.read_area(text or "")
@@ -210,11 +220,13 @@ def area_rows(_view, text):
 
 
 @callback(Output("card-edit", "data", allow_duplicate=True),
+          Output("area-drawn", "data", allow_duplicate=True),
           Input("area-table", "data_timestamp"), State("area-table", "data"),
           State("area-table", "data_previous"), State("editor", "value"),
           prevent_initial_call=True)
 def area_write(_ts, data, previous, text):
-    """An AREA typed in the table: the AREA card rewritten."""
+    """An AREA typed in the table: the AREA card rewritten (refused: the table drawn again
+    in full at the next redraw)."""
     before = {r["id"]: str(r["area"] or "") for r in previous or []}
     values = {r["id"]: str(r["area"] or "").strip() for r in data or []
               if r["id"] in before and str(r["area"] or "").strip() != before[r["id"]]}
@@ -222,9 +234,9 @@ def area_write(_ts, data, previous, text):
         raise PreventUpdate
     bad = [v for v in values.values() if v and not _number(v)]
     if bad:
-        return {"text": text, "message": f"✕ AREA must be a number, not {bad[0]!r}"}
+        return {"text": text, "message": f"✕ AREA must be a number, not {bad[0]!r}"}, []
     out = V.set_area(text or "", values)
     if out == text:
         raise PreventUpdate
     return {"text": out, "message": "; ".join(
-        f"surface {k}: AREA {v}" if v else f"surface {k}: AREA removed" for k, v in values.items())}
+        f"surface {k}: AREA {v}" if v else f"surface {k}: AREA removed" for k, v in values.items())}, no_update

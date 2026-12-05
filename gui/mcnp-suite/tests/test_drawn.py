@@ -50,3 +50,21 @@ def test_tally_tables_with_an_xsdir_key_are_kept(monkeypatch):
     out = tally_assign._draw(tally_assign.ON_TALLIES, text, None, key, [[]] * 6,
                              [None] * 6, None, False)
     assert len(out) == 5 * 6 + 2 * 5 + 1
+
+
+def test_view_wraps_a_callback():
+    from dash._callback_context import context_value
+    from dash._utils import AttributeDict
+    outs = [{"id": "t", "property": "data"}, {"id": "v", "property": "value"},
+            {"id": "t-drawn", "property": "data"}]
+    f = drawn.view("value")(lambda a, b: (a, b))
+    token = context_value.set(AttributeDict(outputs_list=outs))
+    try:
+        first = f([1], "x", None)
+        assert first[:2] == [[1], "x"] and len(first[2]) == 2
+        again = f([1], "x", first[2])
+        assert again[0] is no_update and again[1] == "x"      # a value always goes
+        assert again[2] is no_update
+        assert drawn.view(lambda a: a)  # (bare: every output)
+    finally:
+        context_value.reset(token)

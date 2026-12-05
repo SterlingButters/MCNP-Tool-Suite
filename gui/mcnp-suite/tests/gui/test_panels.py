@@ -69,10 +69,11 @@ def test_material_library_into_deck(app):
     new = app.box("#nm-new")
     assert new["y"] > acts[0]["y"] + acts[0]["height"]
     assert new["width"] > 2.8 * acts[0]["width"]
-    # the row ticks are squares about 90 % of the row's height
+    # the row ticks are squares the size of every checkbox (--check), inside the row
     box = app.box("#lib-list td.dash-select-cell input")
     row_h = app.box("#lib-list td.dash-select-cell")["height"]
-    assert abs(box["width"] - box["height"]) < 0.5 and 0.8 < box["height"] / row_h < 0.95
+    assert abs(box["width"] - box["height"]) < 0.5 and abs(box["height"] - 20) < 1.5
+    assert box["height"] < row_h
     app.page.locator("#lib-select").click()
     app.settle_editor()
     text = app.editor_text()
@@ -192,7 +193,7 @@ def test_deck_material_view(app):
     cols = [c["id"] for c in app.prop("iso-table", "columns")]
     assert "wt_pct" in cols and app.prop("iso-table", "filter_action") == "native"
     app.tab("Data")
-    assert "Cross-section explorer" in app.page.locator("#xs-section h3").text_content()
+    assert app.prop("da-view-tab", "value") == "xs"            # its first view
 
 
 # ------------------------------------------------------------------ Modifiers / Responses

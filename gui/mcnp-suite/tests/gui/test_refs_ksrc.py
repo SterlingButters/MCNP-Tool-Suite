@@ -57,6 +57,9 @@ def test_ksrc_points(app):
     app.set_editor(LAT)
     app.tab("Source")
     assert app.prop("ks-mats", "value") == [1]
+    kcode = app.page.locator("details.card-block", has=app.page.locator(
+        ".card-head", has_text="KCODE"))
+    kcode.locator(":scope > summary").click()            # (the Sources tab's blocks start closed)
     f = app.page.locator("#ks-spacing")
     f.fill("0.1")
     f.press("Enter")
@@ -71,8 +74,6 @@ def test_ksrc_points(app):
     text = app.editor_text()
     assert text.count("$ 1 (u=1) < 3[") == 9 and "\nKSRC " in text
     # KSRC is inside the KCODE card's block (not a block of its own): shown, typed
-    kcode = app.page.locator("details.card-block", has=app.page.locator(
-        ".card-head", has_text="KCODE"))
     assert kcode.locator("#ks-card").count() == 1 and kcode.locator("#ks-go").count() == 1
     assert "● 9 points in the deck" in app.page.locator("#ks-card").inner_text()
     assert not app.page.locator("#cards-Sources .card-head", has_text="KSRC").count()
