@@ -23,14 +23,13 @@ import warnings
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 import numpy as np
 
 from . import decay
 
 POINTS = 160                       # output times (log-spaced) of the series
-QUANTITIES = ("activity", "atoms", "mass")
 
 
 @dataclass(frozen=True)

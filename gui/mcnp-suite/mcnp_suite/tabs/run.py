@@ -404,7 +404,7 @@ def keep_cmd(cmd):
           State("panel-tabs", "data"), State("run-active", "data"), Input(VIEW, "data"), prevent_initial_call=True)
 def plan_view(text, efile, ww_path, exe, what, where, cmd, _env, _kept, _sched, *rest):
     """The files a run needs and what Run will do (or why it can't)."""
-    vals, (tab, active, _view) = rest[:len(CFIELDS)], rest[len(CFIELDS):]
+    vals, (tab, active, _) = rest[:len(CFIELDS)], rest[len(CFIELDS):]
     if tab != "Run":
         raise PreventUpdate
     cfg = _cfg(dict(zip(CFIELDS, vals)))

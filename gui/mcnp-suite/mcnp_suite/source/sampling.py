@@ -180,7 +180,6 @@ class _T:
         if d.sb is not None:                          # SB table over SI bins
             m = len(self.edges) - 1
             mass = np.array([self.fn.mass(a, b) for a, b in zip(self.edges[:-1], self.edges[1:])])
-            self.kind_bins = "H"
             saved = self.kind
             self.kind = "H"
             q = self._probs(d.sb_opt, d.sb, m, "SB", var)
@@ -258,7 +257,6 @@ class Sampler:
         self.src, self.text = src, text
         self._model = model
         self._typed: Dict[int, _T] = {}
-        self._vols: Dict[int, float] = {}
         self.notes: List[str] = []
 
     # -- geometry ------------------------------------------------------------------

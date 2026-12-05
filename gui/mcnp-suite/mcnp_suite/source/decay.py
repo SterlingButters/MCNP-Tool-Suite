@@ -704,18 +704,6 @@ def n_for(comps: list[dict]) -> int:
     return 1 if len(comps) == 1 else 2 + len(comps)
 
 
-def energy_cards(em: dict[str, "Emission"], numbers, spectrum: str = "lines",
-                 binning: dict | None = None):
-    """``component_cards`` of the emissions ``em``, and [(label, rate)] per spectrum."""
-    comps = components(em, spectrum, binning)
-    kws, cards = component_cards(comps, numbers)
-    return kws, cards, [(c["label"], c["rate"]) for c in comps]
-
-
-def n_needed(em, spectrum="lines", binning=None) -> int:
-    return n_for(components(em, spectrum, binning))
-
-
 def write_components(text: str, comps: list[dict], note: list[str] | None = None,
                      wgt: bool = False) -> str:
     """The deck with its SDEF's particle and energy (PAR, ERG; WGT when ``wgt``) set to the

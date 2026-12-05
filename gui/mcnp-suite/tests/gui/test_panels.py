@@ -316,53 +316,44 @@ def test_source_cards_and_distributions(app):
     assert not re.search(r"^S[IP]1\s", app.editor_text(), re.M | re.I)
 
 
-def add_radionuclide(app, name):
-    """Filter the catalog table to ``name`` and tick its row (again: untick it)."""
-    f = app.page.locator('#dk-catalog th.dash-filter[data-dash-column="nuclide"] input[type=text]')
-    f.fill(name)
-    f.press("Enter")
-    app.page.wait_for_timeout(300)
-    app.page.locator('#dk-catalog tr').filter(
-        has=app.page.get_by_text(name, exact=True)).first.locator(
-        "td.dash-select-cell input").click()
-    app.wait_idle()
+def co60(app):
+    """1 Ci of a library material "co60" in the Bateman tab, the material made in the Data
+    tab the first time (Inventory › New material ›)."""
+    from test_newmat import _click_chart_centre, _snap
+    if app.side_title() != "Bateman":
+        app.tab("Bateman")
+    app.radio("dk-mode", "Library material")
+    if not any(o["label"].startswith("co60 ") for o in app.prop("dk-libmat", "options") or []):
+        app.page.locator("#dk-new-mat").click()
+        app.wait_idle()
+        assert app.side_title() == "Data" and app.prop("da-mode", "value") == "material"
+        _snap(app, 27, 33)
+        _click_chart_centre(app)
+        c = app.page.locator('#da-parts td[data-dash-column="f"]').nth(0)
+        c.dblclick()
+        app.page.keyboard.type("1")
+        app.page.keyboard.press("Enter")
+        app.wait_idle()
+        _fill(app, "da-name", "co60")
+        app.page.locator("#da-add").click()
+        app.wait_idle(600)
+        app.tab("Bateman")
+        app.radio("dk-mode", "Library material")
+    app.pick("dk-libmat", "co60")
+    _fill(app, "dk-mass", "1")
+    app.pick("dk-mass-unit", "Ci", exact=True)
+    app.wait_idle(600)
 
 
 def test_bateman_inventory(app):
-    """The Bateman tab: tick radionuclides into the inventory (the Emits menu filter), solve
-    to an end, look at it at a time in between, and keep the decay source there in the
+    """The Bateman tab: a library material made in the Data tab (Inventory › New material ›),
+    1 Ci of it, solved to an end, looked at in between, and kept as a decay source in the
     distribution library, whose Add to Deck writes it to the SDEF (asking first)."""
     app.tab("Source")                      # (opened before: the list must still catch up)
     app.tab("Bateman")
-    assert len(rows(app, "dk-catalog")) > 1000
-    co = next(r for r in rows(app, "dk-catalog") if r["nuclide"] == "Co-60")
-    assert "γ" in co["emits"] and "β⁻" in co["emits"] and co["hl"].endswith(" y")
-    add_radionuclide(app, "Co-60")
-    assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
-    add_radionuclide(app, "Cs-137")
-    assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60", "Cs-137"]
-    add_radionuclide(app, "Cs-137")                    # unticked: out of the inventory
-    assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
-    # the Emits column filters with a menu in the table's filter row
-    f = app.page.locator('#dk-catalog th.dash-filter[data-dash-column="nuclide"] input[type=text]')
-    f.fill("")
-    f.press("Enter")
-    menu_filter(app, "dk-catalog", "emits", "α")
-    assert app.prop("dk-catalog", "filter_query") == '{emits} contains "α"'
-    shown = app.page.locator('#dk-catalog td[data-dash-column="emits"]').all_inner_texts()
-    assert shown and all("α" in x for x in shown)
-    menu_filter(app, "dk-catalog", "emits", "n")             # several: any of them
-    assert app.prop("dk-catalog", "filter_query") == '{emits} contains "α, n"'
-    both = rows(app, "dk-catalog")
-    assert len(both) > len(shown) and all("α" in r["emits"] or " n" in " " + r["emits"]
-                                          for r in both)
-    # the inventory keeps what the filter hides
-    assert [r["nuclide"] for r in rows(app, "dk-nucs")] == ["Co-60"]
-    menu_filter(app, "dk-catalog", "emits")
-    # (cleared: an empty clause, which the table reads back — an empty query it doesn't)
-    assert app.prop("dk-catalog", "filter_query") in ("", '{emits} contains ""')
-    # the catalog is beside the inventory's table, not above it
-    assert app.box("#dk-nucs")["x"] > app.box("#dk-catalog")["x"] + 100
+    assert app.prop("dk-mode", "value") == "material"
+    assert [o["value"] for o in app.prop("dk-mode", "options")] == ["material", "cell"]
+    co60(app)
     # solved to 10 y, shown at 1 y: over time (a line at At), the flows, the emissions
     assert "activity 3.7e+10 Bq at 0" in app.page.locator("#bt-status").inner_text()
     conc = app.prop("bt-conc", "figure")
@@ -383,13 +374,13 @@ def test_bateman_inventory(app):
     _fill(app, "bt-at", "0")
     assert "At is 0" in app.page.locator("#bt-sankey-note").inner_text()
     # kept as a decay source, then written to the SDEF from the distribution library
-    assert app.page.locator("#bt-name").get_attribute("placeholder") == "Co-60 at 0 y"
+    assert app.page.locator("#bt-name").get_attribute("placeholder") == "co60 at 0 y"
     app.page.locator("#bt-to-dist").click()
     app.wait_idle()
-    assert "Added 'Co-60 at 0 y' to the source distributions" in \
+    assert "Added 'co60 at 0 y' to the source distributions" in \
         app.page.locator("#bt-msg").inner_text()
     app.tab("Source")
-    pick_row(app, "dl-list", "Co-60 at 0 y")
+    pick_row(app, "dl-list", "co60 at 0 y")
     assert app.page.locator("#dl-edit").is_disabled()
     assert "decay source · photons · 7.39e+10 /s" in app.page.locator("#dl-detail").inner_text()
     assert app.visible("#dl-plot")
@@ -418,8 +409,7 @@ def _fill(app, id, value):
 
 
 def test_bateman_source_as_a_histogram(app):
-    app.tab("Bateman")
-    add_radionuclide(app, "Co-60")
+    co60(app)
     assert not app.visible("#dk-bins-box")                  # lines: no bins to set
     names = [t["name"] for t in app.prop("dk-plot", "figure")["data"]]
     assert names[0] == "photons: 8 lines" and any("electron" in n for n in names), names
@@ -454,7 +444,7 @@ def test_bateman_from_a_cell(app):
                                              "m1   27060 1"))
     app.tab("Bateman")
     app.radio("dk-mode", "Cell material")
-    assert app.visible("#dk-cell-field") and not app.visible("#dk-nuclides-box")
+    assert app.visible("#dk-cell-field") and not app.visible("#dk-libmat-field")
     app.pick("dk-cell", "cell 1")
     info = app.page.locator("#dk-cell-info").inner_text()
     assert "Co-60" in info or "27060" in info, info

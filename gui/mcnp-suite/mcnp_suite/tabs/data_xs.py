@@ -73,7 +73,7 @@ def view():
         block("p", "Photon", ace.PHOTON_REACTIONS),
         html.Div(id="xs-notes", className="hint"),
         dcc.Store(id="xs-plotted"),
-    ], id="da-v-xs", className="da-view")
+    ], id="da-v-xs", className="da-view", style=SHOW)
 
 
 # ============================================================================ model

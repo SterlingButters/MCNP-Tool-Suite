@@ -491,7 +491,7 @@ def yields_table(sel, kind, at, fq, sort_by, page, view):
 # ============================================================================ the tables
 def _query_callback(id, numbers=(), times=(), menus=()):
     @callback(Output(id, "data"), Output(f"{id}-ddf", "data"), Input(f"{id}-rows", "data"),
-              Input(id, "filter_query"), Input(id, "sort_by"))
+              Input(id, "filter_query"), Input(id, "sort_by"), prevent_initial_call=True)
     def _query(rows, fq, sort_by):
         rows = rows or []
         return (TQ.query(rows, fq, sort_by, numbers, times, menus)[0],

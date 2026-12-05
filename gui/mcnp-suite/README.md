@@ -93,8 +93,8 @@ Folding the panel keeps what is shown.
   **Shift-click** a box to set every row from the last box clicked to it (in the order
   shown, filters and sorting included) the same way. Row ticks (and a table's single
   pick) are squares about 90 % of the row's height. Some columns filter with a menu in
-  the filter row (Cell assignments' Material, Universe and Kind; the Bateman tab's
-  Emits) instead of typed text.
+  the filter row (Cell assignments' Material, Universe and Kind; the Data views' nuclide,
+  mode, reaction and fissioning columns) instead of typed text.
 - **Tallies**: every tally in one table, the core only: **In deck** (the row's checkbox),
   the tally, its **Cells / surfaces** (edit in place), **Names** (their $ comments),
   **Units**, **×E** (*F) and **TR** (an FMESH's `TR=n`; F tallies take none). Units follow
@@ -201,15 +201,13 @@ Folding the panel keeps what is shown.
 - **Bateman** tab (rail, after Source): an inventory decayed from 0 to an end time,
   daughters grown in (the `bateman` package: Bateman equations over the ENDF/B-VIII.0 decay chains,
   CRAM-48 as in OpenMC), and everything shown **At** any time from 0 to the end (solved
-  there exactly, not interpolated). **Inventory** — *Nuclides*: a table of all 1913
-  radionuclides with emission data (UKAEA decay_2012 lines: half-life, and what each
-  emits — γ, x, β⁻, β⁺/EC, e⁻, α, n, SF n; the Emits column filters with a menu in the
-  table's filter row: any of those picked); tick the ones in the inventory (untick: out
-  again) and each gets an amount in Bq, Ci, g or atoms in the table beside it. *Cell
-  material*: the cell's M card and density (natural elements expanded) × the cell's VOL
-  (Geometry › Volumes and areas estimates and writes it). *Library material*: a mass of
-  one of your materials, with its activity in Bq/g (below 1 Bq/g greyed out); its natural
-  elements stay as they are. The sample's **mass** is shown in every mode. **Time**:
+  there exactly, not interpolated). **Inventory** — *Library material*: an amount of one
+  of your materials, typed as a mass (g, kg, mg) or as its activity at 0 (Bq … Ci,
+  converted by its Bq/g), with its activity in Bq/g (below 1 Bq/g greyed out); its
+  natural elements stay as they are. A material is made from the chart of nuclides in
+  the Data tab: **New material ›** beside the picker goes there (Add to library, then pick
+  it here). *Cell material*: the cell's M card and density (natural elements expanded) ×
+  the cell's VOL (Geometry › Volumes and areas estimates and writes it). The sample's **mass** is shown in every mode. **Time**:
   *Solve to* and *At* (each with its unit); the line under them gives the chain's size and
   the activity at 0 and at At. **Over time**: activity, atoms or mass of the eight largest
   nuclides and the total, log-log, a dashed line at At. **Transitions**: a Sankey of every
@@ -1802,12 +1800,9 @@ Each plot (neutron, photon) has two y-axes on a shared log energy axis:
   colour = element (lighter shades for its isotopes), dash = reaction
 - right: Σ_r (cm⁻¹) of each material or, with the toggle, λ_r = 1/Σ_r (cm)
 
-**Nuclides** lists one entry per cross-section table (the same table is the same σ in
-any material it's in), labelled with its largest share of a material's total Σ —
-N·σt over Σt, averaged over lethargy — and sorted by it. A newly plotted material adds
-its top constituents (the largest, until they make 80 % of its Σ or four of them); add
-or remove any; entries no longer in a plotted material drop out. In a problem without
-neutrons the entries are elements (photon tables are per element). Reactions are the
+The nuclides drawn are those ticked in the Data tab's Constituents: each ticked nuclide's
+tables (an elemental table for its element). In a problem without neutrons the entries
+are elements (photon tables are per element). Reactions are the
 chips; the line style of each is drawn under them, not in the figure's legend, which
 lists the nuclides (grouped by element) and the materials. Neutron reactions: total,
 elastic, inelastic (σt − σel − σa − σf), absorption (ACE disappearance, excludes

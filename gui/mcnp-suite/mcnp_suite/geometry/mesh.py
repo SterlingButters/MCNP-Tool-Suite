@@ -132,38 +132,6 @@ def vtk_bytes(res: MeshResult) -> bytes:
             return fh.read()
 
 
-def embed_cards(res: MeshResult, stem: str, text: str = "") -> str:
-    """Cards to use the mesh in MCNP (manual §5.5.6): one pseudo-cell per region (the
-    unstructured-mesh library numbers pseudo-cells 1, 2, ... in the order of the Abaqus
-    file, one per region here), a background pseudo-cell, the fill cell to write, and the
-    EMBED card.  Cell and universe numbers are chosen above those in the deck."""
-    from .. import deck
-    model = deck.parse(text or "")
-    cells = [int(c["id"]) for c in model.get("cells", []) if str(c.get("id", "")).isdigit()]
-    cells += [int(m.group(1)) for m in re.finditer(r"(?m)^ {0,4}(\d+)\s", text or "")]
-    base = (max(cells, default=0) // 100 + 1) * 100
-    u = base // 100 + 90
-    lines = [f"c --- unstructured mesh {stem}.inp (tetforge): universe {u} ---",
-             "c pseudo-cells, in the cell block:"]
-    pairs = []
-    for i, r in enumerate(res.regions, 1):
-        c = base + i
-        pairs += [str(i), str(c)]
-        if r["mat"]:
-            rho = "" if r["density"] is None else f" {r['density']:g}"
-            lines.append(f"{c:<6d}{r['mat']}{rho} 0 u={u} imp:n=1   $ {r['name']}")
-        else:
-            lines.append(f"{c:<6d}0 0 u={u} imp:n=1   $ {r['name']}")
-    bg = base + 99
-    lines.append(f"{bg:<6d}0 0 u={u} imp:n=1   $ background (everything outside the mesh)")
-    lines.append(f"c fill cell: a cell around the mesh (not touching it) with  fill={u}")
-    lines.append("c in the data block:")
-    lines.append(f"embed{u} meshgeo=abaqus mgeoin={stem}.inp meeout={stem}.eeout length=1.0")
-    lines.append(f"{CONT}background={bg} matcell=" + " ".join(pairs))
-    return "\n".join(lines)
-
-
-# ======================================================================= mesh into the deck
 def cell_card_lines(lines: Sequence[str]) -> List[List[str]]:
     """The cell block as cards: lists of lines (a card with its continuation lines and
     the comment lines before it)."""

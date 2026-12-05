@@ -125,9 +125,9 @@ SECTIONS = {
         "Recipes saved here can be written into any deck.",
     # ---------------------------------------------------------------- Bateman
     "dk-section":
-        "What you start with at time 0: radionuclides with amounts (Bq, Ci, g or atoms), a "
-        "cell's material (its M card and density × its VOL), or a mass of a library "
-        "material. The sample's mass is shown whatever it is.",
+        "What you start with at time 0: a library material (made from the chart of nuclides "
+        "in the Data tab: New material ›), as a mass or an activity, or a cell's material "
+        "(its M card and density × its VOL). The sample's mass is shown whatever it is.",
     "bt-time":
         "The inventory is decayed from 0 to the end (Bateman equations over the ENDF/B-VIII.0 "
         "chains, solved with CRAM-48: daughters grow in). Everything below is shown at At, "
@@ -846,16 +846,20 @@ TIPS.update({
     "ks-go": "Search the geometry (with repeated structures) for every fuel cell instance.",
     "ks-write": "Write the KSRC card with the points found (each labelled with its cell and "
                 "lattice path).",
-    "dk-mode": "What the inventory is: nuclides you list with amounts; a cell's material (its "
-               "volume × density); or a mass of a library material.",
+    "dk-mode": "What the inventory is: an amount of a library material, or a cell's material "
+               "(its volume × density).",
+    "dk-new-mat": "Make the material in the Data tab: click nuclides on the chart of nuclides, "
+                  "give fractions, Add to library; then pick it here.",
+    "dk-mass-unit": "A mass (g, kg, mg), or the material's activity at 0 (Bq … Ci, converted "
+                    "to a mass by its Bq/g).",
     "dk-libmat": "A library material with radionuclides (greyed: < 1 Bq/g, no activity to "
                  "speak of).",
     "man-page": "The page in view; type a page number and press Enter to go there.",
     "man-zoom": "Zoom in per cent (100 % = the page's printed size). Ctrl/⌘ + wheel or a "
                 "trackpad pinch zooms about the pointer; Ctrl/⌘ 0 fits one page.",
-    "dk-mass": "The sample's mass (g). Library material: type it. Nuclides: their masses "
-               "summed (activities converted by the half-lives). Cell material: the cell's "
-               "density × its VOL (estimate VOL in Geometry › Volumes and areas).",
+    "dk-mass": "How much: library material — type a mass or its activity at 0 (the unit "
+               "beside). Cell material: the cell's mass, density × its VOL (estimate VOL in "
+               "Geometry › Volumes and areas).",
     "dk-cell": "The cell whose material is the inventory: its density × its VOL gives the "
                "atoms.",
     "dk-wgt": "Ticked: the decay source sets SDEF WGT = its total emission rate (particles/s), "
@@ -1372,8 +1376,7 @@ COLUMNS = {
                  "zaid": "ZAID: Z×1000 + A (e.g. 92235); A = 0 for a natural element.",
                  "w": "Weight fraction.", "a": "Atom fraction."},
     "da-parts": {"nuclide": "Nuclide (click the chart, or type one in the empty last "
-                            "row).", "f": "Its fraction.",
-                 "hl": "Half-life (stable: —)."},
+                            "row).", "f": "Its fraction."},
     "da-cellparts": {"cell": "The cell (its rows follow).", "mat": "Its material.",
                      "nuclide": "A nuclide of the material (a natural element as written).",
                      "atom": "Its share of the material's atoms (%).",
@@ -1457,12 +1460,6 @@ COLUMNS = {
                   "rate": "Particles per second in it (its share of PAR's probabilities)."},
     "dl-sp-params": {"name": "Parameter of the equation.", "value": "Its value."},
     "dl-sb-params": {"name": "Parameter of the bias equation.", "value": "Its value."},
-    "dk-catalog": {"nuclide": "Radionuclide (tick it to add it to the inventory).",
-                   "hl": "Half-life.",
-                   "emits": "What it emits (γ photons, β, SF neutrons …)."},
-    "dk-nucs": {"nuclide": "Radionuclide in the inventory.",
-                "amount": "How much at time 0: activity or amount, in the unit beside.",
-                "unit": "Bq, Ci, g, atoms …", "hl": "Half-life."},
     "bt-dep-hist": {"kind": "Irradiate (the source on, or the reactor at power) or cool "
                             "(off: decay only).",
                     "time": "How long the period lasts.",

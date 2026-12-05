@@ -154,6 +154,26 @@ app = Dash(__name__, title="MCNP", suppress_callback_exceptions=True,
            external_stylesheets=["/theme.css"])        # the colours: ui/themes.py
 app.layout = layout
 
+if os.environ.get("MCNP_SUITE_PROFILE"):
+    # each callback's server time on stderr ("profile 0.123 s  output…"), for finding slow
+    # views (MCNP_SUITE_PROFILE=1 python -m mcnp_suite.app)
+    import sys as _sys
+    import time as _time
+
+    from flask import g as _g, request as _request
+
+    @app.server.before_request
+    def _t0():
+        _g.t0 = _time.perf_counter()
+
+    @app.server.after_request
+    def _t1(resp):
+        if _request.path.endswith("_dash-update-component"):
+            out = (_request.get_json(silent=True) or {}).get("output", "")
+            print(f"profile {_time.perf_counter() - _g.t0:7.3f} s  {out[:110]}",
+                  file=_sys.stderr, flush=True)
+        return resp
+
 
 @app.server.route("/_suite/manual.pdf")
 def manual_pdf():

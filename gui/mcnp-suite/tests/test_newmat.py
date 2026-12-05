@@ -66,13 +66,13 @@ def test_bateman_from_a_library_material(lib):
     m = matdb.get(mid)
     matdb.update(mid, rows=m["rows"] + [{"zaid": 26000, "a": 1.0, "w": 1.0}])
     mat = {"mid": mid, "mass": 0.5}
-    atoms, note = bateman._atoms("material", [], "", None, None, mat)
+    atoms, note = bateman._atoms("material", "", None, None, mat)
     assert note == "hot, 0.5 g" and list(atoms) == ["Cs-137"]
     rows = matdb.get(mid)["rows"]
     cs = next(r for r in rows if r["zaid"] == 55137)
     mbar = sum(r["a"] * matdb.mass(r["zaid"]) for r in rows)
     assert atoms["Cs-137"] == pytest.approx(cs["a"] * 0.5 / mbar * 6.02214076e23, rel=1e-6)
-    sol, _, _ = bateman.solve("material", [], "", None, mat, 60, "y")
+    sol, _, _ = bateman.solve("material", "", None, mat, 60, "y")
     t = bateman.at_time(sol, decay.half_life("Cs-137") / decay.YEAR, "y")    # one half-life
     at = sol.atoms_at(t)
     assert at["Cs-137"] == pytest.approx(atoms["Cs-137"] / 2, rel=1e-6)
@@ -95,16 +95,23 @@ def test_bateman_from_a_library_material(lib):
     assert made[26000] == pytest.approx(made[55137] + made[56137], rel=1e-5)
     assert made[56137] == pytest.approx(made[55137], rel=1e-4)
     assert "decayed 30.08 y" in matdb.get(new_id)["source"]
-    with pytest.raises(ValueError, match="mass"):
-        bateman._atoms("material", [], "", None, None, {"mid": mid, "mass": 0})
+    with pytest.raises(ValueError, match="amount"):
+        bateman._atoms("material", "", None, None, {"mid": mid, "mass": 0})
+    # an amount as an activity: converted by the material's Bq/g; none for an inert one
+    sa = matdb.specific_activity(matdb.get(mid))
+    assert bateman.mass_of([2, "Ci"], sa) == {"mass": pytest.approx(2 * 3.7e10 / sa)}
+    assert bateman.mass_of([3, "kg"], sa) == {"mass": 3000.0}
+    assert "isn't radioactive" in bateman.mass_of([1, "Bq"], 0.0)["why"]
 
 
 def test_distribution_library_lists_and_adds_a_decay_source(lib):
     from mcnp_suite import library
     from mcnp_suite.source import decay
     from mcnp_suite.tabs import source_distributions as sd
-    sol, _, _ = bateman.solve("nuclides", [{"nuclide": "Co-60", "amount": 1, "unit": "Ci"}],
-                              "", None, None, 1, "y")
+    mid = matdb.create("co", 8.9, [("Co-60", 1)])
+    sa = matdb.specific_activity(matdb.get(mid))
+    sol, _, _ = bateman.solve("material", "", None, {"mid": mid, **bateman.mass_of(
+        [1, "Ci"], sa)}, 1, "y")
     comps = bateman.source_components(sol, 0, ["p"], 0, "lines", None)
     library.save_decay_source({"name": "co", "decay": {"components": comps, "wgt": False,
                                                        "note": ["Co-60 1 Ci"]}})

@@ -371,7 +371,7 @@ def test_solid_view_has_the_traced_view_s_layers():
 @needs_cad
 @needs_mesh
 @needs_view
-def test_mesh_abaqus_and_embed_cards():
+def test_mesh_abaqus_and_views():
     g = geometry_cad.deck_geometry(SPHERE)
     rows = [{"mesh": "yes"}, {"mesh": "yes"}]
     res = geometry_mesh.mesh_geometry(g, rows, {"h_max": 1.2, "h_min": 0.4}, log=lambda m: None)
@@ -382,10 +382,6 @@ def test_mesh_abaqus_and_embed_cards():
     inp = geometry_mesh.abaqus_bytes(res).decode()
     assert "*NODE" in inp.upper() and "*ELEMENT" in inp.upper()
     assert geometry_mesh.vtk_bytes(res)[:22].startswith(b"# vtk DataFile")
-    cards = geometry_mesh.embed_cards(res, "sphere_mesh", SPHERE)
-    assert "embed91 meshgeo=abaqus mgeoin=sphere_mesh.inp" in cards
-    assert "background=199 matcell=1 101 2 102" in cards
-    assert "\n101   1 -1 0 u=91" in cards and "\n102   2 -2.7 0 u=91" in cards
     v = geometry_views.GeometryView(res)
     out = v.compute((1, 0, 0), 0.5)
     assert out["payloads"]["tets"]["n"] + out["payloads"]["tetsflat"]["n"] > 0
@@ -398,14 +394,6 @@ def test_mesh_abaqus_and_embed_cards():
                                   {"h_max": 1.2, "h_min": 0.4}, log=lambda m: None)
     assert fine.regions[0]["size"] == 0.4 and "size" not in fine.regions[1]
     assert fine.rows[0]["edge_max"] < 0.9 * res.rows[0]["edge_max"]
-
-
-def test_embed_numbers_clear_the_deck():
-    class R:
-        regions = [{"name": "a", "mat": 0, "density": None, "cell": None}]
-    text = "t\n150 0 -1 imp:n=1\n151 0 1 imp:n=0\n\n1 so 1\n\nnps 1\n"
-    cards = geometry_mesh.embed_cards(R(), "m", text)
-    assert "\n201   0 0 u=92" in cards and "background=299 matcell=1 201" in cards
 
 
 # ------------------------------------------------------------------ mesh into the deck

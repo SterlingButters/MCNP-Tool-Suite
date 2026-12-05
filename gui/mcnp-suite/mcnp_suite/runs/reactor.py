@@ -374,11 +374,6 @@ def source_rate(power_w: float, q_mev: float, nubar: float, keff: float) -> floa
     return power_w * nubar / (q_mev * MEV * keff)
 
 
-# units of a tally per source particle, and per second after scaling (by tally type)
-PER_SECOND = {1: "particles / s", 2: "particles / cm² / s", 4: "particles / cm² / s",
-              5: "particles / cm² / s", 6: "MeV / g / s", 7: "MeV / g / s"}
-
-
 def scalable(tally_id: int) -> bool:
     """Whether a tally per source particle scales with the source rate (F8, pulse height,
     doesn't)."""

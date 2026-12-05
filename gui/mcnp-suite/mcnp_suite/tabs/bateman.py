@@ -18,7 +18,6 @@ Distributions › Add to Deck writes it to the SDEF) or as a material in the mat
 from __future__ import annotations
 
 import math
-from functools import lru_cache
 
 import numpy as np
 from dash import Input, Output, State, callback, ctx, dash_table, dcc, html, no_update
@@ -33,21 +32,19 @@ from .parameterization import deck_model
 TAB = "Bateman"
 VIEW = f"view-{TAB}"                 # (app.py: set while the tab is open)
 
-UNITS = ["Bq", "Ci", "g", "atoms"]
+# a library material's amount: a mass, or its activity at 0 (converted with its Bq/g)
+AMOUNT_UNITS = {"g": 1.0, "kg": 1e3, "mg": 1e-3, "Bq": 1.0, "kBq": 1e3, "MBq": 1e6,
+                "GBq": 1e9, "TBq": 1e12, "Ci": 3.7e10, "mCi": 3.7e7, "µCi": 3.7e4}
+MASS_UNITS = ("g", "kg", "mg")
 TIME_UNITS = list(decay.TIME_UNITS)
 PARTICLE_OPTS = [{"label": "photons (γ, x-ray)", "value": "p"},
                  {"label": "neutrons (SF, delayed)", "value": "n"},
                  {"label": "electrons (β⁻, CE, Auger)", "value": "e"},
                  {"label": "positrons (β⁺)", "value": "f"},
                  {"label": "alphas", "value": "a"}]
-CATALOG_COLUMNS = [{"name": "Nuclide", "id": "nuclide"}, {"name": "Half-life", "id": "hl"},
-                   {"name": "Emits", "id": "emits"}]
 TOP_COLUMNS = [{"name": "Nuclide", "id": "nuclide"}, {"name": "Rate (/s)", "id": "rate"},
                {"name": "Share", "id": "share"}, {"name": "Half-life", "id": "hl"},
                {"name": "From (starting nuclides)", "id": "from"}]
-# what a nuclide's data holds -> the symbol shown in the catalog's Emits column
-EMITS = (("g", "γ"), ("x", "x"), ("b-", "β⁻"), ("ec", "β⁺/EC"), ("e", "e⁻"), ("a", "α"),
-         ("n", "n"))
 QUANTITY_OPTS = [{"label": "Activity (Bq)", "value": "activity"},
                  {"label": "Atoms", "value": "atoms"}, {"label": "Mass (g)", "value": "mass"}]
 SHOWN = 8                    # nuclides drawn over time (the largest), besides the total
@@ -137,15 +134,15 @@ def panel():
                    "where the particles start stays as the SDEF has it. A material goes to "
                    "the material library with the composition at At (no density: a cell's "
                    "is set when the material is assigned to it).", className="hint"),
-            html.P("Data: emission lines UKAEA decay_2012 (FISPACT-II); chains ENDF/B-VIII.0 (decay sublibrary); "
-                   "spontaneous fission MCNP 6.3.2 Listing 5.29 (as PAR=SF). β spectra are "
+            html.P("Data: emission lines UKAEA decay_2012 (FISPACT-II); chains ENDF/B-VIII.0 "
+                   "(decay sublibrary); spontaneous fission MCNP 6.3.2 Listing 5.29 (as PAR=SF). β spectra are "
                    "computed (allowed shape, relativistic Fermi function): forbidden "
                    "transitions (e.g. Cs-137) differ — the summary shows the computed and "
                    "tabulated mean energies. MCNP's own PAR=SD/SP/SF sample a cell's "
                    "material without ingrowth.", className="hint"),
             id="bt-keep"),
         _deck_section(),
-        dcc.Store(id="dk-matsel"), dcc.Store(id="dk-libmass", data=1.0),
+        dcc.Store(id="dk-matsel"), dcc.Store(id="dk-libmass", data=[1.0, "g"]),
     ], id=f"panel-{TAB}", className="panel", style=HIDE)
 
 
@@ -247,60 +244,36 @@ def depletion_tol() -> float:
 
 
 def _inventory_section():
-    nuc_cols = [{"name": "Nuclide", "id": "nuclide", "editable": False},
-                {"name": "Amount", "id": "amount", "type": "numeric", "editable": True},
-                {"name": "Unit", "id": "unit", "presentation": "dropdown", "editable": True},
-                {"name": "Half-life", "id": "hl", "editable": False}]
     return widgets.section(
         "Inventory",
         html.Div([html.Span("Start from", className="muted"),
-                  dcc.RadioItems(id="dk-mode", value="nuclides", inline=True,
+                  dcc.RadioItems(id="dk-mode", value="material", inline=True,
                                  className="segmented",
-                                 options=[{"label": "Nuclides", "value": "nuclides"},
-                                          {"label": "Cell material", "value": "cell"},
-                                          {"label": "Library material", "value": "material"}])],
+                                 options=[{"label": "Library material", "value": "material"},
+                                          {"label": "Cell material", "value": "cell"}])],
                  className="row"),
         html.Div([
-            # every radionuclide with emission data on the left (filter, sort; tick the
-            # ones in the inventory), the inventory's nuclides and amounts on the right
-            html.Div([
-                html.Div("Radionuclides · tick the ones in the inventory",
-                         className="subhead lib-head"),
-                table("dk-catalog", CATALOG_COLUMNS, fit=True, page_action="none",
-                      filter_action="custom", filter_query="", sort_action="native",
-                      row_selectable="multi",
-                      selected_rows=[], selected_row_ids=[],
-                      style_cell_conditional=[
-                          {"if": {"column_id": c}, "width": w}
-                          for c, w in (("nuclide", "28%"), ("hl", "32%"), ("emits", "40%"))]),
-            ], className="lib-left"),
-            html.Div([
-                html.Div("In the inventory", className="subhead lib-head"),
-                html.Div([
-                    table("dk-nucs", nuc_cols, fit=True,
-                          dropdown={"unit": {"options": [{"label": u, "value": u}
-                                                         for u in UNITS],
-                                             "clearable": False}}),
-                    html.Div(id="dk-nucs-empty", className="muted")], className="lib-body"),
-            ], className="lib-right"),
-        ], id="dk-nuclides-box", className="lib-split lib-align"),
-        # the Emits column's filter: a menu in the table's filter row (assets/tables.js)
-        dcc.Store(id="dk-catalog-ddf", data={"emits": {"multi": True, "options": [
-            {"label": sym, "value": sym} for sym in [s for _, s in EMITS] + ["SF n"]]}}),
-        html.Div([
-            # what is decayed, when it isn't the nuclides table: a library material or a
-            # cell; then the sample's mass, typed for a library material, worked out otherwise
+            # what is decayed: a library material (made in the Data tab: New material ›)
+            # or a cell; then its amount, typed for a library material (a mass, or its
+            # activity at 0), the cell's own otherwise
             field("Library material", dcc.Dropdown(
                 id="dk-libmat", options=[], searchable=True,
                 placeholder="a library material (greyed: no activity to speak of)"),
                   style={"flex": "0 1 380px", "minWidth": 0}, id="dk-libmat-field"),
             field("Cell", dcc.Dropdown(id="dk-cell", options=[], placeholder="pick a cell",
                                        searchable=True),
-                  style={"flex": "0 1 380px", "minWidth": 0}, id="dk-cell-field"),
-            field("Mass (g)", num("dk-mass", None, "g", "120px")),
+                  style=HIDE, id="dk-cell-field"),
+            field("Amount", html.Div([
+                num("dk-mass", None, "amount", "120px"),
+                dcc.Dropdown(id="dk-mass-unit", value="g", clearable=False, searchable=False,
+                             options=list(AMOUNT_UNITS), className="unit")],
+                className="row tight")),
+            html.Button("New material ›", id="dk-new-mat", className="link",
+                        title="Make the material in the Data tab (the chart of nuclides): "
+                              "Add to library, then pick it here"),
         ], className="row wrap bottom dk-what"),
         html.Div([html.Div(id="dk-mass-note"), html.Div(id="dk-mat-info"),
-                  html.Div(id="dk-cell-info")], className="muted"),
+                  html.Div(id="dk-cell-info", style=HIDE)], className="muted"),
         id="dk-section")
 
 
@@ -338,18 +311,6 @@ def _emissions_section():
 
 
 # --------------------------------------------------------------------------- helpers
-def catalog_rows() -> list[dict]:
-    """Every radionuclide with emission data (Z, A order): half-life and what it emits."""
-    lines, sf = decay.line_data(), decay.sf_data()
-    out = []
-    for n in decay.names():
-        d = lines[n]
-        emits = [sym for key, sym in EMITS if d.get(key)] + (["SF n"] if n in sf else [])
-        out.append({"id": n, "nuclide": n, "hl": _fmt_hl(decay.half_life(n)),
-                    "emits": " ".join(emits)})
-    return out
-
-
 def _fmt_hl(s: float) -> str:
     if not math.isfinite(s):
         return "stable"
@@ -364,18 +325,10 @@ def _seconds(value, unit) -> float:
     return float(value or 0) * decay.TIME_UNITS.get(unit or "s", 1.0)
 
 
-def _atoms(mode, rows, text, cell, volume, mat=None):
+def _atoms(mode, text, cell, volume, mat=None):
     """atoms per nuclide, and a note on where they came from."""
     if mode == "material":
         return _material_atoms(mat or {})
-    if mode == "nuclides":
-        out = {}
-        for r in rows or []:
-            if r.get("amount") in (None, "") or not r.get("nuclide"):
-                continue
-            n = r["nuclide"]
-            out[n] = out.get(n, 0.0) + decay.atoms_from(float(r["amount"]), r.get("unit") or "Bq", n)
-        return out, None
     model = deckmod.parse(text or "")
     c = next((x for x in model.get("cells", []) if x["id"] == cell), None)
     if c is None:
@@ -399,9 +352,11 @@ def _material_rows(mat):
     m = matdb.get((mat or {}).get("mid"))
     if m is None:
         raise ValueError("pick a library material")
+    if (mat or {}).get("why"):
+        raise ValueError(mat["why"])
     g = float((mat or {}).get("mass") or 0)
     if not g > 0:
-        raise ValueError("give the mass of the material (g)")
+        raise ValueError("give the amount of the material (a mass, or its activity)")
     return m, [(decay.nuclide(r["zaid"]), r["a"], r["zaid"]) for r in m["rows"]], g
 
 
@@ -436,11 +391,11 @@ def _inert(mode, mat) -> list:
     return [(z, a * total) for n, a, z in rows if n is None]
 
 
-def solve(mode, rows, text, cell, mat, end, end_unit):
+def solve(mode, text, cell, mat, end, end_unit):
     """(the solve, its starting atoms, a note on them) of the form's inventory."""
-    atoms, note = _atoms(mode, rows, text, cell, None, mat)
+    atoms, note = _atoms(mode, text, cell, None, mat)
     if not atoms:
-        raise ValueError("add a nuclide with an amount")
+        raise ValueError("nothing to decay")
     T = _seconds(end, end_unit)
     if not T > 0:
         raise ValueError("give the time to solve to (> 0)")
@@ -467,12 +422,9 @@ def emissions(sol, t, particles, cut):
     return atoms, em
 
 
-def default_name(mode, rows, mat, cell, at, unit) -> str:
+def default_name(mode, mat, cell, at, unit) -> str:
     """What is kept is called this unless the name box says otherwise."""
-    if mode == "nuclides":
-        nucs = [r["nuclide"] for r in rows or [] if r.get("amount") not in (None, "")]
-        what = ", ".join(nucs[:3]) + (" ..." if len(nucs) > 3 else "") or "inventory"
-    elif mode == "material":
+    if mode == "material":
         from ..materials import matdb
         m = matdb.get((mat or {}).get("mid"))
         what = m["name"] if m else "material"
@@ -667,10 +619,8 @@ def source_components(sol, t, particles, cut, spectrum, binning):
                             else None)
 
 
-def _notes(note, rows, t):
-    what = note or ", ".join(f"{r['nuclide']} {r['amount']} {r.get('unit') or 'Bq'}"
-                             for r in rows or [] if r.get("amount") not in (None, ""))
-    return [what, f"at {_fmt_t(t)} (decay and ingrowth: ENDF/B-VIII.0 chains, CRAM-48)"]
+def _notes(note, t):
+    return [note or "", f"at {_fmt_t(t)} (decay and ingrowth: ENDF/B-VIII.0 chains, CRAM-48)"]
 
 
 def _binning(name):
@@ -688,7 +638,7 @@ def binning_options() -> list:
 
 
 # --------------------------------------------------------------------------- callbacks
-INV = [Input("dk-mode", "value"), Input("dk-nucs", "data"), Input("dk-matsel", "data"),
+INV = [Input("dk-mode", "value"), Input("dk-matsel", "data"),
        Input("dk-cell", "value"), Input("bt-end", "value"), Input("bt-end-unit", "value"),
        Input("bt-at", "value"), Input("bt-at-unit", "value"), Input(VIEW, "data")]
 
@@ -697,11 +647,12 @@ def _quiet(err) -> html.Div:
     return html.Div(str(err), className="muted")
 
 
-@callback(Output("bt-status", "children"), *INV, State("editor", "value"))
-def status(mode, rows, mat, cell, end, eu, at, au, _view, text):
+@callback(Output("bt-status", "children"), *INV, State("editor", "value"),
+          prevent_initial_call=True)
+def status(mode, mat, cell, end, eu, at, au, _view, text):
     """What was solved and the activity at 0 and at At."""
     try:
-        sol, atoms, note = solve(mode, rows, text, cell, mat, end, eu)
+        sol, atoms, note = solve(mode, text, cell, mat, end, eu)
         t = at_time(sol, at, au)
     except ValueError as err:
         return str(err)
@@ -712,11 +663,11 @@ def status(mode, rows, mat, cell, end, eu, at, au, _view, text):
 
 
 @callback(Output("bt-conc", "figure"), Output("bt-conc", "style"), *INV,
-          Input("bt-quantity", "value"), State("editor", "value"))
-def over_time(mode, rows, mat, cell, end, eu, at, au, _view, quantity, text):
+          Input("bt-quantity", "value"), State("editor", "value"), prevent_initial_call=True)
+def over_time(mode, mat, cell, end, eu, at, au, _view, quantity, text):
     """The inventory over time."""
     try:
-        sol, _, _ = solve(mode, rows, text, cell, mat, end, eu)
+        sol, _, _ = solve(mode, text, cell, mat, end, eu)
         t = at_time(sol, at, au)
     except ValueError:
         return no_update, HIDE
@@ -725,11 +676,11 @@ def over_time(mode, rows, mat, cell, end, eu, at, au, _view, quantity, text):
 
 @callback(Output("bt-sankey", "figure"), Output("bt-sankey", "style"),
           Output("bt-sankey-note", "children"), *INV, Input("bt-sankey-min", "value"),
-          Input("bt-sankey-log", "value"), State("editor", "value"))
-def transitions(mode, rows, mat, cell, end, eu, at, au, _view, floor, log, text):
+          Input("bt-sankey-log", "value"), State("editor", "value"), prevent_initial_call=True)
+def transitions(mode, mat, cell, end, eu, at, au, _view, floor, log, text):
     """What decayed into what, 0 to At."""
     try:
-        sol, _, _ = solve(mode, rows, text, cell, mat, end, eu)
+        sol, _, _ = solve(mode, text, cell, mat, end, eu)
         t = at_time(sol, at, au)
     except ValueError as err:
         return no_update, HIDE, str(err)
@@ -744,12 +695,12 @@ def transitions(mode, rows, mat, cell, end, eu, at, au, _view, floor, log, text)
 @callback(Output("dk-summary", "children"), Output("dk-plot", "figure"),
           Output("dk-plot", "style"), *INV,
           Input("dk-cut", "value"), Input("dk-spectrum", "value"),
-          Input("dk-binning", "value"), State("editor", "value"))
-def emitted(mode, rows, mat, cell, end, eu, at, au, _view, cut, spectrum, bins, text):
+          Input("dk-binning", "value"), State("editor", "value"), prevent_initial_call=True)
+def emitted(mode, mat, cell, end, eu, at, au, _view, cut, spectrum, bins, text):
     """What the inventory emits at At (every particle): a summary and the spectra as they
     would be written (Keep picks the particles the source starts)."""
     try:
-        sol, _, _ = solve(mode, rows, text, cell, mat, end, eu)
+        sol, _, _ = solve(mode, text, cell, mat, end, eu)
         t = at_time(sol, at, au)
         atoms, em = emissions(sol, t, [o["value"] for o in PARTICLE_OPTS], cut)
     except ValueError as err:
@@ -766,11 +717,11 @@ def emitted(mode, rows, mat, cell, end, eu, at, au, _view, cut, spectrum, bins, 
 
 @callback(Output("bt-top", "data"), Output("bt-top-note", "children"), *INV,
           Input("bt-cp", "value"), Input("bt-lo", "value"), Input("bt-hi", "value"),
-          State("editor", "value"))
-def top(mode, rows, mat, cell, end, eu, at, au, _view, particle, lo, hi, text):
+          State("editor", "value"), prevent_initial_call=True)
+def top(mode, mat, cell, end, eu, at, au, _view, particle, lo, hi, text):
     """The nuclides emitting the particle in the energy window at At, largest first."""
     try:
-        sol, _, _ = solve(mode, rows, text, cell, mat, end, eu)
+        sol, _, _ = solve(mode, text, cell, mat, end, eu)
         t = at_time(sol, at, au)
         lo = float(lo or 0)
         hi = float(hi) if hi not in (None, "") else math.inf
@@ -789,26 +740,28 @@ def top(mode, rows, mat, cell, end, eu, at, au, _view, particle, lo, hi, text):
 
 
 @callback(Output("bt-name", "placeholder"), Input("dk-mode", "value"),
-          Input("dk-nucs", "data"), Input("dk-matsel", "data"), Input("dk-cell", "value"),
-          Input("bt-at", "value"), Input("bt-at-unit", "value"))
-def name_placeholder(mode, rows, mat, cell, at, au):
+          Input("dk-matsel", "data"), Input("dk-cell", "value"),
+          Input("bt-at", "value"), Input("bt-at-unit", "value"), Input(VIEW, "data"),
+          prevent_initial_call=True)
+def name_placeholder(mode, mat, cell, at, au, _view):
     """What it is called unless a name is typed."""
-    return default_name(mode, rows, mat, cell, at, au)
+    return default_name(mode, mat, cell, at, au)
 
 
 @callback(Output("dk-cards", "children"), *INV, Input("dk-particles", "value"),
           Input("dk-cut", "value"), Input("dk-spectrum", "value"),
-          Input("dk-binning", "value"), Input("dk-wgt", "value"), State("editor", "value"))
-def cards_preview(mode, rows, mat, cell, end, eu, at, au, _view, particles, cut, spectrum,
+          Input("dk-binning", "value"), Input("dk-wgt", "value"), State("editor", "value"),
+          prevent_initial_call=True)
+def cards_preview(mode, mat, cell, end, eu, at, au, _view, particles, cut, spectrum,
                   bins, wgt, text):
     """The source cards the decay source would write (on a deck with no SDEF)."""
     try:
-        sol, _, note = solve(mode, rows, text, cell, mat, end, eu)
+        sol, _, note = solve(mode, text, cell, mat, end, eu)
         t = at_time(sol, at, au)
         comps = source_components(sol, t, particles, cut, spectrum, bins)
     except (ValueError, TypeError):
         return None
-    new = decay.write_components("", comps, _notes(note, rows, t), bool(wgt))
+    new = decay.write_components("", comps, _notes(note, t), bool(wgt))
     return card_preview(decay.written_block(new), limit=14, keep_end=2,
                         title="The decay source's cards")
 
@@ -816,27 +769,27 @@ def cards_preview(mode, rows, mat, cell, end, eu, at, au, _view, particles, cut,
 @callback(Output("bt-msg", "children"), Output("dl-lib", "data", allow_duplicate=True),
           Output("lib-version", "data", allow_duplicate=True),
           Input("bt-to-dist", "n_clicks"), Input("bt-to-mat", "n_clicks"),
-          State("dk-mode", "value"), State("dk-nucs", "data"), State("dk-matsel", "data"),
+          State("dk-mode", "value"), State("dk-matsel", "data"),
           State("dk-cell", "value"), State("bt-end", "value"), State("bt-end-unit", "value"),
           State("bt-at", "value"), State("bt-at-unit", "value"),
           State("dk-particles", "value"), State("dk-cut", "value"),
           State("dk-spectrum", "value"), State("dk-binning", "value"),
           State("dk-wgt", "value"), State("bt-name", "value"), State("editor", "value"),
           State("dl-lib", "data"), State("lib-version", "data"), prevent_initial_call=True)
-def keep(_d, _m, mode, rows, mat, cell, end, eu, at, au, particles, cut, spectrum, bins,
+def keep(_d, _m, mode, mat, cell, end, eu, at, au, particles, cut, spectrum, bins,
          wgt, name, text, lib, version):
     """Add the decay source at At to the distribution library, or the inventory at At to
     the material library."""
     from .. import library
     from ..materials import matdb
-    name = (name or "").strip() or default_name(mode, rows, mat, cell, at, au)
+    name = (name or "").strip() or default_name(mode, mat, cell, at, au)
     try:
-        sol, atoms, note = solve(mode, rows, text, cell, mat, end, eu)
+        sol, atoms, note = solve(mode, text, cell, mat, end, eu)
         t = at_time(sol, at, au)
         if ctx.triggered_id == "bt-to-dist":
             comps = source_components(sol, t, particles, cut, spectrum, bins)
             saved = library.save_decay_source({"name": name, "decay": {
-                "components": comps, "wgt": bool(wgt), "note": _notes(note, rows, t)}})
+                "components": comps, "wgt": bool(wgt), "note": _notes(note, t)}})
             total = sum(c["rate"] for c in comps)
             return (f"Added '{saved}' to the source distributions ({total:.4g} particles/s"
                     + (", WGT" if wgt else "") + "): Source › Distributions › Add to Deck "
@@ -874,73 +827,53 @@ def bins_box(spectrum):
     return {"display": "flex"} if spectrum == "histogram" else HIDE
 
 
-@callback(Output("dk-catalog", "data"), Input("dk-catalog", "filter_query"))
-def catalog(query):
-    """The radionuclides with emission data that the filter row lets through (Emits: any
-    of those picked in its menu)."""
-    from .materials_cells import filtered, filters
-    return filtered(_catalog(), filters(query), contains=("emits",))
-
-
-@lru_cache(maxsize=1)
-def _catalog():
-    return catalog_rows()
-
-
-@callback(Output("dk-catalog", "selected_rows"), Output("dk-catalog", "selected_row_ids"),
-          Input("dk-catalog", "data"), State("dk-nucs", "data"), prevent_initial_call=True)
-def ticks(shown, rows):
-    """The ticks of the rows shown: the nuclides in the inventory (a filter hides rows but
-    keeps them in the inventory)."""
-    have = {r["nuclide"] for r in rows or []}
-    pos = [i for i, r in enumerate(shown or []) if r["id"] in have]
-    return pos, [shown[i]["id"] for i in pos]
-
-
-@callback(Output("dk-nuclides-box", "style"), Output("dk-libmat-field", "style"),
+@callback(Output("dk-libmat-field", "style"), Output("dk-new-mat", "style"),
           Output("dk-cell-field", "style"), Output("dk-mat-info", "style"),
-          Output("dk-cell-info", "style"), Input("dk-mode", "value"))
+          Output("dk-cell-info", "style"), Input("dk-mode", "value"),
+          prevent_initial_call=True)
 def mode_boxes(mode):
-    """What each mode asks for: the nuclides table, a library material or a cell."""
+    """What each mode asks for: a library material (or the way to make one) or a cell."""
     pick = {"flex": "0 1 380px", "minWidth": 0}
-    return ({"display": "grid"} if mode == "nuclides" else HIDE,
-            pick if mode == "material" else HIDE, pick if mode == "cell" else HIDE,
-            None if mode == "material" else HIDE, None if mode == "cell" else HIDE)
+    lib = mode == "material"
+    return (pick if lib else HIDE, None if lib else HIDE, HIDE if lib else pick,
+            None if lib else HIDE, HIDE if lib else None)
 
 
 @callback(Output("dk-mass", "value"), Output("dk-mass", "readOnly"),
-          Output("dk-mass", "className"), Output("dk-mass-note", "children"),
-          Input("dk-mode", "value"), Input("dk-nucs", "data"), Input("dk-cell", "value"),
-          Input(VIEW, "data"), State("dk-libmass", "data"), State("editor", "value"))
-def sample_mass(mode, rows, cell, _view, libmass, text):
-    """The sample's mass: typed for a library material; the nuclides' own (amounts in
-    activity converted by their half-lives) or the cell's density × VOL otherwise."""
-    if mode == "material":
-        return libmass, False, "", "typed: the mass of the library material"
-    try:
-        atoms, _ = _atoms(mode, rows, text, cell, None)
-    except (ValueError, TypeError) as err:
-        return None, True, "readonly", str(err)
-    if not atoms:
-        return None, True, "readonly", "add a nuclide with an amount"
-    g = decay.emitter_mass(atoms)
-    how = ("the nuclides' masses summed (activities and atoms converted)" if mode == "nuclides"
-           else f"the cell's density × its VOL ({decay.cell_volume(text or '', int(cell)):.6g} cm³)")
-    return float(f"{g:.6g}"), True, "readonly", how
-
-
-@callback(Output("dk-libmass", "data"), Input("dk-mass", "value"), State("dk-mode", "value"),
+          Output("dk-mass", "className"), Output("dk-mass-unit", "value"),
+          Output("dk-mass-unit", "disabled"), Output("dk-mass-note", "children"),
+          Input("dk-mode", "value"), Input("dk-cell", "value"),
+          Input(VIEW, "data"), State("dk-libmass", "data"), State("editor", "value"),
           prevent_initial_call=True)
-def keep_libmass(mass, mode):
-    """The mass typed for a library material (kept while another mode shows its own)."""
+def sample_mass(mode, cell, _view, libmass, text):
+    """The amount: typed for a library material (a mass, or its activity at 0); the
+    cell's density × VOL otherwise."""
+    if mode == "material":
+        value, unit = libmass or [None, "g"]
+        return (value, False, "", unit, False,
+                "typed: the material's mass, or its activity at 0 (by its Bq/g)")
+    try:
+        atoms, _ = _atoms(mode, text, cell, None)
+    except (ValueError, TypeError) as err:
+        return None, True, "readonly", "g", True, str(err)
+    g = decay.emitter_mass(atoms)
+    how = f"the cell's density × its VOL ({decay.cell_volume(text or '', int(cell)):.6g} cm³)"
+    return float(f"{g:.6g}"), True, "readonly", "g", True, how
+
+
+@callback(Output("dk-libmass", "data"), Input("dk-mass", "value"),
+          Input("dk-mass-unit", "value"), State("dk-mode", "value"),
+          prevent_initial_call=True)
+def keep_libmass(mass, unit, mode):
+    """The amount typed for a library material (kept while the cell mode shows its own)."""
     if mode != "material":
         raise PreventUpdate
-    return mass
+    return [mass, unit or "g"]
 
 
 @callback(Output("dk-libmat", "options"), Input("dk-mode", "value"),
-          Input("lib-version", "data"), prevent_initial_call=True)
-def libmat_options(mode, _v):
+          Input("lib-version", "data"), Input(VIEW, "data"), prevent_initial_call=True)
+def libmat_options(mode, _v, _view):
     """Library materials, the ones with no activity to speak of greyed out."""
     if mode != "material":
         raise PreventUpdate
@@ -955,43 +888,31 @@ def libmat_options(mode, _v):
 
 
 @callback(Output("dk-matsel", "data"), Output("dk-mat-info", "children"),
-          Input("dk-libmat", "value"), Input("dk-libmass", "data"))
-def matsel(mid, mass):
-    """The picked library material and its mass."""
+          Input("dk-libmat", "value"), Input("dk-libmass", "data"), prevent_initial_call=True)
+def matsel(mid, amount):
+    """The picked library material and its mass (g; an activity converted by its Bq/g)."""
     from ..materials import matdb
     m = matdb.get(mid)
-    info = ""
-    if m is not None:
-        info = (f"{m['source']} · "
-                + (f"{m['density']:g} g/cm³ · " if m.get("density") else "")
-                + f"{matdb.specific_activity(m):.4g} Bq/g")
-    return {"mid": mid, "mass": mass}, info
+    if m is None:
+        return {"mid": mid, "mass": None}, ""
+    sa = matdb.specific_activity(m)
+    info = (f"{m['source']} · " + (f"{m['density']:g} g/cm³ · " if m.get("density") else "")
+            + f"{sa:.4g} Bq/g")
+    return {"mid": mid, **mass_of(amount, sa)}, info
 
 
-@callback(Output("dk-nucs", "data"), Input("dk-catalog", "selected_row_ids"),
-          State("dk-catalog", "data"), State("dk-nucs", "data"), prevent_initial_call=True)
-def in_inventory(ticked, shown, rows):
-    """The radionuclides ticked in the catalog are the inventory's: a tick adds one (1 Ci,
-    or 1 g of a stable nuclide), an untick takes it out (those the filter hides stay); the
-    amounts typed stay."""
-    ticked = list(ticked or [])
-    seen = {r["id"] for r in shown or []}
-    have = {r["nuclide"]: r for r in rows or []}
-    out = [have[n] for n in have if n in ticked or n not in seen]
-    for n in ticked:
-        if n not in have:
-            out.append({"nuclide": n, "amount": 1.0,
-                        "unit": "Ci" if decay.decay_constant(n) else "g",
-                        "hl": _fmt_hl(decay.half_life(n))})
-    if [r["nuclide"] for r in out] == [r["nuclide"] for r in rows or []]:
-        raise PreventUpdate
-    return out
-
-
-@callback(Output("dk-nucs-empty", "children"), Input("dk-nucs", "data"))
-def empty_note(rows):
-    """What to do while the inventory has no nuclides."""
-    return "" if rows else "None yet: tick radionuclides on the left."
+def mass_of(amount, bq_per_g: float) -> dict:
+    """{mass (g)} of an amount [value, unit] (g, kg, mg, or Bq … Ci of the material), or
+    {why} it can't be had."""
+    value, unit = (amount or [None, "g"]) if isinstance(amount, (list, tuple)) else (amount, "g")
+    if value in (None, ""):
+        return {"mass": None}
+    x = float(value) * AMOUNT_UNITS.get(unit or "g", 1.0)
+    if (unit or "g") in MASS_UNITS:
+        return {"mass": x}
+    if not bq_per_g > 0:
+        return {"mass": None, "why": "this material isn't radioactive: give its mass"}
+    return {"mass": x / bq_per_g}
 
 
 @callback(Output("dk-cell", "options"), State("editor", "value"), State("study-preview", "value"),
@@ -1384,3 +1305,4 @@ def dep_mctal(st, _view, cur, efile):
     if best is None:
         raise PreventUpdate
     return best[1]
+

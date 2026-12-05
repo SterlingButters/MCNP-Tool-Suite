@@ -1070,6 +1070,30 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
     `SUITE_TEST_U235` names a folder with 92235.710nc); the GUI test plans a history with
     cooling and steps through it.
 
+## Bateman inventory from the library; optimization pass (2026-12-05)
+
+- **Start from: Nuclides removed** (asked, with a link): a composition is made in one
+  place, the Data tab. The Bateman inventory is a library material or a cell's;
+  **New material ›** beside the picker opens Data › New material (`data.from_materials`,
+  the one writer of that jump). What the nuclides table gave that the library didn't, an
+  amount as an activity, moved to the amount's unit: g, kg, mg or Bq … Ci of the material
+  at 0, converted by its Bq/g (`bateman.mass_of`; a material with no activity asks for a
+  mass). Gone with it: the 1,913-row radionuclide catalog (its Emits filter), the
+  inventory table and their callbacks.
+- **Page load**: callbacks at load 86 → 68, idle ~12.9 → ~9.8 s (this sandbox), DOM nodes
+  16.5k → 9.8k. The Bateman and Data tabs added since the last pass ran their views at
+  load (a Bateman solve chain through the material store, the Data views' table queries,
+  mode boxes and previews); they now start from the layout (the first results written
+  into it: the New material hint, the empty preview, the Cross sections view shown,
+  the library-material fields) and run when their tab opens (`view-<tab>`).
+- **Dead code**: `geometry.mesh.embed_cards` (superseded by `place_mesh`) and its tests;
+  `decay.energy_cards`, `decay.n_needed`; unused constants (`runner.REMOTE_DEFAULT`,
+  `reactor.PER_SECOND`, `inventory.QUANTITIES`) and attributes; CSS of removed views
+  (`.xs-explorer`, `.xs-nuclides`, `.lib-nuc`, `.lib-val`); a stale help column; lint
+  (unused imports and locals). Kept on purpose: functions only the tests call that are
+  the module's API (`decay.atoms_from`, `decay.write_source`, `axial.set_swaps` — hand
+  swaps are still honoured —, `reactor.remove_tallies`, `rssa.track_size`).
+
 ## Eleven small things, and ACT in Materials (2026-12-05)
 
 - **Assignment banner** (`materials_cells.banner`): `position: sticky; bottom` inside the

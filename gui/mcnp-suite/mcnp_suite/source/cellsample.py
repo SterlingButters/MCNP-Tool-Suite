@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 
@@ -80,7 +80,6 @@ def _shape(refs, surfs):
     got = [(sense, surfs[s]) for sense, s in refs]
     if any(s is None or s.tr is not None or s.transform is not None for _, s in got):
         return None
-    kinds = sorted(s.kind.lower() for _, s in got)
     # balls and shells
     sph = [(sense,) + _SPHERES[s.kind.lower()](s.params) for sense, s in got
            if s.kind.lower() in _SPHERES]

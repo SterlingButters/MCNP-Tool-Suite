@@ -29,7 +29,6 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence
 
 LOCAL_DEFAULT = "{mcnp} i={input} n={stem}. {files}"
-REMOTE_DEFAULT = "mcnp6 i={input} n={stem}. {files}"
 KEEP_LINES = 400
 
 

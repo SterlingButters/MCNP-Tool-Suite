@@ -65,7 +65,8 @@ def panel():
             html.Div([
                 dcc.RadioItems(id="da-mode", value="material", inline=True,
                                className="segmented", options=MODES),
-                html.Span(id="da-mode-hint", className="muted"),
+                html.Span("a click adds the nuclide to the material (ticked)",
+                          id="da-mode-hint", className="muted"),
             ], className="row wrap"),
             html.Div("Drag to pan, scroll to zoom (names appear when zoomed in). Outlined: "
                      "the constituents; filled: the ticked ones, which the plotter shows.",
@@ -92,7 +93,8 @@ def panel():
                 table("da-parts", PARTS_COLUMNS, fit=True, compact=True,
                       editable=True, row_deletable=True, page_action="none",
                       row_selectable="multi", selected_rows=[], data=[dict(BLANK)]),
-                html.Div(id="da-preview", className="top-gap"),
+                html.Div(html.Div("No nuclides yet: click some on the chart.",
+                                  className="muted"), id="da-preview", className="top-gap"),
                 html.Div(id="da-card"),
                 html.Div("A material as it will be after decaying (daughters grown in) is "
                          "made in the Bateman tab.", className="hint"),
@@ -234,7 +236,8 @@ def cell_nuclides(rows) -> list[str]:
 
 # ============================================================================ callbacks
 @callback(Output("da-new-box", "style"), Output("da-cells-box", "style"),
-          Output("da-mode-hint", "children"), Input("da-mode", "value"))
+          Output("da-mode-hint", "children"), Input("da-mode", "value"),
+          prevent_initial_call=True)
 def mode_boxes(mode):
     """New material: the editable constituents; Deck cells: the picked cells'."""
     if mode == "cells":
@@ -367,7 +370,7 @@ def chart(scheme, Z, N, prows, crows, mode, sel, relayout, view):
 
 @callback(Output("da-preview", "children"), Output("da-card", "children"),
           Output("da-add", "disabled"),
-          Input("da-parts", "data"), Input("da-basis", "value"))
+          Input("da-parts", "data"), Input("da-basis", "value"), prevent_initial_call=True)
 def preview(rows, basis):
     """The material the parts make and its M card."""
     if not any((r.get("nuclide") or "").strip() for r in rows or []):
@@ -410,15 +413,16 @@ def add(_n, name, rows, basis, version):
           Output("da-cells", "options", allow_duplicate=True),
           Output("da-cells", "value", allow_duplicate=True),
           Input("ca-to-data", "n_clicks"), Input("nm-new", "n_clicks"),
+          Input("dk-new-mat", "n_clicks"),
           State("ca-table", "selected_row_ids"), State("editor", "value"),
           State("study-preview", "value"), prevent_initial_call=True)
-def from_materials(_cells, _new, ids, text, preview):
+def from_materials(_cells, _new, _bt, ids, text, preview):
     """Cell assignments › View in Data: the ticked cells in Deck cells mode (the options
-    with them, so the dropdown keeps them); Material library › New material: the New
-    material mode."""
+    with them, so the dropdown keeps them); Material library › New material and Bateman ›
+    Inventory › New material: the New material mode."""
     if not ctx.triggered or not (ctx.triggered[0].get("value")):
         raise PreventUpdate
-    if ctx.triggered_id == "nm-new":
+    if ctx.triggered_id in ("nm-new", "dk-new-mat"):
         return "Data", "material", no_update, no_update
     opts = cell_options(deck_model(text, preview))
     have = {o["value"] for o in opts}
@@ -427,7 +431,7 @@ def from_materials(_cells, _new, ids, text, preview):
 
 @callback([Output(f"da-v-{k}", "style") for k in ("xs", "decay", "rx", "levels", "branch",
                                                   "yields")],
-          Input("da-view-tab", "value"))
+          Input("da-view-tab", "value"), prevent_initial_call=True)
 def view_tab(view):
     """One view of the plotter's bar at a time."""
     return [SHOW if k == view else HIDE

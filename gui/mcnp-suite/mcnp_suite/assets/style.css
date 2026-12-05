@@ -406,8 +406,6 @@ html body .dash-table-container .dash-spreadsheet-container .dash-spreadsheet-in
 .lib-align .lib-head:empty { display: block; }       /* keeps its row: the body stays 2nd */
 .lib-align .meta-row { margin: 0; min-height: 0; }
 .lib-body { display: flex; flex-direction: column; gap: 6px; }
-.lib-nuc { width: 120px; }
-.lib-val { width: 90px; }
 #lib-filter { width: 100%; }
 #lib-filter.invalid { border-color: var(--error); }
 .lib-right .cell-pick { width: 150px; }
@@ -538,7 +536,6 @@ body.col-dragging, body.col-dragging * { user-select: none !important; }
 /* fine print under a table: what is picked, and what it is for */
 .fine { font-size: 11.5px; line-height: 1.4; margin-top: 6px; }
 .mat-left { flex: 0.5 1 0; }
-.xs-explorer { border-top: 2px solid var(--line); padding-top: 14px; margin-top: 18px; }
 .libs .subhead { margin-top: 12px; }
 /* the cell being edited / last clicked: the theme's selection, not Dash's pink */
 html body .dash-spreadsheet-container .dash-spreadsheet-inner td.cell--selected {
@@ -724,7 +721,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--secondary); }
   margin: 4px 0 2px; font-size: 11px; color: var(--muted); }
 .xs-key-item { display: inline-flex; align-items: center; gap: 5px; }
 .xs-key-line { width: 34px; height: 8px; filter: none; }
-.xs-nuclides { min-width: 0; }
 
 /* source particles in the plotter (srcview.py) */
 .src-grp { display: flex; align-items: center; gap: 6px; }

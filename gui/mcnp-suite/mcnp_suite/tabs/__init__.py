@@ -32,5 +32,6 @@ RAIL = [
 ]
 # the tabs whose edits come through dispatch's own inputs
 WRITERS = (geometry, materials, tallies, tally_assign, parameterization)
-# not a tab: the open deck's history, drawn in the plotter (its switch: the project browser)
+# not a tab: the open deck's history, drawn in the plotter (its switch: the project browser);
+# imported for its callbacks
 STAGES = (history,)

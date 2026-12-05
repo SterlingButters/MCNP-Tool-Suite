@@ -1,6 +1,5 @@
 """Data › New material (nuclides from the chart of nuclides) and the views of a nuclide's data;
 the Bateman tab decaying a library material."""
-import re
 
 
 def _click_chart_centre(app):
@@ -215,7 +214,7 @@ def test_bateman_from_a_library_material(app):
     app.tab("Bateman")
     app.radio("dk-mode", "Library material")
     assert app.visible("#dk-libmat-field") and not app.visible("#dk-cell-field")
-    assert not app.visible("#dk-nuclides-box") and not app.visible("#dk-cell-info")
+    assert not app.visible("#dk-cell-info") and app.visible("#dk-new-mat")
     # left-aligned, the mass beside the material, level with it
     lib, mass = app.box("#dk-libmat-field .Select, #dk-libmat"), app.box("#dk-mass")
     sec = app.box("#dk-section")
@@ -234,11 +233,16 @@ def test_bateman_from_a_library_material(app):
     _fill(app, "dk-mass", "2")
     app.wait_idle(600)
     assert "slurry, 2 g" in app.page.locator("#bt-status").inner_text()
-    # Nuclides: the mass is worked out (and can't be typed); back here it's what was typed
-    app.radio("dk-mode", "Nuclides")
+    # Cell material: the mass is the cell's (and can't be typed); back here it's what was typed
+    app.radio("dk-mode", "Cell material")
     assert app.page.locator("#dk-mass").evaluate("e => e.readOnly")
     app.radio("dk-mode", "Library material")
     assert app.page.locator("#dk-mass").input_value() == "2"
+    # or as an activity at 0 (by its Bq/g)
+    app.pick("dk-mass-unit", "MBq", exact=True)
+    assert "slurry, " in app.page.locator("#bt-status").inner_text()
+    assert "activity 2e+06 Bq at 0" in app.page.locator("#bt-status").inner_text()
+    app.pick("dk-mass-unit", "g", exact=True)
     # the time boxes and their units sit level
     a, u, b = app.box("#bt-end"), app.box("#bt-end-unit"), app.box("#bt-at")
     mid = lambda x: x["y"] + x["height"] / 2                 # noqa: E731
