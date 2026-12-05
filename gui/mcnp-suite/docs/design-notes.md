@@ -1141,7 +1141,16 @@ of it for a 90-line deck.
   A deck-length table is still drawn in full (the cell assignments of 1,000 cells: 17k
   elements, ~0.6 s of style and layout when Materials is shown); DataTable's own
   virtualization breaks the suite's column widths (percentages, fixed layout) and needs
-  its own work.
+  its own work. How far it got (ca-table, `virtualization=True`): DataTable measures a
+  table drawn hidden at 1e6 px, so its fragments need `width: 100% !important` on
+  `.cell-0-1`, `.cell-1-1` and `table` only (on `.cell-x-0`, the empty fixed-column
+  fragment, it pushes the body off to the right) and `style_table` a fixed `height`.
+  Then the rows draw in view and scroll (1,000 cells: 337 elements, Materials shown in
+  0.4 s), but (1) faint row text shows through the header when scrolled and (2) the
+  filter row's menus (`.ddf-btn`) can't be clicked: the header is drawn twice (the
+  fixed fragment and the body's own copy) and `tables.js` dresses the copy that is
+  covered. Next: make `tables.js` work on the `.cell-0-1` header and hide the body's
+  copy.
 - **The Boundaries table** compares with what the page holds (its data and ticks are
   State already): equal, nothing is sent, so its buttons' callback isn't set off per
   edit.
