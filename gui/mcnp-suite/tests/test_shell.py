@@ -23,13 +23,14 @@ def test_responses_share_the_library_panel():
 
 
 def test_stage_views():
-    # (model, results, weight windows, the manual's PDF, the history; then the model's
-    # toolbar)
+    # (model, results, weight windows, the manual's PDF, the history, the Data tab's views;
+    # then the model's toolbar)
     show = lambda v: [s["display"] for s in A.switch_stage(v)]        # noqa: E731
-    assert show("ww") == ["none", "none", "flex", "none", "none", "none"]
-    assert show("model") == ["flex", "none", "none", "none", "none", "flex"]
-    assert show("manual") == ["none", "none", "none", "flex", "none", "none"]
-    assert show("history") == ["none", "none", "none", "none", "flex", "none"]
+    assert show("ww") == ["none", "none", "flex", "none", "none", "none", "none"]
+    assert show("model") == ["flex", "none", "none", "none", "none", "none", "flex"]
+    assert show("manual") == ["none", "none", "none", "flex", "none", "none", "none"]
+    assert show("history") == ["none", "none", "none", "none", "flex", "none", "none"]
+    assert show("data") == ["none", "none", "none", "none", "none", "flex", "none"]
 
 
 def test_geometry_confirmation_text():

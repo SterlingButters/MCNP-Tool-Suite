@@ -96,7 +96,7 @@ def stage():
         html.Div(geometry.stage_tools(), id="stage-head", className="stage-head"),
         dcc.Store(id="stage-view", data="model"),
         geometry.stage(), outputs.stage(), variance_reduction.ww_stage(), tabs.manual.stage(),
-        tabs.history.stage(),
+        tabs.history.stage(), tabs.data.stage(),
     ], className="stage")
 
 
@@ -396,8 +396,10 @@ clientside_callback(
         var shown = divs[active] || active;
         var out = ids.map(function (p) { return {display: p === shown ? "flex" : "none"}; });
         out.push(tabs.map(function (p) { return p === active ? "rail-btn active" : "rail-btn"; }));
-        // the Manual's PDF takes the whole left half (the editor steps aside)
-        out.push(active ? (active === "Manual" ? "workspace manual" : "workspace")
+        // the Manual's PDF and the Data tab's views take the whole left half (the editor
+        // steps aside)
+        out.push(active ? (active === "Manual" || active === "Data" ? "workspace manual"
+                                                                    : "workspace")
                         : "workspace folded");
         out.push(active ? (labels[active] || active) : "");
         return out;
@@ -410,13 +412,15 @@ clientside_callback(
 
 @callback(Output("stage-model", "style"), Output("stage-results", "style"),
           Output("stage-ww", "style"), Output("stage-manual", "style"),
-          Output("stage-history", "style"), Output("stage-head", "style"),
+          Output("stage-history", "style"), Output("stage-data", "style"),
+          Output("stage-head", "style"),
           Input("stage-view", "data"))
 def switch_stage(view):
     """Show the plotter's view the open tab wants (model, results, weight windows, the
-    manual) or the deck's history (its switch in the project browser)."""
+    manual, the Data tab's views) or the deck's history (its switch in the project
+    browser)."""
     return [{"display": "flex" if v == view else "none"}
-            for v in ("model", "results", "ww", "manual", "history")] \
+            for v in ("model", "results", "ww", "manual", "history", "data")] \
         + [{"display": "flex" if view == "model" else "none"}]
 
 
@@ -430,7 +434,8 @@ def switch_stage(view):
 def follow_tab(tab, results, view, hist, ww=None):
     """The plotter follows the open tab: Outputs → the run's 3-D results (once a run with
     any is picked), Variance Reduction → the weight windows it opened, anything else → the
-    model. Folding the panel keeps what is shown."""
+    model (the Manual and Data tabs their own views). Folding the panel keeps what is
+    shown."""
     if not tab or "on" in (hist or []):       # (the history stays till it's switched off)
         raise PreventUpdate
     want = "model"
@@ -438,6 +443,8 @@ def follow_tab(tab, results, view, hist, ww=None):
         want = "results"
     elif tab == "Manual":
         want = "manual"
+    elif tab == "Data":
+        want = "data"
     elif tab == "VR" and (ww or {}).get("path"):
         want = "ww"
     if want == view:

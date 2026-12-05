@@ -1070,6 +1070,30 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
     `SUITE_TEST_U235` names a folder with 92235.710nc); the GUI test plans a history with
     cooling and steps through it.
 
+## Data tab in the plotter pane (2026-12-04)
+
+The user: the Data tab had too much in one pane. The chart and the new-material form stay
+in the right pane; the visualizations take over the plotter pane wholesale (like the
+manual's PDF), with a bar of views instead of sections. Constituents' rows get tick boxes
+that choose the nuclides the views show; no "Data for" dropdown.
+
+- **Stage view** `stage-data` (in `switch_stage`, like `stage-manual`; the Data tab makes
+  the workspace `manual` so the stage fills the left half). A segmented bar (`da-view-tab`:
+  Cross sections, Decay, Reactions, Excited states, Isomer branching, Fission yields) shows
+  one `da-v-*` div; each view's callback returns early (PreventUpdate) unless it is the
+  active one, so only the shown view is computed.
+- **One selection**: `da-sel` = the ticked rows' nuclides (`da-parts` in New material,
+  `da-cellparts` in Deck cells, both `row_selectable="multi"`). Added nuclides come ticked
+  (`tick_parts` follows each tick to its nuclide when rows are added or ✕'d); a newly
+  picked cell's rows come ticked (`tick_cells`). The chart fills the ticked squares and
+  outlines the rest. The explorer's own Nuclides picker is gone (one way to choose): it
+  draws the σ of the ticked nuclides (an elemental table counts for its element).
+- **Many nuclides per view**: the decay, reactions and yields tables lead each nuclide's
+  rows with its name; the line spectra, level schemes, branching and yield curves carry it
+  in the trace names; the excited-states schemes sit side by side.
+- The rail's buttons were shrunk by the control-height rule's `.rail button` reset (36 → auto);
+  restored to 36 px in a 46 px rail.
+
 ## Zones of a core's assemblies (2026-12-04)
 
 The user, on splitting every placement: a core of millions of pins would make the deck

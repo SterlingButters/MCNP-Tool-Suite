@@ -1,7 +1,7 @@
-"""The cross-section explorer (Data tab): materials of the cells ticked in Cell assignments
-(View in Data; at their densities) or of the new material, nuclides from its own picker
-(most of Σ first), line styles keyed under the reaction toggles, and no placeholder legend
-traces."""
+"""The cross-section explorer (Data tab, the plotter's Cross sections view): materials of the
+cells ticked in Cell assignments (View in Data; at their densities) or of the new material,
+the σ of the nuclides ticked in Constituents, line styles keyed under the reaction toggles,
+and no placeholder legend traces."""
 import importlib.util
 from pathlib import Path
 
@@ -61,18 +61,24 @@ def test_explorer(app, xsdata):
     assert [(r["cell"], r["nuclide"]) for r in cells] == [(1, "H-1"), ("", "O-16"),
                                                           (3, "U-235"), ("", "O-16")]
     shapes = app.prop("da-chart", "figure")["layout"]["shapes"]
-    assert len([s for s in shapes if not s.get("fillcolor")]) == 3     # H-1, O-16, U-235
-    assert app.prop("da-focus", "value") == "H-1"      # the first, filled
+    # every row ticked: all three filled, and the plotter shows them (Cross sections first)
+    assert app.prop("da-sel", "data") == ["H-1", "O-16", "U-235"]
+    assert len([s for s in shapes if s.get("fillcolor")]) == 3
+    assert app.visible("#da-v-xs") and not app.visible("#da-v-decay")
     assert app.page.locator("#xs-n-block .xs-key-item").count() >= 4          # the line key
-    picked = app.prop("xs-nuclides", "value")
-    opts = app.prop("xs-nuclides", "options")
-    assert picked and picked[0] == opts[0]["value"] and "% of Σ in" in opts[0]["label"]
     fig = figure(app)
     assert all(t["x"] and t["x"] != [None] for t in fig["data"])     # every trace a curve
     legend = [t["name"] for t in fig["data"] if t.get("showlegend")]
     assert "M1" in legend and "M2" in legend
-    micro = {t["meta"].split(" · ")[0] for t in fig["data"] if t.get("yaxis") != "y2"}
-    assert micro and micro <= {o["label"].split(" · ")[0] for o in opts}
+    micro = lambda: {t["meta"].split(" · ")[0] for t in figure(app)["data"]   # noqa: E731
+                     if t.get("yaxis") != "y2"}
+    before = micro()
+    # U-235's row unticked: its σ goes (and its square is outlined only)
+    app.page.locator("#da-cellparts td.dash-select-cell input").nth(2).click()
+    app.wait_idle()
+    assert app.prop("da-sel", "data") == ["H-1", "O-16"]
+    after = micro()
+    assert after and after < before, (before, after)
     # M1 at its second density too: two M1 curves, told apart by density
     app.pick("da-cells", "cell 2")
     names = [t["name"] for t in figure(app)["data"] if t.get("showlegend")]
@@ -88,7 +94,7 @@ def test_explorer(app, xsdata):
     app.page.mouse.click(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
     app.wait_idle()
     assert [r["nuclide"] for r in app.prop("da-parts", "data")] == ["U-235", ""]
-    assert "give a density" in app.page.locator("#xs-hint").inner_text()
+    assert "Give a density" in app.page.locator("#xs-hint").inner_text()
     assert not [t for t in figure(app)["data"] if t.get("yaxis") == "y2"]   # σ only
     app.page.locator("#da-rho").fill("1")
     app.page.locator("#da-rho").press("Enter")

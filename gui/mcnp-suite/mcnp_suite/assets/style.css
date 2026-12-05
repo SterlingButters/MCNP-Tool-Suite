@@ -1116,7 +1116,7 @@ button:not(.rail-btn):not(.files-open-btn):not(.ddf-btn):not(.dash-input-stepper
   display: inline-flex; align-items: center; justify-content: center; }
 button.dash-dropdown { min-height: var(--ctl-h); height: var(--ctl-h); box-sizing: border-box; }
 .row .dash-dropdown, .field .dash-dropdown { min-height: var(--ctl-h); }
-.rail button, .dash-table-container button, .dash-dropdown-content button,
+.dash-table-container button, .dash-dropdown-content button,
 .dash-spreadsheet-container button { height: auto; display: revert; }
 .dash-input-container, .row > .dash-input-container {
   box-sizing: border-box; height: var(--ctl-h); min-height: 0; border: 1px solid var(--line);
@@ -1143,3 +1143,9 @@ button.dash-dropdown { min-height: var(--ctl-h); height: var(--ctl-h); box-sizin
 /* the segments touch (Dash 4 spaces inline options apart: a blank strip between two) */
 .segmented { gap: 0; }
 .segmented label, .segmented .dash-options-list-option { margin: 0; }
+
+/* the Data tab's views in the plotter: a bar of views, one view below it (scrolls) */
+#stage-data { flex: 1; min-height: 0; overflow: hidden; }
+.da-tools { flex-wrap: wrap; }
+.da-views { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 18px; }
+.da-view { display: flex; flex-direction: column; gap: 6px; }

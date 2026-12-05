@@ -28,7 +28,7 @@ def _fill(app, id, v):
 
 def test_new_material_from_the_chart(app):
     """Data tab › New material: nuclides from the chart of nuclides (Materials › New material
-    opens it), each click the nuclide the views show."""
+    opens it), each added ticked: shown in the plotter's views."""
     app.tab("Materials")
     app.page.locator("#nm-new").click()
     app.wait_idle()
@@ -48,13 +48,17 @@ def test_new_material_from_the_chart(app):
     _snap(app, 27, 33)
     _click_chart_centre(app)
     assert [r["nuclide"] for r in app.prop("da-parts", "data")] == ["Co-60", ""]
-    assert app.prop("da-focus", "value") == "Co-60"
+    assert app.prop("da-sel", "data") == ["Co-60"]
     _snap(app, 26, 30)
     _click_chart_centre(app)
     rows = app.prop("da-parts", "data")
     assert [r["nuclide"] for r in rows] == ["Co-60", "Fe-56", ""]
     assert rows[0]["hl"].endswith(" y") and rows[1]["hl"] == "stable"
-    assert app.prop("da-focus", "value") == "Fe-56"
+    assert app.prop("da-sel", "data") == ["Co-60", "Fe-56"]
+    # unticked: not in the views (still in the material)
+    app.page.locator("#da-parts td.dash-select-cell input").nth(0).click()
+    app.wait_idle()
+    assert app.prop("da-sel", "data") == ["Fe-56"]
     # or typed in the empty last row (an isomer: not on the chart); a new empty row follows
     c = app.page.locator('#da-parts td[data-dash-column="nuclide"]').nth(2)
     c.dblclick()
@@ -67,9 +71,9 @@ def test_new_material_from_the_chart(app):
     app.page.locator('#da-parts td.dash-delete-cell').nth(2).click()      # (✕: gone again)
     app.wait_idle()
     assert [r["nuclide"] for r in app.prop("da-parts", "data")] == ["Co-60", "Fe-56", ""]
-    # both outlined on the chart, the "Data for" one filled
+    # both outlined on the chart, the ticked one filled
     shapes = app.prop("da-chart", "figure")["layout"]["shapes"]
-    assert len(shapes) == 3 and sum(1 for s in shapes if s.get("fillcolor")) == 1
+    assert sum(1 for s in shapes if s.get("fillcolor")) == 1
     # the colour schemes
     app.radio("da-scheme", "half-life")
     assert app.prop("da-chart", "figure")["data"][0]["colorscale"] == "Viridis"
@@ -95,18 +99,33 @@ def test_new_material_from_the_chart(app):
     assert not app.errors
 
 
+def _view(app, label, id):
+    app.radio("da-view-tab", label)
+    assert app.visible(f"#da-v-{id}")
+
+
+def _clear(app):
+    """An empty new material (rows of earlier tests ✕'d)."""
+    while app.page.locator("#da-parts td.dash-delete-cell").count() > 1:
+        app.page.locator("#da-parts td.dash-delete-cell").first.click()
+        app.wait_idle()
+
+
 def test_nuclide_data_views(app):
-    """The views of the "Data for" nuclide: decay, reactions (Q, thresholds, the
+    """The plotter's views of the ticked nuclides: decay, reactions (Q, thresholds, the
     calculator), excited states, isomeric branching (and ENDF's gaps), fission yields."""
     app.tab("Data")
+    app.radio("da-mode", "New material")
+    _clear(app)
     _snap(app, 95, 146)                                      # Am-241
     _click_chart_centre(app)
-    assert app.prop("da-focus", "value") == "Am-241"
-    head = app.page.locator("#da-decay-head").inner_text()
-    assert "Am-241 (5/2−): t½ 433 y" in head, head
+    assert app.prop("da-sel", "data") == ["Am-241"]
+    _view(app, "Decay", "decay")
     modes = app.prop("da-modes", "data")
+    assert (modes[0]["nuclide"], modes[0]["jp"], modes[0]["hl"]) == ("Am-241", "5/2−", "433 y")
     assert modes[0]["mode"] == "α" and modes[0]["daughter"] == "Np-237"
     assert app.visible("#da-lines")
+    _view(app, "Reactions", "rx")
     rx = {r["reaction"]: r for r in app.prop("da-rx", "data")}
     assert rx["(n,γ)"]["product"] == "Am-242" and rx["(n,γ)"]["isomers"].startswith("ENDF:")
     assert float(rx["(n,2n)"]["q"]) < 0 < float(rx["(n,2n)"]["threshold"])
@@ -115,18 +134,27 @@ def test_nuclide_data_views(app):
     _fill(app, "da-rx-calc", "Fe-56(n,p)")
     out = app.page.locator("#da-rx-result").inner_text()
     assert "Mn-56" in out and "threshold 2.96" in out, out
+    _view(app, "Excited states", "levels")
     levels = app.prop("da-levels-table", "data")
     assert levels[0]["name"] == "Am-241" and levels[0]["jp"] == "5/2−" and levels[0]["e"] == "0"
+    _view(app, "Isomer branching", "branch")
     names = [t["name"] for t in app.prop("da-branch", "figure")["data"]]
-    assert "(n,γ) → Am-242m" in names
-    assert [t["name"] for t in app.prop("da-yields", "figure")["data"]] == ["thermal", "500 keV", "14 MeV"]
+    assert any(n.endswith("→ Am-242m") for n in names), names
+    _view(app, "Fission yields", "yields")
+    names = [t["name"] for t in app.prop("da-yields", "figure")["data"]]
+    assert names == ["Am-241 thermal", "Am-241 500 keV", "Am-241 14 MeV"], names
     top = app.prop("da-yield-top", "data")
     assert top and top[0]["product"]
-    # a nuclide whose capture isomer ENDF doesn't split: said so
+    # a nuclide whose capture isomer ENDF doesn't split: said so (Am-241 unticked)
     _snap(app, 47, 62)                                       # Ag-109
     _click_chart_centre(app)
+    app.page.locator("#da-parts td.dash-select-cell input").nth(0).click()
+    app.wait_idle()
+    assert app.prop("da-sel", "data") == ["Ag-109"]
+    _view(app, "Isomer branching", "branch")
     note = app.page.locator("#da-branch-note").inner_text()
     assert "(n,γ) → Ag-110 (not Ag-110m)" in note, note
+    _view(app, "Fission yields", "yields")
     assert "No fission yields for Ag-109" in app.page.locator("#da-yield-head").inner_text()
     assert not app.errors
 

@@ -163,8 +163,9 @@ The deck's materials as a table; per nuclide the table that will load (MCNP's ru
 MX, M-card libraries, xLIB, xsdir order) and atom / weight fractions. The PNNL-15870 Rev. 2
 compendium (411 materials) to add from, bulk assignment of materials to cells and S(α,β)
 suggestions. The **Data** tab holds the chart of nuclides: build a new material from it,
-or pick deck cells to see their nuclides; plot microscopic and macroscopic cross sections
-from your ACE tables; and look up any nuclide's decay (modes, Q values, emissions),
+or pick deck cells to see their nuclides; tick nuclides to show them in the plotter's
+views: microscopic and macroscopic cross sections from your ACE tables, decay (modes, Q
+values, emissions),
 neutron reactions (products, Q from AME2020 masses, thresholds, σ), excited states,
 isomeric branching (and where ENDF/B-VIII.0 has none) and fission yields.
 

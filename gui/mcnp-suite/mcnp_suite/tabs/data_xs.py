@@ -1,15 +1,12 @@
-"""The cross-section explorer (Data tab): what the material or the cells are made of.
+"""The Data tab's cross sections (in the plotter): what the material or the cells are made of.
 
 Which materials: in New material mode, the material being built (at the density given here,
 for Σ and λ; without one, σ only); in Deck cells mode, the picked cells' materials, each
 at the density of its cells (a material used at two densities is two curves), so the
 macroscopic Σ / mean free path λ is the one the problem sees.
 
-Which nuclides: the Nuclides picker. It lists the constituents of the plotted materials (one
-entry per cross-section table: the same table is the same σ in any material), ordered by
-their share of a material's total Σ (averaged over lethargy). A new material plots all of
-its nuclides; cells start with the few that make most of each material's Σ (the largest,
-until 80 % or four) and the "Data for" nuclide; add or remove any.
+Which nuclides: those ticked in Constituents (their tables' σ; a natural element's own
+table for a ticked isotope of it).
 
 Line styles (one per reaction) are keyed under the reaction toggles; the figure's own
 legend lists the nuclides by element and the materials, and a click hides one.
@@ -26,7 +23,6 @@ from ..source import decay
 from ..nucdata import ace, resolve, xsdir, xsview
 from ..nucdata.elements import symbol
 from ..ui import plots
-from ..ui import widgets
 from ..ui.widgets import GRAPH_CONFIG, HIDE, SHOW, num
 from .parameterization import deck_model
 
@@ -52,8 +48,8 @@ def line_key(reactions) -> html.Div:
     return html.Div(items, className="xs-key")
 
 
-def section():
-    """The Cross sections section of the Data tab."""
+def view():
+    """The Cross sections view of the Data tab's plotter."""
     def block(kind, title, reactions):
         return html.Div([
             html.Div([html.Div(title, className="subhead"),
@@ -63,14 +59,7 @@ def section():
             line_key(reactions),
             dcc.Graph(id=f"xs-{kind}-plot", config=GRAPH_CONFIG),
         ], id=f"xs-{kind}-block", style=HIDE)
-    return widgets.section(
-        "Cross-section explorer",
-        html.Div(id="xs-hint", className="hint"),
-        html.Div([
-            html.Span("Nuclides", className="muted"),
-            dcc.Dropdown(id="xs-nuclides", multi=True, options=[], value=[],
-                         placeholder="nuclides to draw (σ): none", className="xs-nuclides grow"),
-        ], className="row controls"),
+    return html.Div([
         html.Div([
             html.Span("Right axis", className="muted"),
             dcc.RadioItems(id="xs-secondary", options=SECONDARY, value="sigma",
@@ -78,12 +67,13 @@ def section():
             html.Span([html.Span("Density (g/cm³)", className="muted"),
                        num("da-rho", None, "for Σ, λ", "110px", min=0)],
                       id="da-rho-box", className="row", style=HIDE),
-        ], className="row wrap controls"),
+        ], className="row wrap"),
+        html.Div(id="xs-hint", className="hint"),
         block("n", "Neutron", ace.NEUTRON_REACTIONS),
         block("p", "Photon", ace.PHOTON_REACTIONS),
         html.Div(id="xs-notes", className="hint"),
         dcc.Store(id="xs-plotted"),
-        id="xs-section")
+    ], id="da-v-xs", className="da-view")
 
 
 # ============================================================================ model
@@ -236,26 +226,24 @@ def _focus_za(n: str) -> int | None:
 
 
 # ============================================================================ callbacks
-@callback(Output("xs-nuclides", "options"), Output("xs-nuclides", "value"),
-          Output("xs-plotted", "data"), Output("xs-hint", "children"),
-          Output("xs-section", "style"), Output("da-rho-box", "style"),
+@callback(Output("xs-plotted", "data"), Output("xs-hint", "children"),
+          Output("da-rho-box", "style"),
           Input("da-mode", "value"), Input("da-parts", "data"), Input("da-basis", "value"),
-          Input("da-rho", "value"), Input("da-cells", "value"), Input("da-focus", "value"),
+          Input("da-rho", "value"), Input("da-cells", "value"), Input("da-sel", "data"),
           Input("xsdir-key", "data"), Input(VIEW, "data"),
-          State("editor", "value"), State("study-preview", "value"),
-          State("xs-nuclides", "value"), State("xs-plotted", "data"), prevent_initial_call=True)
-def xs_choose(mode, prows, basis, rho, cells, focus, key, _view, text_, preview_, picked,
-              before):
-    """The materials to plot (the new one, or the picked cells') and their nuclides."""
+          State("editor", "value"), State("study-preview", "value"), prevent_initial_call=True)
+def xs_choose(mode, prows, basis, rho, cells, sel, key, _view, text_, preview_):
+    """The materials to plot (the new one, or the picked cells') and the tables of the
+    ticked nuclides."""
     rho_box = SHOW if mode != "cells" else HIDE
-    synth = None
+    synth, complete = None, True
     if mode != "cells":
         if not any((r.get("nuclide") or "").strip() for r in prows or []):
-            return [], [], None, "Add nuclides (chart or table) to plot their σ.", SHOW, rho_box
+            return None, "Add nuclides (chart or table) to plot their σ.", rho_box
         try:
             synth, complete = material_text(prows, basis, rho, _mode_line(text_))
         except (ValueError, KeyError) as e:
-            return [], [], None, f"✕ {e}", SHOW, rho_box
+            return None, f"✕ {e}", rho_box
         model = deck.parse(synth)
         has_rho = complete and rho not in (None, "") and float(rho) > 0
         entries = [{"mat": 1, "rho": -float(rho) if has_rho else None, "cells": [1]}]
@@ -263,46 +251,38 @@ def xs_choose(mode, prows, basis, rho, cells, focus, key, _view, text_, preview_
         model = deck_model(text_, preview_)
         entries = plotted(model, cells)
     if key is None:
-        return [], [], None, ("Load an xsdir (Materials › Nuclear data) to plot cross "
-                              "sections."), SHOW, rho_box
+        return None, "Load an xsdir (Materials › Nuclear data) to plot cross sections.", \
+            rho_box
     if not entries:
-        hint = ("Pick cells in Constituents: their materials are plotted at their cells' "
-                "densities." if not cells else "The picked cells are void.")
-        return [], [], None, hint, SHOW, rho_box
+        return None, ("Pick cells in Constituents: their materials are plotted at their cells' "
+                      "densities." if not cells else "The picked cells are void."), rho_box
     xs = _xs(model, key)
-    opts, tops, zas = choices(model, xs, entries)
-    valid = {o["value"] for o in opts}
-    if mode != "cells":
-        value = [o["value"] for o in opts][:12]
-    else:
-        prev = (before or {}).get("entries") or []
-        old = {(b["mat"], b["rho"]) for b in prev}
-        value = [k for k in picked or [] if k in valid]
-        for e in entries:                      # a newly plotted material: its top ones
-            if (e["mat"], e["rho"]) not in old:
-                value += [k for k in tops.get((e["mat"], e["rho"]), []) if k not in value]
-        fz = _focus_za(focus) if focus else None
-        value += [k for k, z in zas.items() if z == fz and k not in value]
-    hint = None
-    if mode != "cells":
+    _opts, _tops, zas = choices(model, xs, entries)
+    want = {z for z in (_focus_za(n) for n in sel or []) if z}
+    wantZ = {z // 1000 for z in want}
+    picked = [k for k, z in zas.items() if z in want or (z % 1000 == 0 and z // 1000 in wantZ)]
+    picked += [f"Z{Z}" for Z in sorted(wantZ)]
+    hint = None if sel else "Tick nuclides in Constituents to draw their σ."
+    if mode != "cells" and sel:
         if not complete:
-            hint = "σ of the material's nuclides; give each a fraction for its Σ."
+            hint = "Give each nuclide a fraction for the material's Σ."
         elif rho in (None, ""):
-            hint = "σ of the material's nuclides; give a density for its Σ and mean free path."
-    return opts, value, {"entries": entries, "synth": synth}, hint, SHOW, rho_box
+            hint = "Give a density for the material's Σ and mean free path."
+    return {"entries": entries, "synth": synth, "picked": picked}, hint, rho_box
 
 
 @callback(Output("xs-n-block", "style"), Output("xs-n-plot", "figure"),
           Output("xs-p-block", "style"), Output("xs-p-plot", "figure"),
           Output("xs-notes", "children"),
-          Input("xs-plotted", "data"), Input("xs-nuclides", "value"),
+          Input("xs-plotted", "data"),
           Input("xs-n-reactions", "value"), Input("xs-p-reactions", "value"),
           Input("xs-secondary", "value"),
           State("editor", "value"), State("study-preview", "value"), State("xsdir-key", "data"),
           prevent_initial_call=True)
-def xs_draw(plotted_, picked, n_rx, p_rx, secondary, text_, preview_, key):
-    """The picked nuclides' cross sections (neutron and photon)."""
+def xs_draw(plotted_, n_rx, p_rx, secondary, text_, preview_, key):
+    """The ticked nuclides' cross sections (neutron and photon) and the materials'."""
     entries = (plotted_ or {}).get("entries")
+    picked = (plotted_ or {}).get("picked")
     synth = (plotted_ or {}).get("synth")
     model = deck.parse(synth) if synth else deck_model(text_, preview_)
     if not entries or key is None or not model:

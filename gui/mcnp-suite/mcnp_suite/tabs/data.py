@@ -1,15 +1,16 @@
 """The Data tab: nuclear data of nuclides, picked on the chart of nuclides or found in the
-deck's cells.
+deck's cells. The tab's panel holds the chart and Constituents; the views take over the
+plotter (as the Manual's PDF does), one at a time.
 
 * Chart of nuclides: two modes. *New material*: a click adds the nuclide to the material
   being built (Constituents), which goes to the material library (Add to library).
   *Deck cells*: the cells picked in Constituents show their materials' nuclides (read-only,
-  by cell), outlined on the chart. Either way, "Data for" is the nuclide the views below
-  show (the last clicked, on the chart or in the table).
-* Cross sections (``data_xs``): σ of the constituents; Σ and the mean free path of the
-  material (at a density) or of the cells' materials (at theirs).
-* Decay, Reactions (Q values, thresholds, the table's σ, a Q calculator), Excited states,
-  Isomer branching and Fission yields (``data_nuclide``) of the "Data for" nuclide.
+  by cell), outlined on the chart.
+* Constituents' row ticks pick the nuclides the views show (a nuclide added from the chart,
+  or a cell's, comes ticked); ticked ones are filled on the chart.
+* The plotter's views: Cross sections (``data_xs``), Decay, Reactions (Q values,
+  thresholds, the table's σ, a Q calculator), Excited states, Isomer branching and Fission
+  yields (``data_nuclide``).
 
 The new-material mechanics were Materials › New material's; the cross-section explorer was
 the Materials tab's (Cell assignments › View in Data › opens this tab on the ticked cells).
@@ -40,8 +41,14 @@ CELL_COLUMNS = [{"name": "Cell", "id": "cell"}, {"name": "Material", "id": "mat"
 BLANK = {"nuclide": "", "f": None, "hl": ""}
 
 
+VIEWS = [{"label": "Cross sections", "value": "xs"}, {"label": "Decay", "value": "decay"},
+         {"label": "Reactions", "value": "rx"}, {"label": "Excited states", "value": "levels"},
+         {"label": "Isomer branching", "value": "branch"},
+         {"label": "Fission yields", "value": "yields"}]
+
+
 def panel():
-    """The Data tab."""
+    """The Data tab's panel: the chart of nuclides and Constituents."""
     return html.Div([
         widgets.section(
             "Chart of nuclides",
@@ -62,16 +69,9 @@ def panel():
             dcc.Graph(id="da-chart", config={"displaylogo": False, "scrollZoom": True},
                       figure=nuclide_chart.figure()),
             html.Div("Drag to pan, scroll to zoom (names appear when zoomed in). Outlined: "
-                     "the material's or the cells' nuclides; filled outline: the one the "
-                     "views below show.", className="hint"),
-            html.Div([
-                field("Data for", dcc.Dropdown(id="da-focus", options=[], value=None,
-                                               placeholder="click a nuclide on the chart",
-                                               clearable=False),
-                      style={"flex": "0 1 320px", "minWidth": 0}),
-                html.Span(id="da-focus-note", className="muted"),
-            ], className="row wrap bottom top-gap"),
-            dcc.Store(id="da-view"),
+                     "the constituents; filled: the ticked ones, which the plotter shows.",
+                     className="hint"),
+            dcc.Store(id="da-view"), dcc.Store(id="da-sel", data=[]),
             id="da-chart-section"),
         widgets.section(
             "Constituents",
@@ -88,11 +88,13 @@ def panel():
                 html.Div("Click nuclides on the chart to add them, or type one in the "
                          "table's empty last row (isomers too: Tc-99m). Fractions are "
                          "normalized. No density: a cell's is set when the material is "
-                         "assigned to it.", className="hint"),
+                         "assigned to it. Ticked rows are shown in the plotter.",
+                         className="hint"),
                 html.Div([
                     html.Div([html.Div(className="lib-head"),
                               table("da-parts", PARTS_COLUMNS, fit=True, compact=True,
                                     editable=True, row_deletable=True, page_action="none",
+                                    row_selectable="multi", selected_rows=[],
                                     data=[dict(BLANK)])], className="lib-left"),
                     html.Div(id="da-preview", className="lib-right"),
                 ], className="lib-split lib-align"),
@@ -110,7 +112,7 @@ def panel():
                       style={"flex": "1 1 auto", "minWidth": 0}),
                 html.Div(id="da-cells-note", className="muted"),
                 table("da-cellparts", CELL_COLUMNS, fit=True, compact=True,
-                      page_action="none", sort_action="native",
+                      page_action="none", row_selectable="multi", selected_rows=[],
                       style_cell_conditional=[{"if": {"column_id": c}, "width": w} for c, w in (
                           ("cell", "10%"), ("mat", "24%"), ("nuclide", "16%"),
                           ("atom", "14%"), ("zaid", "18%"), ("hl", "18%"))],
@@ -118,9 +120,18 @@ def panel():
                                                "borderTop": "2px solid var(--line)"}]),
             ], id="da-cells-box", style=HIDE),
             id="da-constituents"),
-        data_xs.section(),
-        *data_nuclide.sections(),
     ], id=f"panel-{TAB}", className="panel", style=HIDE)
+
+
+def stage():
+    """The Data tab's views in the plotter (the whole left side while the tab is open): one
+    at a time, picked in its bar."""
+    return html.Div([
+        html.Div([dcc.RadioItems(id="da-view-tab", value="xs", inline=True,
+                                 className="segmented", options=VIEWS)],
+                 className="row man-tools da-tools"),
+        html.Div([data_xs.view(), *data_nuclide.views()], className="da-views"),
+    ], id="stage-data", className="stage-view", style=HIDE)
 
 
 # ============================================================================ helpers
@@ -233,7 +244,7 @@ def mode_boxes(mode):
     """New material: the editable constituents; Deck cells: the picked cells'."""
     if mode == "cells":
         return HIDE, SHOW, "pick cells in Constituents: their nuclides are outlined"
-    return SHOW, HIDE, "a click adds the nuclide to the material"
+    return SHOW, HIDE, "a click adds the nuclide to the material (ticked)"
 
 
 @callback(Output("da-cells", "options"), Input(VIEW, "data"), State("editor", "value"),
@@ -283,41 +294,56 @@ def _clicked(click):
     return nuclide_chart.at(int(round(pt["y"])), int(round(pt["x"])))
 
 
-@callback(Output("da-focus", "options"), Output("da-focus", "value"),
-          Input("da-chart", "clickData"), Input("da-parts", "data"),
-          Input("da-cellparts", "data"), Input("da-mode", "value"),
-          Input("da-parts", "active_cell"), Input("da-cellparts", "active_cell"),
-          State("da-focus", "value"), prevent_initial_call=True)
-def focus(click, prows, crows, mode, pactive, cactive, cur):
-    """The nuclide the views show: the last clicked (chart or table), among the
-    selection's."""
-    trig = ctx.triggered_id
-    sel = material_nuclides(prows) if mode != "cells" else cell_nuclides(crows)
-    value = cur
-    if trig == "da-chart":
-        value = _clicked(click) or cur
-    elif trig == "da-parts" and pactive and mode != "cells":
-        r = (prows or [{}])[pactive["row"]] if pactive["row"] < len(prows or []) else {}
-        value = decay.nuclide(r.get("nuclide") or "") or value
-    elif trig == "da-cellparts" and cactive and mode == "cells":
-        r = (crows or [{}])[cactive["row"]] if cactive["row"] < len(crows or []) else {}
-        ns = r.get("_nuclides") or []
-        value = ns[0] if ns else value
-    if value is None and sel:
-        value = sel[0]
-    names = list(dict.fromkeys(sel + ([value] if value else [])))
-    names.sort(key=lambda n: decay.nuclide_za(n))
-    return [{"label": n, "value": n} for n in names], value
+@callback(Output("da-parts", "selected_rows"), Input("da-parts", "data"),
+          State("da-parts", "data_previous"), State("da-parts", "selected_rows"),
+          prevent_initial_call=True)
+def tick_parts(rows, before, sel):
+    """A nuclide added to the material comes ticked; the ticks follow their nuclides."""
+    was = [((before or [])[i] or {}).get("nuclide") for i in sel or [] if i < len(before or [])]
+    old = {r.get("nuclide") for r in before or []}
+    out = [i for i, r in enumerate(rows or []) if r.get("nuclide") and
+           (r["nuclide"] in was or r["nuclide"] not in old)]
+    return out
+
+
+@callback(Output("da-cellparts", "selected_rows"), Input("da-cellparts", "data"),
+          State("da-cellparts", "data_previous"), State("da-cellparts", "selected_rows"),
+          prevent_initial_call=True)
+def tick_cells(rows, before, sel):
+    """A cell's nuclides come ticked when it is picked; the ticks follow their rows."""
+    key = lambda r: (r.get("_cell"), r.get("zaid"))                     # noqa: E731
+    was = {key((before or [])[i]) for i in sel or [] if i < len(before or [])}
+    old = {key(r) for r in before or []}
+    return [i for i, r in enumerate(rows or []) if key(r) in was or key(r) not in old]
+
+
+@callback(Output("da-sel", "data"), Input("da-mode", "value"),
+          Input("da-parts", "selected_rows"), Input("da-cellparts", "selected_rows"),
+          State("da-parts", "data"), State("da-cellparts", "data"), prevent_initial_call=True)
+def selection(mode, psel, csel, prows, crows):
+    """The ticked nuclides (the views show them)."""
+    out: list[str] = []
+    if mode == "cells":
+        for i in csel or []:
+            if i < len(crows or []):
+                out += [n for n in crows[i].get("_nuclides", []) if n not in out]
+    else:
+        for i in sorted(psel or []):
+            if i < len(prows or []):
+                n = decay.nuclide(prows[i].get("nuclide") or "")
+                if n and n not in out:
+                    out.append(n)
+    return out
 
 
 @callback(Output("da-chart", "figure"), Output("da-view", "data"),
           Input("da-scheme", "value"), Input("da-z", "value"), Input("da-n", "value"),
           Input("da-parts", "data"), Input("da-cellparts", "data"), Input("da-mode", "value"),
-          Input("da-focus", "value"), Input("da-chart", "relayoutData"),
+          Input("da-sel", "data"), Input("da-chart", "relayoutData"),
           State("da-view", "data"), prevent_initial_call=True)
-def chart(scheme, Z, N, prows, crows, mode, focus_, relayout, view):
-    """The chart of nuclides, coloured by the picked scheme; the selection outlined, the
-    "Data for" nuclide filled."""
+def chart(scheme, Z, N, prows, crows, mode, sel, relayout, view):
+    """The chart of nuclides, coloured by the picked scheme; the constituents outlined, the
+    ticked ones filled."""
     trig = ctx.triggered_id
     xr, yr = (view or {}).get("x"), (view or {}).get("y")
     if trig in ("da-z", "da-n"):
@@ -340,7 +366,7 @@ def chart(scheme, Z, N, prows, crows, mode, focus_, relayout, view):
         if wide(was) == wide(xr):        # the names don't come or go: plotly has it
             return no_update, {"x": xr, "y": yr}
     picked = material_nuclides(prows) if mode != "cells" else cell_nuclides(crows)
-    return (nuclide_chart.figure(scheme or "mode", xr, yr, picked, focus=focus_),
+    return (nuclide_chart.figure(scheme or "mode", xr, yr, picked, focus=sel or []),
             {"x": xr, "y": yr})
 
 
@@ -406,3 +432,12 @@ def from_materials(_cells, _new, ids, text, preview):
     opts = cell_options(deck_model(text, preview))
     have = {o["value"] for o in opts}
     return "Data", "cells", opts, [int(i) for i in ids or [] if int(i) in have]
+
+
+@callback([Output(f"da-v-{k}", "style") for k in ("xs", "decay", "rx", "levels", "branch",
+                                                  "yields")],
+          Input("da-view-tab", "value"))
+def view_tab(view):
+    """One view of the plotter's bar at a time."""
+    return [SHOW if k == view else HIDE
+            for k in ("xs", "decay", "rx", "levels", "branch", "yields")]
