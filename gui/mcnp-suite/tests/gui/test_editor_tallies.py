@@ -81,7 +81,10 @@ def test_add_tally(app):
 def test_new_tally_shows_what_it_scores(app):
     """New tally: the kind's score and the quantity it estimates (manual Table 2.2), as
     the kind changes."""
+    if app.side_title() != "Tallies":
+        app.tab("Tallies")
     md = app.page.locator("#tally-math")
+    md.get_by_text("cell fluence").first.wait_for(timeout=20000)   # (MathJax loads lazily)
     assert "F4" in md.inner_text() and "cell fluence" in md.inner_text()
     app.pick("tally-type", "F6")
     app.wait_idle(500)

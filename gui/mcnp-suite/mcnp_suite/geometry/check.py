@@ -16,7 +16,12 @@ lines find smaller problems.
     check(text, lines=2000, seed=1, budget=60, progress=None, cancel=None) -> Report
     Report.problems: [Problem]  (largest first): kind ("overlap", "gap", "lattice",
         "missing"), universe, cells, volume (cm³), thinnest and longest piece (cm), lines,
-        where (a point inside it), pieces [(start, end)] to draw.
+        where (a point inside it), pieces [(start, end)] to draw, shell (its shape).
+
+A problem's shell is its shape to draw: points on a grid around where the lines found it
+are classified the same way, and the ones it holds are wrapped by marching cubes (the
+grid fine enough for the problem's typical thickness, within a budget of points). A
+problem thinner than the grid has no shell: its pieces of line show it.
 """
 from __future__ import annotations
 
@@ -29,6 +34,9 @@ import numpy as np
 
 CHUNK = 40                     # lines traced, then their pieces classified together
 MAX_PIECES = 400               # pieces kept per problem (to draw)
+SHELLS = 12                    # the largest problems get a shell …
+SHELL_POINTS = 800_000         # … from at most this many points each
+SHELL_SECONDS = 20.0           # … within this long in all
 
 
 @dataclass
@@ -43,6 +51,7 @@ class Problem:
     where: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     pieces: List[Tuple[Tuple[float, ...], Tuple[float, ...]]] = field(default_factory=list)
     volume: float = 0.0
+    shell: Optional[Tuple[np.ndarray, np.ndarray]] = None    # (vertices, triangles)
 
     @property
     def key(self) -> tuple:
@@ -178,8 +187,54 @@ def check(text: str, lines: int = 2000, seed: int = 1, budget: float = 60.0,
     for p in found.values():
         p.volume = p.length / max(done, 1) * S4
     probs = sorted(found.values(), key=lambda p: (-p.volume, p.kind, p.cells))
+    t_shell = time.monotonic()
+    for p in probs[:SHELLS]:
+        if (cancel is not None and cancel()) or time.monotonic() - t_shell > SHELL_SECONDS:
+            break
+        p.shell = shell(model, p, kinds, box)
     return Report(probs, done, int(lines), time.monotonic() - t_start, box, pieces, skipped,
                   stopped)
+
+
+def shell(model, p: Problem, kinds: dict, box, points: int = SHELL_POINTS):
+    """The problem's shape: (vertices, triangles) wrapping the grid points it holds, or None
+    when it is thinner than the grid can show (see the module's doc)."""
+    from mcnpcsg.evaluate import Classifier
+    from scipy.ndimage import gaussian_filter
+    from skimage.measure import marching_cubes
+    if not p.pieces:
+        return None
+    P = np.array([q for ab in p.pieces for q in ab], float)
+    lo, hi = P.min(0), P.max(0)
+    blo, bhi = np.array(box[0::2], float), np.array(box[1::2], float)
+    span = float((hi - lo).max()) or float((bhi - blo).max()) / 50
+    lens = np.linalg.norm(P[1::2] - P[0::2], axis=1)
+    h = float(np.clip(np.median(lens) / 3, span / 120, span / 40))
+    while np.prod((hi - lo) / h + 7) > points:
+        h *= 1.25
+    if np.median(lens) < 2 * h:
+        return None                     # thinner than the grid: speckle, not a shape
+    lo, hi = np.maximum(lo - 3 * h, blo - h), np.minimum(hi + 3 * h, bhi + h)
+    axes = [np.arange(a, b + h / 2, h) for a, b in zip(lo, hi)]
+    X, Y, Z = np.meshgrid(*axes, indexing="ij")
+    clf = Classifier(model)
+    clf.run(X.ravel(), Y.ravel(), Z.ravel())
+    code = next(c for c, k in kinds.items() if k == p.kind)
+    inside = (clf.why == code) & (clf.where == p.universe)
+    if p.kind == "overlap":
+        pr = np.sort(clf.pair, axis=1)
+        inside &= (pr[:, 0] == p.cells[0]) & (pr[:, 1] == p.cells[1])
+    elif p.kind in ("lattice", "missing"):
+        inside &= clf.pair[:, 0] == p.cells[0]
+    if inside.sum() < 2:
+        return None
+    f = gaussian_filter(inside.reshape(X.shape).astype(np.float32), 0.75)
+    f = np.pad(f, 1)
+    try:
+        v, t, _, _ = marching_cubes(f, 0.3, spacing=(h, h, h))
+    except (ValueError, RuntimeError):
+        return None
+    return (v + lo - h).astype(np.float32), t.astype(np.int32)
 
 
 def _collect(found, kinds, o, d, a, b, why, where, pair) -> None:

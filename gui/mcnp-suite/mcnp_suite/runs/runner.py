@@ -1,8 +1,11 @@
 """Running the editor's deck with MCNP on this computer (on a cluster: ``runs.cluster``).
 
-The Run tab keeps the settings (``settings.json``): the MCNP executable and DATAPATH (also
-used by the plotter's source points) and environment variables for MCNP. A run here is the
-command in the deck's folder, with those variables.
+The Run tab keeps the settings (``settings.json``): the MCNP executable (also used by the
+plotter's source points) and environment variables for MCNP. A run here is the command in
+the deck's folder, with those variables. Its cross sections are the xsdir the suite reads
+(Data tab): named on the execution line (xsdir=…) with its folder as DATAPATH, where MCNP
+finds it and the tables it lists (manual, Appendix B), unless the environment variables set
+DATAPATH themselves.
 
 The files a run needs (``needed``) are found from the deck: the input itself, EMBED mesh
 files (MGEOIN=), READ FILE= inputs, the weight windows a WWP card reads (the VR tab's
@@ -14,6 +17,7 @@ Command placeholders: {mcnp} {input} {stem} {files} {folder}.
 
     needed(text, deck_path, ww_path=None) -> [Needed]
     command(template, ...) -> str
+    data(xsdir_path, env) -> (datapath, Needed) | (None, None)
     run_local(job, command, folder, env, datapath)
     tools(), show(argv), _host(cfg), _remote_path(path)   (ssh / scp for runs.cluster)
 """
@@ -49,7 +53,17 @@ class Needed:
 
 ROLE_LABELS = {"input": "the deck", "mesh": "unstructured mesh (EMBED)",
                "read": "READ input", "wwinp": "weight windows (WWP)",
-               "rssa": "surface source (SSR)"}
+               "rssa": "surface source (SSR)", "xsdir": "cross sections (Data tab)"}
+
+
+def data(xsdir_path: Optional[str], env: Optional[Dict[str, str]] = None):
+    """A run here's cross sections: (its DATAPATH, the xsdir as a needed file with
+    ``xsdir=<name>``) for the xsdir the suite reads; (None, None) when there is none or the
+    environment variables set DATAPATH (then MCNP goes by those)."""
+    if not xsdir_path or "DATAPATH" in (env or {}):
+        return None, None
+    p = os.path.abspath(os.path.expanduser(xsdir_path))
+    return os.path.dirname(p), Needed("xsdir", p, "xsdir=" + shlex.quote(os.path.basename(p)))
 
 
 # ============================================================================ the files

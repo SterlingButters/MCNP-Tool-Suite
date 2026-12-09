@@ -225,6 +225,7 @@ DERIVED = """:root {
   --active: color-mix(in srgb, var(--surface), var(--primary) 20%);
   --active-border: color-mix(in srgb, var(--surface), var(--primary) 60%);
   --tinted: color-mix(in srgb, var(--surface), var(--text) 6%);
+  --stripe: color-mix(in srgb, var(--text) 4%, transparent);   /* tables' every other row */
   --code-bg: var(--background2);
   --primary-disabled: color-mix(in srgb, var(--primary), var(--surface) 60%);
   --editor-bg: var(--surface);

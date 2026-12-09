@@ -1,8 +1,9 @@
 """Run tab: the one place things run — MCNP, the mesher (Geometry tab's settings) and the
 Deterministic Solve (its tab's settings) — on this computer or on a cluster.
 
-MCNP: the executable, DATAPATH and environment variables (also used when the plotter asks
-MCNP for its source points). On a cluster (``runs.cluster``): the job's files copied to a
+MCNP: the executable and environment variables (also used when the plotter asks MCNP for
+its source points); its cross sections are the xsdir the suite reads (Data tab), named on
+the execution line with its folder as DATAPATH (``runner.data``). On a cluster (``runs.cluster``): the job's files copied to a
 folder there over SSH, a job script from a template (presets for Slurm, PBS / Torque, LSF,
 SGE, or none) submitted, its end watched for, its results copied back: MCNP's output files
 next to the deck, the mesh into the plotter, the solve's results into its tab. The mesher
@@ -17,6 +18,7 @@ Settings outlive the page (settings.json).
 from __future__ import annotations
 
 import os
+import shlex
 import time
 
 from dash import Input, Output, State, callback, ctx, dcc, html, no_update
@@ -92,7 +94,8 @@ def panel():
                 row("Command", text_input("run-cmd", cmd, runner.LOCAL_DEFAULT)),
                 html.Div("{mcnp} the executable ({mcnp} is mcnp6 on a cluster), {input} the "
                          "deck's file, {stem} its name without the extension, {files} the "
-                         "execution-line names of the files below (wwinp=…, rssa=…); on a "
+                         "execution-line names of the files below (wwinp=…, rssa=…, "
+                         "xsdir=…); on a "
                          "cluster {mpi} is the MPI launcher (e.g. {mpi} mcnp6.mpi i={input}).",
                          className="hint"),
                 html.Div("Files the run needs", className="subhead"),
@@ -184,8 +187,6 @@ def panel():
             html.Div([
                 row("Executable", text_input("run-mcnp", settings.get("mcnp") or "",
                                              "mcnp6 on the PATH, or $MCNP_SUITE_MCNP")),
-                row("DATAPATH", text_input("run-datapath", settings.get("datapath") or "",
-                                           "$DATAPATH, else the loaded xsdir's folder")),
             ], className="wwg-options"),
             html.Div(id="run-mcnp-status", className="muted status-line"),
             html.Div("Environment variables", className="subhead"),
@@ -243,8 +244,9 @@ def mcnp_job(text, efile, ww_path, cmd, cfg):
     return files, command, None
 
 
-def _plan(what, where, text, efile, ww_path, exe_set, cmd, cfg):
-    """(files, what Run does as text, problem)."""
+def _plan(what, where, text, efile, ww_path, exe_set, cmd, cfg, xs=None):
+    """(files, what Run does as text, problem). ``xs``: the xsdir the suite reads (a run
+    here names it, with its folder as DATAPATH)."""
     if what == "plan":
         if where == "cluster":
             return [], None, ("the depletion steps are planned here: many short S_N solves, "
@@ -271,6 +273,9 @@ def _plan(what, where, text, efile, ww_path, exe_set, cmd, cfg):
         script_ = cluster.script(cfg, "NAME", command, cluster.folder_for(cfg, "NAME"))
         lines = cluster.plan(cfg, "NAME", {f.name: f.path for f in files}, command)
         return files, "\n".join(lines) + "\n\njob.sh:\n" + script_, None
+    datapath, xsdir_file = runner.data((xs or {}).get("path"), settings.get("env"))
+    if xsdir_file:
+        files.append(xsdir_file)
     exe, how = mcnp_sample.find_mcnp((exe_set or "").strip())
     missing = [f for f in files if not f.exists]
     if missing:
@@ -279,7 +284,8 @@ def _plan(what, where, text, efile, ww_path, exe_set, cmd, cfg):
         return files, None, f"No MCNP executable ({how})."
     command = runner.command(cmd or runner.LOCAL_DEFAULT, exe or "", files,
                              os.path.dirname(path))
-    return files, f"cd {os.path.dirname(path)}\n{command}", None
+    env = f"export DATAPATH={shlex.quote(datapath)}\n" if datapath else ""
+    return files, f"cd {os.path.dirname(path)}\n{env}{command}", None
 
 
 # what a mesh / solve job runs on the cluster, and the files it is given
@@ -295,16 +301,20 @@ def cluster_command(what: str, cfg: dict) -> str:
 
 # ============================================================================ callbacks
 @callback(Output("run-mcnp-status", "children"),
-          Input("run-mcnp", "value"), Input("run-datapath", "value"))
-def mcnp_settings(exe, dp):
-    """Keep the MCNP executable and DATAPATH, and say whether they're found."""
+          Input("run-mcnp", "value"), Input("xsdir-key", "data"))
+def mcnp_settings(exe, xs):
+    """Keep the MCNP executable; say whether it's found and where its cross sections are."""
     settings.put("mcnp", (exe or "").strip())
-    settings.put("datapath", (dp or "").strip())
     path, how = mcnp_sample.find_mcnp((exe or "").strip())
+    datapath, f = runner.data((xs or {}).get("path"), settings.get("env"))
+    data = (f"Cross sections: {f.name} in {datapath} (the xsdir the suite reads, Data tab)."
+            if f else "Cross sections: DATAPATH as the environment variables set it."
+            if "DATAPATH" in (settings.get("env") or {}) else
+            "Cross sections: no xsdir read (Data tab); MCNP goes by $DATAPATH.")
     if path:
-        return f"MCNP: {path} ({how})."
-    return (f"No MCNP executable ({how}): the plotter shows the suite's own source "
-            "sample, and runs here need the path to mcnp6.")
+        return [html.Div(f"MCNP: {path} ({how})."), html.Div(data)]
+    return [html.Div(f"No MCNP executable ({how}): the plotter shows the suite's own source "
+                     "sample, and runs here need the path to mcnp6."), html.Div(data)]
 
 
 @callback(Output("run-env", "data"), Output("run-env-msg", "children"),
@@ -401,15 +411,16 @@ def keep_cmd(cmd):
           Input("run-cmd", "value"), Input("run-env", "data"),
           Input("run-cluster-msg", "children"), Input("run-sched", "value"),
           *[State(f"run-{k}", "value") for k in CFIELDS],
-          State("panel-tabs", "data"), State("run-active", "data"), Input(VIEW, "data"), prevent_initial_call=True)
+          State("panel-tabs", "data"), State("run-active", "data"), Input(VIEW, "data"),
+          Input("xsdir-key", "data"), prevent_initial_call=True)
 def plan_view(text, efile, ww_path, exe, what, where, cmd, _env, _kept, _sched, *rest):
     """The files a run needs and what Run will do (or why it can't)."""
-    vals, (tab, active, _) = rest[:len(CFIELDS)], rest[len(CFIELDS):]
+    vals, (tab, active, _, xs) = rest[:len(CFIELDS)], rest[len(CFIELDS):]
     if tab != "Run":
         raise PreventUpdate
     cfg = _cfg(dict(zip(CFIELDS, vals)))
     try:
-        files, text_, why = _plan(what, where, text, efile, ww_path, exe, cmd, cfg)
+        files, text_, why = _plan(what, where, text, efile, ww_path, exe, cmd, cfg, xs)
     except ValueError as e:
         files, text_, why = [], None, str(e)
     rows = [{"what": runner.ROLE_LABELS.get(f.role, f.role),
@@ -430,10 +441,10 @@ def plan_view(text, efile, ww_path, exe, what, where, cmd, _env, _kept, _sched, 
           Input("run-go", "n_clicks"), Input("run-stop", "n_clicks"),
           State("run-what", "value"), State("run-where", "value"), State("editor", "value"),
           State("editor-file", "data"), State("ww-path", "value"),
-          State("run-mcnp", "value"), State("run-datapath", "value"), State("run-cmd", "value"),
+          State("run-mcnp", "value"), State("xsdir-key", "data"), State("run-cmd", "value"),
           *[State(f"run-{k}", "value") for k in CFIELDS],
           State("run-active", "data"), prevent_initial_call=True)
-def go(_go, _stop, what, where, text, efile, ww_path, exe, dp, cmd, *rest):
+def go(_go, _stop, what, where, text, efile, ww_path, exe, xs, cmd, *rest):
     """Run (or stop): MCNP here; a mesh or a solve is handed to its tab (run-request),
     which starts it; on a cluster each goes through runs.cluster."""
     vals, active = rest[:len(CFIELDS)], rest[len(CFIELDS)]
@@ -457,16 +468,18 @@ def go(_go, _stop, what, where, text, efile, ww_path, exe, dp, cmd, *rest):
                          (efile or {}).get("path"), text)
     else:
         try:
-            files, text_, why = _plan("mcnp", "local", text, efile, ww_path, exe, cmd, None)
+            files, text_, why = _plan("mcnp", "local", text, efile, ww_path, exe, cmd, None,
+                                      xs)
         except ValueError as e:
             why = str(e)
         if why:
             return no_update, no_update, True, html.Span(f"✕ {why}", className="err"), True, \
                 no_update
-        folder, command = text_.split("\n", 1)[0][3:], text_.split("\n", 1)[1]
+        lines = text_.split("\n")
+        folder, command = lines[0][3:], lines[-1]
+        datapath, _ = runner.data((xs or {}).get("path"), settings.get("env"))
         new = jobs.start("mcnp-run", run_mcnp_local, command, folder,
-                         settings.get("env") or {}, (dp or "").strip() or None,
-                         (efile or {}).get("path"), text)
+                         settings.get("env") or {}, datapath, (efile or {}).get("path"), text)
     return new, no_update, False, "Running…", False, {"kind": "mcnp", "jid": new}
 
 

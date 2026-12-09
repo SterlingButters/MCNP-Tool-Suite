@@ -180,7 +180,7 @@ def test_material_user_copy_edit(app):
     assert not any(r["name"] == "My test material" for r in rows(app, "lib-list"))
     # built-in rows are grey, yours italic
     styles = app.prop("lib-list", "style_data_conditional")
-    assert any(st.get("background") and "user} = \"no\"" in st["if"].get("filter_query", "")
+    assert any(st.get("backgroundColor") and "user} = \"no\"" in st["if"].get("filter_query", "")
                for st in styles)
 
 

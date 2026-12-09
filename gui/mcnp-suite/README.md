@@ -62,7 +62,14 @@ instead).
   show, and cut by the cut planes like the geometry. See
   [Source particles](#source-particles). **Boundaries** (Deck view): the surfaces with a
   boundary condition and the model as a particle sees it beyond mirrors and periodic
-  planes (Geometry › Boundary conditions). **↻** draws the deck again from scratch: what
+  planes (Geometry › Boundary conditions). **Grids** (Deck view): the deck's FMESH
+  tallies, its MESH card (the weight-window generator's mesh) and the weight-window file
+  the Variance Reduction tab names, each in its colour — in 3-D as lines on the mesh's
+  outer faces, cut by the cut planes; in Slices as the mesh cells' boundaries where the
+  slice crosses them (rectangular and cylindrical meshes; an FMESH's TR is not applied);
+  a read-out (in Slices, the legend) names each with its size. While something is drawn
+  inside the deck — the source points, what Overlaps and gaps found, highlighted regions —
+  the solids are see-through (Solids) or ghosted (Ray trace). **↻** draws the deck again from scratch: what
   was built for the last drawing (solids, the ray tracer's or the slices' reading of the
   deck) is thrown away and made again from the editor and the files beside it.
 - *History* (while its switch in the project browser is on): the open deck's revisions;
@@ -83,7 +90,8 @@ Folding the panel keeps what is shown.
   `pip install -e`. Without it a plain text box stands in.
 
 - **Tables** (everywhere): each scrolls in a box of its own (about 320 px) with its header
-  rows kept on top; drag the right edge of a column's name to resize it (double-click the
+  rows kept on top; every other row faintly tinted for reading across (the theme's
+  `--stripe`, under a row's own colour; selection replaces it); drag the right edge of a column's name to resize it (double-click the
   edge to reset; widths are remembered per browser); dropdowns in cells open a list as
   wide and tall as it needs, over everything; side-by-side tables (a list and its item)
   share the width, so they don't scroll sideways, with a 2 px divider between them,
@@ -424,12 +432,16 @@ Folding the panel keeps what is shown.
   each archive checked against the repository's SHA-512 before it is kept), **Install**
   (downloaded first when needed: unpacked beside the data path, nothing may overwrite
   another library's file, then moved in) and **Uninstall** act on the ticked libraries
-  with their errata, as jobs with a bar per library and **Cancel**. **XSDIR order** is the
-  installed libraries in the order you pick them; **Write XSDIR** writes one xsdir per
+  with their errata, as jobs with a bar per library and **Cancel**. **XSDIR order** lists
+  the installed libraries: tick the ones to write and drag them into order (Alt+↑ / ↓ on a
+  tick box moves it too); **Write XSDIR** writes one xsdir per
   support directory (e.g. `xsdir_mcnp6.3`, with its exclusions, noted in the file) and
   `xsdir_all`, each library's errata just before it, and the suite then reads the code's
   own one: **xsdir the suite reads** (moved here from Materials; `$DATAPATH`'s pre-fills
-  it). The atomic weight ratios at the top are the data path's `database/awr_data`
+  it). It is also what runs use: its folder is their DATAPATH and its name goes on the
+  execution line (Run tab). A profile can mix repositories on the web and on disk (an
+  archive's path is taken beside its repository's libraries.json, URL or file); Delete
+  asks first. The atomic weight ratios at the top are the data path's `database/awr_data`
   (LANL's), else made from AME2020 masses and IUPAC abundances and kept there. Code:
   `nucdata/libraries.py` (a port of nd_manager 0.2.0: its prompts are arguments, its
   progress bars callbacks), `tabs/data_libraries.py`.
@@ -673,12 +685,23 @@ Folding the panel keeps what is shown.
   array, a fill with a universe that has no cells — each with the universe it is in. The
   table lists them largest first: an estimate of the volume (the length of line inside
   it: mean 4 V / S per line, S the box's area — Crofton), the thinnest piece found (how
-  thin it is), how many lines crossed it and a point in it. In the plotter the pieces of
-  line inside each problem are drawn (overlaps red, gaps amber, a cross at each, the
-  solids see-through); picking a row cuts the view just above its point. What no line
+  thin it is), how many lines crossed it and a point in it. In the plotter, inside the
+  see-through (Solids) or ghosted (Ray trace) cells, each problem shows as its shape — a
+  translucent shell from points on a grid around where the lines found it, classified the
+  same way (when it is thick enough for that grid) — and as the pieces of line inside it
+  with a cross at each (overlaps red, gaps amber); picking a row cuts the view just above
+  its point. What no line
   crosses is not found: more lines find smaller problems. Runs in the background (Stop
   keeps what was found; two minutes at most). Code: `geometry/check.py`,
   `tabs/geometry_check.py`.
+- **Geometry › Highlighted regions**: parts of space drawn over the deck, each in its
+  colour with the volume it takes up inside the deck's bounds — a macrobody (`RPP −5 5 −5
+  5 0 20`, `SPH 0 0 10 3`, `RCC 0 0 0 0 0 30 4`, BOX, RHP / HEX, REC, TRC, ELL, WED, ARB)
+  or a cell's geometry over the deck's own surfaces and cells (`−20 21 −30`, `(−4 : 5)
+  #2`), typed in the table's empty last row. A region is a shape in the real world (its
+  surfaces as written, not through a fill), evaluated as one more cell on a grid over the
+  deck's bounds and wrapped by marching cubes; one that can't be drawn says why in its
+  row. Code: `geometry/regions.py`, `tabs/geometry_regions.py`.
 - **Repeated structures › Axial zones…** (a unit by height: hot and cold zones, plena,
   blankets): any unit — a pin, an assembly, a whole core — stacked in z. The form takes a
   bottom, a top and a number of equal zones; a zone below and one above reach to whatever
@@ -823,11 +846,13 @@ Folding the panel keeps what is shown.
   — here or on a cluster. **What**: MCNP, Mesh (the Geometry tab's mesh settings; its
   *Mesh in the Run tab →* leads here) or Deterministic Solve (its tab's settings; *Solve
   in the Run tab →*). **Where**: *this computer* or *a cluster*. MCNP's own settings —
-  the executable, DATAPATH and environment variables (a table; `$VAR` expanded) — are used
+  the executable and environment variables (a table; `$VAR` expanded) — are used
   for runs and for the plotter's source points; MCNP here runs the command in the deck's
-  folder (default `{mcnp} i={input} n={stem}. {files}`). The files a run needs — the deck,
-  an EMBED mesh's `.inp`, the weight-window file, READ / SSR files — are listed (found or
-  not). *On a cluster*: user, host and the folder there (over SSH; a job gets a folder of
+  folder (default `{mcnp} i={input} n={stem}. {files}`). Its cross sections are the xsdir
+  the suite reads (Data tab): its folder is DATAPATH and `xsdir=<its name>` goes in
+  `{files}` (a DATAPATH among the environment variables takes over). The files a run
+  needs — the deck, an EMBED mesh's `.inp`, the weight-window file, READ / SSR files, the
+  xsdir — are listed (found or not). *On a cluster*: user, host and the folder there (over SSH; a job gets a folder of
   its own), the scheduler (**Slurm, PBS / Torque, LSF, SGE**, or none: the script run in
   the background), nodes, MPI ranks, threads per rank, wall time, queue, account, and the
   lines that set up the environment there (`module load …`, `conda activate …`). The job
@@ -1373,8 +1398,8 @@ top left of the view says which one is on screen:
 The suite's sample shows first; MCNP's points replace it when MCNP finishes (an edit
 starts both again and stops a run in progress). Where MCNP is: the **Run** tab — the
 executable (else `$MCNP_SUITE_MCNP`, else `mcnp6` / `mcnp6.3` / …
-on the PATH) and DATAPATH (else `$DATAPATH`, else the folder of the xsdir the suite
-reads), kept in the user library's `settings.json`. A run MCNP stops on shows its
+on the PATH), kept in the user library's `settings.json`; its cross sections are the
+xsdir the suite reads (its folder as DATAPATH, its name on the execution line). A run MCNP stops on shows its
 fatal error under the suite's sample.
 
 A source at a few points only (a point source, a few lines of points) would be a dot lost

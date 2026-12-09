@@ -47,14 +47,25 @@ def test_update_install_write(app, server):
     _done(app)
     status = {r["name"]: r["status"] for r in app.prop("nd-libs", "data")}
     assert set(status.values()) == {"Installed"}, status          # the erratum came along
-    assert [o["label"] for o in app.prop("nd-order", "options")] == ["Lib81", "Lib80x"]
-
-    for lab in ("Lib80x", "Lib81"):                               # Lib80x first
-        app.page.locator("#nd-order").click()
-        app.page.locator(".dash-dropdown-content .dash-dropdown-option").filter(
-            has_text=lab).first.click()
-        app.page.keyboard.press("Escape")
+    items = app.page.locator("#nd-order-list .sort-item")
+    assert items.evaluate_all("els => els.map(e => e.dataset.key)") == ["lib81", "lib80x"]
+    assert app.page.locator("#nd-write").is_disabled()            # nothing ticked to write
+    for key in ("lib81", "lib80x"):                               # ticked: in this order
+        app.page.locator(f'#nd-order-list .sort-item[data-key="{key}"] .sort-inc').click()
         app.wait_idle()
+    assert app.prop("nd-order", "data") == ["lib81", "lib80x"]
+    a, b = (app.page.locator(f'#nd-order-list .sort-item[data-key="{k}"]').bounding_box()
+            for k in ("lib81", "lib80x"))
+    app.page.mouse.move(b["x"] + 200, b["y"] + b["height"] / 2)  # Lib80x dragged above
+    app.page.mouse.down()
+    for f in (0.3, 0.7, 1.0):
+        app.page.mouse.move(b["x"] + 200, b["y"] + b["height"] / 2 - f * (b["y"] - a["y"] + 6))
+        app.page.wait_for_timeout(50)
+    app.page.mouse.up()
+    app.wait_idle()
+    assert app.prop("nd-order", "data") == ["lib80x", "lib81"]
+    assert items.evaluate_all("els => els.map(e => e.dataset.key + (e.classList.contains('on')"
+                              " ? '+' : '') + e.style.transform)") == ["lib80x+", "lib81+"]
     app.page.locator("#nd-write").click()
     _done(app)
     msg = app.page.locator("#nd-msg").inner_text()
@@ -64,3 +75,23 @@ def test_update_install_write(app, server):
     assert app.page.locator("#xsdir-status").inner_text().startswith("4 tables")  # (5 − 1002.80c)
     order = {r["name"]: r["order"] for r in app.prop("nd-libs", "data")}
     assert order == {"Lib80x": 1, "↳ Lib81_e1": 2, "Lib81": 3}
+
+
+def test_profile_delete_asks_first(app, server):
+    cfg = server["dir"] / "config" / "lanl-nd-manager"
+    if app.side_title() != "Data":
+        app.tab("Data")
+    app.page.locator("#nd-new-name").fill("spare")
+    app.page.locator("#nd-add-profile").click()
+    app.wait_idle()
+    assert app.prop("nd-profile", "value") == "spare"
+    app.answer = False                                            # Cancel
+    app.page.locator("#nd-del-profile").click()
+    app.wait_idle()
+    assert app.dialogs and app.dialogs[-1].startswith("Delete the profile spare?")
+    assert "spare" in json.loads((cfg / "config.json").read_text())["profiles"]   # kept
+    app.answer = True                                             # OK
+    app.page.locator("#nd-del-profile").click()
+    app.wait_idle()
+    assert "spare" not in json.loads((cfg / "config.json").read_text())["profiles"]
+    assert app.prop("nd-profile", "value") != "spare"

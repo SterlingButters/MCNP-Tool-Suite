@@ -16,7 +16,7 @@ happens after them. The run's other cards (NPS, CTME, STOP, PTRAC) are dropped.
 
     find_mcnp(setting) -> (path | None, how)
     source_deck(text, n) -> text
-    run(job, text, n, folder, exe, datapath) -> SourceSample
+    run(job, text, n, folder, exe, xsdir_path) -> SourceSample
 """
 from __future__ import annotations
 
@@ -170,8 +170,9 @@ def _fatal(out_dir: Path, stdout: str) -> str:
 
 
 def run(job, text: str, n: int, folder: Optional[str], exe: str,
-        datapath: Optional[str] = None) -> SourceSample:
-    """Run MCNP on the source-only deck and read its source events."""
+        xsdir_path: Optional[str] = None) -> SourceSample:
+    """Run MCNP on the source-only deck and read its source events (cross sections: the
+    xsdir the suite reads, as for a run in the Run tab, ``runner.data``)."""
     deck_text = source_deck(text, n)
     tmp = Path(tempfile.mkdtemp(prefix="mcnp-suite-src-"))
     try:
@@ -182,13 +183,15 @@ def run(job, text: str, n: int, folder: Optional[str], exe: str,
             if p.name != f"{name}.i":
                 p.unlink()
         from .. import settings
+        from ..runs import runner
         env = dict(os.environ)
+        datapath, xs = runner.data(xsdir_path, settings.get("env"))
         if datapath:
-            env["DATAPATH"] = os.path.expanduser(datapath)
+            env["DATAPATH"] = datapath
         # the Run tab's environment variables, as for a real run
         env.update({k: os.path.expandvars(str(v))
                     for k, v in (settings.get("env") or {}).items() if k})
-        cmd = [exe, f"i={name}.i", f"n={name}."]
+        cmd = [exe, f"i={name}.i", f"n={name}."] + ([f"xsdir={xs.name}"] if xs else [])
         job.log(f"running {os.path.basename(exe)} for {n:,} source particles…")
         log_path = tmp / f"{name}.stdout"
         with open(log_path, "w") as log:

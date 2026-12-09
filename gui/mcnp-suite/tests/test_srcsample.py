@@ -358,7 +358,8 @@ def test_mcnp_points_through_a_stand_in(fake_mcnp, tmp_path, monkeypatch):
     (tmp_path / "deck").mkdir()
     (tmp_path / "deck" / "mesh.inp").write_text("*heading\n")
     deck = GEO + "sdef pos=0 0 0 rad=d1 erg=d2\nsi1 0 10\nsp2 -3\nnps 1e9\n"
-    r = mcnp_sample.run(jobs.Job("t"), deck, 300, str(tmp_path / "deck"), fake_mcnp, "/xs")
+    r = mcnp_sample.run(jobs.Job("t"), deck, 300, str(tmp_path / "deck"), fake_mcnp,
+                        "/xs/xsdir_mcnp6.3")
     assert r.origin == "mcnp" and r.n == 300
     assert list(r.nps[:3]) == [1, 2, 3] and set(r.par) == {"n"}
     assert np.linalg.norm(r.xyz, axis=1).max() <= 10

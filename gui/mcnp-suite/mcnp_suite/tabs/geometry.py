@@ -42,6 +42,7 @@ from ..geometry import slices as geometry_slices
 from ..geometry import views as geometry_views
 from ..ui.widgets import GRAPH_CONFIG, HIDE, TABLE_STYLE, field, num, section, table
 from . import (geometry_bounds, geometry_check, geometry_lattices, geometry_refs,
+               geometry_grids, geometry_regions,
                geometry_transforms, geometry_volumes, source_points)
 
 TAB = "Geometry"
@@ -206,6 +207,7 @@ def panel():
         geometry_bounds.section(),
         geometry_refs.section(),
         geometry_check.section(),
+        geometry_regions.section(),
         dcc.Store(id="geo-jobs", data={}), dcc.Store(id="geo-edit"),
         dcc.Store(id="geo-cad"), dcc.Store(id="geo-deckgeo"),
         dcc.Store(id="geo-deckray"), dcc.Store(id="geo-deckslice"),
@@ -240,6 +242,7 @@ def stage_tools():
     return html.Div([dcc.RadioItems(id="geo-show", options=VIEW_OPTIONS, value="deck", inline=True,
                                     className="segmented"),
                      render, mesh_style, source_points.tools(), geometry_bounds.tools(),
+                     geometry_grids.tools(),
                      html.Button("↻", id="geo-refresh", className="geo-refresh",
                                  title="Draw the deck again from scratch (nothing kept from "
                                        "the last drawing)"),
@@ -262,7 +265,8 @@ def stage():
                      id="geo-placeholder", className="geo-placeholder"),
             html.Div(id="geo-title", className="geo-title"),
             source_points.overlay(),                           # the source points' read-out
-            geometry_bounds.overlay(),                         # and the boundaries' 
+            html.Div([geometry_grids.overlay(), geometry_bounds.overlay()],  # the grids' and
+                     className="geo-readouts"),                      # the boundaries' read-outs
         ], className="geo-stage"),
         html.Details([html.Summary("Cut planes"), _cut_bar()], className="stage-drawer"),
         *source_points.stores(),
@@ -479,7 +483,7 @@ def _mesh_view(res) -> list:
                                              ("cm³", "volume"), ("Min dih °", "mindih"),
                                              ("<10°", "lt10"), ("Edge mean", "edge"))]
     return [html.Div(head, className="" if not bad else "warn"),
-            dash_table.DataTable(data=rows, columns=cols, page_size=10, **TABLE_STYLE),
+            dash_table.DataTable(data=rows, columns=cols, page_action="none", **TABLE_STYLE),
             html.Div([html.Span("Download", className="muted"),
                       html.Button("Abaqus .inp (MCNP UM)", id="geo-dl-inp"),
                       html.Button("VTK (ParaView)", id="geo-dl-vtk")], className="row top-gap")]
@@ -1023,9 +1027,9 @@ def geo_mesh_batch(_n, col, val, data, shown):
           Input("geo-render", "value"), Input("geo-deckray", "data"),
           Input("geo-deckslice", "data"),
           State("geo-parts", "data"), State("geo-planes", "data"),
-          State("geo-mesh-style", "value"), State("src-on", "value"))
+          State("geo-mesh-style", "value"), State("geo-fade", "data"))
 def geo_view(show, cad_key, deckgeo, mesh_key, _ts, render, deckray, deckslice, rows, planes,
-             style, src_on):
+             style, fade):
     """The plotter's 3-D view of the deck, the CAD file or the mesh (or the deck's 2-D
     slices: geo_slices draws them)."""
     if show == "deck" and render == "slice":
@@ -1071,10 +1075,9 @@ def geo_view(show, cad_key, deckgeo, mesh_key, _ts, render, deckray, deckslice, 
     # the source points (srcview), drawn over the deck only; every view has the layer,
     # so a view replacing another (the same dash-vtk View) keeps its representations
     # (removing one from a live view throws in vtk.js's cube axes)
-    layers = source_points.see_through(list(v.layers()), show == "deck" and
-                                 "on" in (src_on or [])) + [source_points.layer(),
-                                                            geometry_check.layer(),
-                                                            *geometry_bounds.layers()]
+    layers = source_points.see_through(list(v.layers()), show == "deck" and bool(fade)) + [
+        source_points.layer(), *geometry_check.layers(), geometry_regions.layer(),
+        geometry_grids.layer(), *geometry_bounds.layers()]
     view = v.scene.view(VIEW_ID, layers, normal=first_normal(planes), picking=False)
     if getattr(v, "is_mesh", False):
         v.style = style or "solid"
@@ -1098,6 +1101,7 @@ def geo_goto(n):
 @callback(Output("geo-render-grp", "style"), Output("geo-mesh-style-grp", "style"),
           Output("src-grp", "style"), Output("geo-render", "options"),
           Output("geo-refresh", "style"), Output("bc-grp", "style"),
+          Output("grid-grp", "style"),
           Input("geo-show", "value"), Input("geo-render", "value"),
           State("geo-render", "options"))
 def geo_render_choice(show, render, options):
@@ -1111,7 +1115,8 @@ def geo_render_choice(show, render, options):
             o["title"] = SLICE_TIP if show == "deck" else "Slices are of the deck"
     src = {} if show == "deck" and render != "slice" else HIDE
     return ({} if show in ("deck", "cad") else HIDE), ({} if show == "mesh" else HIDE), \
-        src, (opts if opts != options else no_update), ({} if show == "deck" else HIDE), src
+        src, (opts if opts != options else no_update), ({} if show == "deck" else HIDE), src, \
+        ({} if show == "deck" else HIDE)
 
 
 @callback(Output("geo-p1-f", "value", allow_duplicate=True), Input("geo-render", "value"),
@@ -1127,17 +1132,24 @@ def geo_slice_start(render, planes):
 
 @callback(Output("geo-slices", "figure"), Output("geo-slices", "style"),
           Input("geo-view-key", "data"), Input("geo-planes", "data"),
-          Input("geo-hidden", "data"), Input("geo-slices", "relayoutData"), prevent_initial_call=True)
-def geo_slices(vkey, planes, hidden, relayout):
-    """The deck's 2-D slices at the cut planes in use (geometry.slices); a panel zoomed or
-    panned is sliced again over what it shows."""
+          Input("geo-hidden", "data"), Input("geo-slices", "relayoutData"),
+          Input("grid-on", "value"), Input("ww-path", "value"), State("editor", "value"),
+          State("geo-show", "value"), prevent_initial_call=True)
+def geo_slices(vkey, planes, hidden, relayout, grid_on, ww_path, text, show):
+    """The deck's 2-D slices at the cut planes in use (geometry.slices), with the mesh
+    grids where they cross them (Grids on); a panel zoomed or panned is sliced again over
+    what it shows."""
     v = jobs.STORE.get(vkey)
     if not getattr(v, "slices", False):
         return no_update, HIDE
     if ctx.triggered_id == "geo-slices" and not v.zoom_to(relayout):
         raise PreventUpdate
     hid = geometry_slices.hidden_cells(v, [h for h in hidden or []])
-    return v.figure(planes or [], hid), {}
+    fig = v.figure(planes or [], hid)
+    gs = geometry_grids.shown(grid_on, text, ww_path, show)
+    if gs:
+        fig["data"] += geometry_grids.slice_traces(v, gs)
+    return fig, {}
 
 
 @callback(Output("geo-title", "children", allow_duplicate=True),
@@ -1225,7 +1237,7 @@ if tracing:
     # the View's own canvas, depth-tested against the walls and axes vtk.js drew.
     rtview.register(dash, "geo", refresh=[Input("geo-planes", "data"),
                                          Input("geo-hidden", "data"),
-                                         Input("src-on", "value")])
+                                         Input("geo-fade", "data")])
 
     @callback(Output("geo-rt-cfg", "data"), Input("geo-view-key", "data"))
     def geo_rt_cfg(vkey):
@@ -1235,18 +1247,18 @@ if tracing:
 
     @callback(Output("geo-rt-pic", "data"), Input("geo-rt-cam", "data"),
               State("geo-planes", "data"), State("geo-hidden", "data"),
-              State("geo-view-key", "data"), State("src-on", "value"),
+              State("geo-view-key", "data"), State("geo-fade", "data"),
               prevent_initial_call=True)
-    def geo_trace(cam, planes, hidden, vkey, src_on):
+    def geo_trace(cam, planes, hidden, vkey, fade):
         if not cam or not vkey or cam.get("key") != vkey:
             raise PreventUpdate
         v = jobs.STORE.get(vkey)
         if not getattr(v, "traced", False):
             raise PreventUpdate
         try:
-            look = "ghost" if "on" in (src_on or []) and \
+            look = "ghost" if fade and \
                 isinstance(v, geometry_views.TracedDeckView) else "solid"
-            if look == "ghost":                      # the source points show through
+            if look == "ghost":                      # what is drawn inside shows through
                 return v.shot(cam, VIEW_ID, planes or [], hidden or [],
                               cancel=rtview.latest("geo", cam), look=look)
             return v.shot(cam, VIEW_ID, planes or [], hidden or [],

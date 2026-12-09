@@ -381,8 +381,8 @@ def fetch_archive(profile: dict, lib: dict, progress: Progress | None = None) ->
     if dest.is_file():
         return dest
     folder.mkdir(parents=True, exist_ok=True)
-    if urllib.parse.urlparse(asset["path"]).scheme not in ("http", "https"):
-        src = Path(lib["repo"]["path"]).expanduser().parent / asset["path"]
+    src = locate(lib["repo"]["path"], asset["path"])
+    if isinstance(src, Path):
         shutil.copy2(src, dest)
         if progress:
             progress(key, dest.stat().st_size, dest.stat().st_size)
@@ -392,7 +392,7 @@ def fetch_archive(profile: dict, lib: dict, progress: Progress | None = None) ->
     part = dest.with_name(dest.name + ".part")
     digest = hashlib.sha512()
     try:
-        with _open_url(asset["path"]) as resp, open(part, "wb") as out:
+        with _open_url(src) as resp, open(part, "wb") as out:
             size = resp.headers.get("Content-Length")
             total = int(size) if size and size.isdigit() else 0
             done = 0
@@ -775,9 +775,31 @@ def _open_url(url: str, timeout: int = 60):
                            ) from None
 
 
+def _is_web(location: str) -> bool:
+    return urllib.parse.urlparse(location).scheme in ("http", "https")
+
+
+def _as_path(location: str) -> Path:
+    """A file:// URL or a path, as a path."""
+    if urllib.parse.urlparse(location).scheme == "file":
+        return Path(urllib.request.url2pathname(urllib.parse.urlparse(location).path))
+    return Path(location).expanduser()
+
+
+def locate(repo: str, path: str) -> str | Path:
+    """Where a repository's file is: a URL as it is; a relative path beside the
+    repository's libraries.json, whether that is on the web (one profile can mix
+    repositories on the web and on disk) or on disk."""
+    if _is_web(path) or urllib.parse.urlparse(path).scheme == "file":
+        return path if _is_web(path) else _as_path(path)
+    if _is_web(repo):
+        return urllib.parse.urljoin(repo, path)
+    return _as_path(repo).parent / path
+
+
 def _fetch_json(location: str) -> Any:
-    """A JSON file from a URL or from disk."""
-    if urllib.parse.urlparse(location).scheme in ("http", "https"):
+    """A JSON file from a URL (http, https, file) or from disk."""
+    if _is_web(location):
         with _open_url(location) as resp:
             return json.load(resp)
-    return _read_json(Path(location).expanduser())
+    return _read_json(_as_path(location))

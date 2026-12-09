@@ -39,6 +39,7 @@ def section():
             field("Profile", dcc.Dropdown(id="nd-profile", clearable=False, options=[]),
                   style={"flex": "0 1 220px"}),
             html.Button("Delete", id="nd-del-profile"),
+            dcc.ConfirmDialog(id="nd-del-confirm", message=""),
             html.Div(className="spacer"),
             dcc.Input(id="nd-new-name", placeholder="new profile", debounce=False,
                       className="mono", style={"width": "150px"}),
@@ -92,15 +93,15 @@ def section():
                   html.Button("Cancel", id="nd-cancel", style=HIDE)],
                  className="row top-gap"),
         html.Div(id="nd-msg", className="status-line"),
+        html.Div("XSDIR order", id="nd-order-label", className="field-label top-gap"),
+        html.Div(id="nd-order-list", className="sort-list", **{"data-store": "nd-order"}),
         html.Div([
-            field("XSDIR order", dcc.Dropdown(id="nd-order", multi=True, options=[], value=[],
-                                              placeholder="installed libraries, first "
-                                                          "found first"),
-                  style={"flex": "1 1 auto", "minWidth": 0}),
+            html.Div("Tick the installed libraries to write, drag them into order (⠿). A "
+                     "library's errata go just before it; a nuclide MCNP picks a table for "
+                     "itself comes from the first library that has it.", className="hint grow"),
             html.Button("Write XSDIR", id="nd-write", className="primary", disabled=True),
-        ], className="row bottom top-gap"),
-        html.Div("A library's errata go just before it. A nuclide MCNP has to pick a table "
-                 "for itself takes the first library's.", className="hint"),
+        ], className="row"),
+        dcc.Store(id="nd-order"),                     # the order: [key, ...] (None: as kept)
         html.Div([
             field("xsdir the suite reads", html.Div([
                 dcc.Input(id="xsdir-path", value=xsdir.default_path(),
@@ -174,11 +175,11 @@ def _bar(name: str, done: int, total: int):
           Output("nd-data", "value"), Output("nd-dl", "value"), Output("nd-flags", "value"),
           Output("nd-repos", "data"), Output("nd-codes", "data"),
           Output("nd-where", "children"), Output("nd-libs", "data"),
-          Output("nd-libs", "selected_rows"), Output("nd-order", "options"),
-          Output("nd-order", "value"), Output("nd-pending", "children"),
+          Output("nd-libs", "selected_rows"), Output("nd-order", "data"),
+          Output("nd-pending", "children"),
           Output("nd-pending", "style"), Output("nd-summary", "children"),
           Input(VIEW, "data"), Input("nd-rev", "data"),
-          State("nd-libs", "selected_row_ids"), State("nd-order", "value"),
+          State("nd-libs", "selected_row_ids"), State("nd-order", "data"),
           prevent_initial_call=True)
 def draw(_view, _rev, ticked, order):
     """The profile in use, its libraries and what is waiting for review."""
@@ -195,9 +196,8 @@ def draw(_view, _rev, ticked, order):
     keep = set(ticked or [])
     sel = [i for i, r in enumerate(rows) if r["id"] in keep]
     libs = [k for k in reg if not cat.get(k, {}).get("errata_for")]
-    opts = [{"label": reg[k]["name"], "value": k} for k in libs]
     active = [k for k, r in reg.items() if r.get("activated") and k in libs]
-    picked = [k for k in (order or []) if k in reg] if order else active
+    picked = [k for k in order if k in libs] if order is not None else active
     pend = L.pending_supports(prof)
     notice = []
     if pend:
@@ -223,17 +223,27 @@ def draw(_view, _rev, ticked, order):
                     for r in prof["repositories"]], REPO_COLUMNS),
             _blank([{k: r.get(k, "") for k in ("name", "path")} for r in prof["code support"]],
                    CODE_COLUMNS),
-            where, rows, sel, opts, picked, notice, SHOW if pend else HIDE, summary)
+            where, rows, sel, picked, notice, SHOW if pend else HIDE, summary)
+
+
+@callback(Output("nd-del-confirm", "displayed"), Output("nd-del-confirm", "message"),
+          Input("nd-del-profile", "n_clicks"), prevent_initial_call=True)
+def ask_delete(_n):
+    """Delete asks first."""
+    cfg, name, prof = _profile()
+    return True, (f"Delete the profile {name}?\n\nIts settings go from {L.config_path()}; "
+                  f"the libraries in {prof['data path']} stay on disk.")
 
 
 @callback(Output("nd-rev", "data", allow_duplicate=True),
           Output("nd-msg", "children", allow_duplicate=True),
-          Output("nd-new-name", "value"),
+          Output("nd-new-name", "value"), Output("nd-order", "data", allow_duplicate=True),
           Input("nd-profile", "value"), Input("nd-add-profile", "n_clicks"),
-          Input("nd-del-profile", "n_clicks"), State("nd-new-name", "value"),
+          Input("nd-del-confirm", "submit_n_clicks"), State("nd-new-name", "value"),
           State("nd-rev", "data"), prevent_initial_call=True)
 def profiles(pick, _add, _del, new, rev):
-    """Switch, add (made the one in use) or delete a profile."""
+    """Switch, add (made the one in use) or delete a profile (once confirmed); the XSDIR
+    order is then the profile's own."""
     cfg, name, _ = _profile()
     trig = ctx.triggered_id
     try:
@@ -249,9 +259,46 @@ def profiles(pick, _add, _del, new, rev):
             L.delete_profile(cfg, name)
             msg = f"Profile {name} deleted."
     except L.LibraryError as err:
-        return no_update, html.Span(f"✕ {err}", className="err"), no_update
+        return no_update, html.Span(f"✕ {err}", className="err"), no_update, no_update
     L.save_config(cfg)
-    return (rev or 0) + 1, msg, "" if trig == "nd-add-profile" else no_update
+    return (rev or 0) + 1, msg, "" if trig == "nd-add-profile" else no_update, None
+
+
+@callback(Output("nd-order-list", "children"), Input("nd-order", "data"),
+          Input("nd-rev", "data"), prevent_initial_call=True)
+def order_list(order, _rev):
+    """The installed libraries: the ones to write, in order (dragged by ⠿, assets/
+    sortable.js), then the others; ticking one adds it at the end."""
+    _, _, prof = _profile()
+    try:
+        cat, reg = L.catalog(prof), L.registry(prof)
+    except (OSError, ValueError):
+        cat, reg = {}, {}
+    libs = [k for k in reg if not cat.get(k, {}).get("errata_for")]
+    if not libs:
+        return html.Div("Installed libraries are ordered here.", className="muted sort-empty")
+    keys = [k for k in (order or []) if k in libs]
+    errata = {}
+    for k, lib in cat.items():
+        if lib.get("errata_for") and k in reg:
+            errata.setdefault(lib["errata_for"], []).append(lib["name"])
+
+    def item(k, pos):
+        lib = cat.get(k) or {"name": reg[k].get("name", k)}
+        note = lib.get("description") or ""
+        if errata.get(k):
+            note += f" · with {', '.join(errata[k])}"
+        return html.Div([
+            html.Span("⠿" if pos else "", className="sort-grip", title="drag into order"),
+            html.Span(className="sort-inc", role="checkbox", tabIndex="0",
+                      **{"aria-checked": "true" if pos else "false"},
+                      title="written into the xsdir" if pos else "not written: tick to add"),
+            html.Span(str(pos) if pos else "", className="sort-pos"),
+            html.Span(lib["name"], className="sort-name"),
+            html.Span(note, className="muted sort-note"),
+        ], className="sort-item" + (" on" if pos else ""), **{"data-key": k})
+    return ([item(k, i + 1) for i, k in enumerate(keys)]
+            + [item(k, 0) for k in libs if k not in keys])
 
 
 @callback(Output("nd-rev", "data", allow_duplicate=True),
@@ -298,7 +345,7 @@ def all_shown(_n, shown):
 
 
 @callback(*[Output(b, "disabled") for b in BUTTONS], Output("nd-cancel", "style"),
-          Input("nd-libs", "selected_row_ids"), Input("nd-order", "value"),
+          Input("nd-libs", "selected_row_ids"), Input("nd-order", "data"),
           Input("nd-busy", "data"), prevent_initial_call=True)
 def buttons(ticked, order, busy):
     """Actions on the ticked libraries; one job at a time."""
@@ -311,7 +358,7 @@ def buttons(ticked, order, busy):
           Output("nd-busy", "data"), Output("nd-msg", "children", allow_duplicate=True),
           Output("nd-progress", "children", allow_duplicate=True),
           *[Input(b, "n_clicks") for b in BUTTONS],
-          State("nd-libs", "selected_row_ids"), State("nd-order", "value"),
+          State("nd-libs", "selected_row_ids"), State("nd-order", "data"),
           State("nd-jobs", "value"), prevent_initial_call=True)
 def start(*args):
     """Update, Download, Install, Uninstall or Write XSDIR, as a job."""
@@ -461,8 +508,9 @@ def _done(r: dict):
         lines = [html.Div(f"Wrote {', '.join(names)} from "
                           f"{' › '.join(r['order']) or 'no library'}"
                           + (f" ({cut})" if cut else "") + "."),
-                 html.Div(f"The suite reads {Path(read).name} now; for MCNP runs DATAPATH "
-                          f"is the data path, {r['data']} (Run tab).", className="muted")]
+                 html.Div(f"The suite and runs here read {Path(read).name} now (runs: "
+                          f"xsdir={Path(read).name}, DATAPATH = the data path).",
+                          className="muted")]
         if r["no_xsdir"]:
             lines.append(html.Div(f"No xsdir of their own: {', '.join(r['no_xsdir'])}.",
                                   className="muted"))

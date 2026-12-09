@@ -1,7 +1,9 @@
 """Geometry tab › Overlaps and gaps: lines traced through the deck's geometry find where it
 puts a point in two cells or in none (``geometry.check``). The problems are listed largest
-first and drawn in the plotter over the deck (the pieces of line inside each, a cross at
-each piece); picking one cuts the view through it."""
+first and drawn in the plotter over the deck, which turns see-through
+(``geometry_regions.fade``): each one's shape where the grid can show it (a translucent
+shell), and the pieces of line inside it with a cross at each (the thin ones show only so);
+picking one cuts the view through it."""
 from __future__ import annotations
 
 import hashlib
@@ -32,8 +34,10 @@ def section():
         html.Div("Straight lines through the geometry, followed the way particles go "
                  "(fills, lattices and transformations too). Each line is cut at every "
                  "surface of the cells around it, so a problem it crosses is found however "
-                 "thin. More lines find smaller ones. What is found is drawn in the plotter: "
-                 "overlaps red, gaps amber.", className="hint"),
+                 "thin. More lines find smaller ones. What is found is drawn in the plotter "
+                 "inside the see-through cells: overlaps red, gaps amber — its shape where "
+                 "it is thick enough to show, and the pieces of line in it.",
+                 className="hint"),
         html.Div([html.Span("Lines", className="muted"),
                   num("chk-lines", 2000, "lines", "90px", min=10, max=200000),
                   html.Button("Check", id="chk-go", className="primary"),
@@ -49,11 +53,16 @@ def section():
         id="chk-section")
 
 
-def layer():
-    """The plotter's layer of what the check found (lines)."""
-    from mcnpviz.scene import LayerSpec
-    return LayerSpec(LAYER_KEY, "lines", {"lineWidth": 3, "lighting": False, "ambient": 1.0,
-                                          "diffuse": 0.0}, actor={"pickable": False})
+SHELL_KEY = "chkshell"
+
+
+def layers():
+    """The plotter's layers of what the check found: the pieces of line, the shapes."""
+    from mcnpviz.scene import LayerSpec, surface_property
+    return [LayerSpec(LAYER_KEY, "lines", {"lineWidth": 3, "lighting": False, "ambient": 1.0,
+                                           "diffuse": 0.0}, actor={"pickable": False}),
+            LayerSpec(SHELL_KEY, "polys", surface_property(0.6, 0.5, 0.1, opacity=0.55),
+                      actor={"pickable": False})]
 
 
 def _hash(text) -> str:
@@ -173,13 +182,40 @@ def payload_for(rep, planes=None, size: float = 1.0):
     return payload(np.array(P), [np.array(segs)], "lines", colors=np.array(cols, np.uint8))
 
 
+def shells_for(rep, planes=None):
+    """The layer payload of the problems' shapes (those with one), coloured by kind, the
+    triangles kept where the cut keeps them."""
+    from mcnpviz.scene import payload
+    P, tris, cols, n = [], [], [], 0
+    for p in rep.problems:
+        if p.shell is None:
+            continue
+        V, F = p.shell
+        if planes:
+            mid = V[F].mean(1)
+            keep = np.ones(len(F), bool)
+            for nrm, d in planes:
+                keep &= mid @ np.asarray(nrm, float) <= d + 1e-9
+            F = F[keep]
+        if not len(F):
+            continue
+        P.append(V)
+        tris.append(F + n)
+        cols.append(np.tile(COLORS.get(p.kind, COLORS["gap"]), (len(F), 1)))
+        n += len(V)
+    if not tris:
+        return None
+    return payload(np.concatenate(P), [np.concatenate(tris)], "polys",
+                   colors=np.concatenate(cols).astype(np.uint8))
+
+
 @callback(Output(f"{VIEW_ID}-{LAYER_KEY}-mesh", "state"),
+          Output(f"{VIEW_ID}-{SHELL_KEY}-mesh", "state"),
           Input("chk-result", "data"), Input("geo-edit", "data"), Input("geo-planes", "data"),
-          Input("geo-view-key", "data"), State("editor", "value"), State("geo-show", "value"),
-          State("src-on", "value"))
-def markers(res, _edit, planes, vkey, text, show, src_on):
-    """The problems over the deck (none for an older deck, or the CAD file / a mesh); the
-    deck's solids see-through while they are shown, so those inside show."""
+          Input("geo-view-key", "data"), State("editor", "value"), State("geo-show", "value"))
+def markers(res, _edit, planes, vkey, text, show):
+    """The problems over the deck (none for an older deck, or the CAD file / a mesh): their
+    shapes and pieces of line (the solids are see-through meanwhile: geometry_regions)."""
     from dash import ctx
     from mcnpviz.scene import empty_payload, state_from_payload
     from mcnpviz.cutbar import spec_cuts
@@ -193,13 +229,9 @@ def markers(res, _edit, planes, vkey, text, show, src_on):
     pl = v.scene.planes(planes) if planes and spec_cuts(planes) else None
     p = payload_for(rep, pl, 0.025 * float(np.linalg.norm(v.scene.hi - v.scene.lo))) \
         if fresh else None
-    if show == "deck" and getattr(v, "layers", None):
-        from .source_points import SEE_THROUGH, _surf_props
-        surf, caps = _surf_props(SEE_THROUGH if p is not None or "on" in (src_on or [])
-                                 else 1.0)
-        set_props(f"{VIEW_ID}-surf", {"property": surf})
-        set_props(f"{VIEW_ID}-caps", {"property": caps})
-    return state_from_payload(p or empty_payload("lines", v.scene.center))
+    q = shells_for(rep, pl) if fresh else None
+    return (state_from_payload(p or empty_payload("lines", v.scene.center)),
+            state_from_payload(q or empty_payload("polys", v.scene.center)))
 
 
 @callback(Output("chk-status", "children", allow_duplicate=True),

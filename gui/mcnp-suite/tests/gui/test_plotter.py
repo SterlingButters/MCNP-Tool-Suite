@@ -83,7 +83,7 @@ def test_slices_at_the_cut_planes(app):
     maps = [t for t in fig["data"] if t.get("type") == "heatmap" and t.get("hoverinfo") != "skip"]
     assert len(maps) == 1 and maps[0]["xaxis"] == "x"
     names = [t["name"] for t in fig["data"] if t.get("type") == "scatter"]
-    assert names == ["m1", "m2", "m3"], names
+    assert names == ["fuel", "zircaloy", "water"], names           # (their $ comments)
     assert "z = 0 cm" in app.prop("geo-cut-eq", "children")          # (the drawer is shut)
     # a click names the cell and where it sits in the lattice
     box = app.page.locator("#geo-slices .nsewdrag").first.bounding_box()

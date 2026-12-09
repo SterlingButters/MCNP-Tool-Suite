@@ -45,7 +45,7 @@ LIB_COMP_COLUMNS = [{"name": "Nuclide", "id": "nuclide", "editable": True},    #
                     {"name": "Weight frac.", "id": "w", "editable": True},
                     {"name": "Atom frac.", "id": "a", "editable": True}]
 LIB_LIST_STYLE = [{"if": {"filter_query": '{user} = "yes"'}, "fontStyle": "italic"},
-                  {"if": {"filter_query": '{user} = "no"'}, "background": "var(--tinted)"}]
+                  {"if": {"filter_query": '{user} = "no"'}, "backgroundColor": "var(--tinted)"}]
 
 
 def _frac(x: float) -> str:
@@ -84,7 +84,7 @@ def material_library_section():
                               {"if": {"filter_query": '{kind} = "isotope"',
                                       "column_id": "nuclide"}, "paddingLeft": "22px"},
                               {"if": {"filter_query": '{kind} = "new"'},
-                               "background": "var(--tinted)"}]),
+                               "backgroundColor": "var(--tinted)"}]),
                     html.Div(id="lib-notes", className="hint"),
                     html.Details([html.Summary("Source"),
                                   html.Div(id="lib-about", className="muted source")],
@@ -257,7 +257,7 @@ def material_list(text_, preview_, ticked, current, before, _view):
             current = new[0]
     current = current if current in ids else (ids[0] if ids else None)
     style = TABLE_STYLE["style_data_conditional"] + (
-        [{"if": {"filter_query": f"{{id}} = {current}"}, "background": "var(--selected)",
+        [{"if": {"filter_query": f"{{id}} = {current}"}, "backgroundColor": "var(--selected)",
           "fontWeight": 500}] if current is not None else [])
     rows = [_material_row(m, text_) for m in mats]
     pos = [i for i, r in enumerate(rows) if r["id"] == current]
@@ -702,7 +702,7 @@ def library_detail(sel, model):
         notes.append("Already in the deck as " + ", ".join(f"M{x['id']}" for x in taken) + ".")
     about = " ".join(x for x in (m.get("notes"), m.get("comments")) if x)
     sel_style = base_style + [{"if": {"filter_query": f'{{id}} = "{m["id"]}"'},
-                               "background": "var(--active)", "fontWeight": 500}]
+                               "backgroundColor": "var(--active)", "fontWeight": 500}]
     return (source, rows, own, own, " ".join(notes) or None,
             card_preview("\n".join(deck.material_card(m, n))),
             about or None, {"display": "block"} if about else HIDE, sel_style)

@@ -11,7 +11,7 @@ from mcnp_suite.nucdata import libraries as L
 from mcnp_suite.nucdata.xsdir import Xsdir
 
 sys.path.insert(0, str(Path(__file__).parent))
-from nd_repo import FRAG_80, build  # noqa: E402
+from nd_repo import FRAG_80, _sha, _tar, build  # noqa: E402
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
@@ -108,6 +108,45 @@ def test_new_code_rules_wait_for_review(repo):
     assert [p.code for p in L.pending_supports(prof)] == ["MCNP"]
     L.accept_support(prof, "MCNP")
     assert "lib81" in L.exclusions(prof)["xsdir_mcnp6.3"] and not L.pending_supports(prof)
+
+
+def test_one_profile_web_and_disk_repositories(repo, tmp_path):
+    """A repository on the web (archive paths relative to its libraries.json) and one on
+    disk, in one profile: both listed, installed and written into one xsdir."""
+    import functools
+    import http.server
+    import threading
+    prof, _ = repo
+    web = tmp_path / "web"
+    web.mkdir()
+    _tar(web / "Lib71.tgz", "Lib71", {"xsdir": " 6000.71c 11.896900 Lib71/C/6000.710nc 0 1 "
+                                               "1 100 0 0 2.5301e-08\n",
+                                      "Lib71/C/6000.710nc": "c"})
+    (web / "libraries.json").write_text(json.dumps({"version": "1.0.0", "ACE Libraries": {
+        "Lib71": {"description": "ENDF/B-VII.1", "date": "2012-01-01", "production": True,
+                  "files": [{"name": "Lib71.tgz", "path": "Lib71.tgz",
+                             "sha512": _sha(web / "Lib71.tgz")}]}}}))
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(web))
+    handler.log_message = lambda *a: None
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/libraries.json"
+        prof["repositories"].append({"name": "web", "description": "", "path": url})
+        s = L.sync(prof)
+        assert sorted(s.repositories) == ["local", "web"] and not s.failed
+        cat = L.catalog(prof)
+        assert list(cat) == ["lib81_e1", "lib81", "lib80x", "lib71"]
+        assert L.locate(url, "Lib71.tgz") == url.replace("libraries.json", "Lib71.tgz")
+        keys = L.expand(prof, cat, {}, ["lib71", "lib80x"], "install")
+        assert L.install(prof, cat, keys) == {}
+    finally:
+        srv.shutdown()
+    w = L.write_xsdir(prof, cat, ["lib80x", "lib71"], today=date(2026, 12, 9))
+    x = Xsdir((Path(prof["data path"]) / "xsdir_mcnp6.3").read_text())
+    assert [t.name for t in x.tables] == ["1001.80c", "8016.80c", "6000.71c"]
+    assert w.order == ["lib80x", "lib71"]
+    assert L.locate("file:///tmp/r/libraries.json", "a.tgz") == Path("/tmp/r/a.tgz")
 
 
 def test_profiles(tmp_path, monkeypatch):

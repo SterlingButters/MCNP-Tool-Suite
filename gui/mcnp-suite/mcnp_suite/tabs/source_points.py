@@ -43,7 +43,7 @@ def _surf_props(opacity):
 
 
 def see_through(layers, on: bool):
-    """The view's layers with the solids (surf, caps) see-through when the source is on."""
+    """The view's layers with the solids (surf, caps) see-through (``on``: geo-fade)."""
     if not on:
         return layers
     surf, caps = _surf_props(SEE_THROUGH)
@@ -106,7 +106,7 @@ def _state(s: Optional[sampling.SourceSample], origin: str, **kw) -> dict:
     return out
 
 
-def _work(job, text, n, folder, exe, datapath):
+def _work(job, text, n, folder, exe, xsdir_path):
     """The suite's sample first (``job.partial``), then MCNP's own points."""
     job.partial = None
     try:
@@ -122,7 +122,7 @@ def _work(job, text, n, folder, exe, datapath):
     if not exe:
         return {**job.partial, "mcnp": "none"}
     try:
-        m = mcnp_sample.run(job, text, n, folder, exe, datapath)
+        m = mcnp_sample.run(job, text, n, folder, exe, xsdir_path)
     except sampling.SourceError as e:
         return {**(job.partial or {}), "mcnp": "failed", "mcnp_error": str(e)}
     except FileNotFoundError as e:
@@ -135,15 +135,6 @@ def _work(job, text, n, folder, exe, datapath):
 def _exe(setting):
     path, how = mcnp_sample.find_mcnp(setting)
     return path, how
-
-
-def _datapath(setting, xsdir_key):
-    if setting:
-        return setting
-    if os.environ.get("DATAPATH"):
-        return None                              # MCNP reads it from the environment
-    path = (xsdir_key or {}).get("path")
-    return os.path.dirname(path) if path else None
 
 
 # ============================================================================ drawing
@@ -286,10 +277,9 @@ def readout(state: dict, shown: Optional[int], cmap) -> list:
 @callback(Output("src-job", "data"), Output("src-poll", "disabled"),
           Output("src-state", "data"),
           Input("src-on", "value"), Input("src-n", "value"), Input("editor", "value"),
-          Input("run-mcnp", "value"), Input("run-datapath", "value"),
-          State("editor-file", "data"), State("src-job", "data"),
-          State("xsdir-key", "data"), State("src-state", "data"))
-def src_start(on, n, text, exe_set, dp_set, efile, old_job, xsdir_key, state):
+          Input("run-mcnp", "value"), Input("xsdir-key", "data"),
+          State("editor-file", "data"), State("src-job", "data"), State("src-state", "data"))
+def src_start(on, n, text, exe_set, xsdir_key, efile, old_job, state):
     """Sample the deck's source (the suite's sampler, or MCNP's own points) when the Source
     toggle is on. (Off, or the points already drawn for this deck: nothing changes.)"""
     if "on" not in (on or []):
@@ -303,7 +293,7 @@ def src_start(on, n, text, exe_set, dp_set, efile, old_job, xsdir_key, state):
         n = DEFAULT_N
     n = max(1, min(MAX_N, n))
     exe, _how = _exe((exe_set or "").strip())
-    dp = _datapath((dp_set or "").strip(), xsdir_key)
+    dp = (xsdir_key or {}).get("path")          # (the xsdir: mcnp_sample names it)
     path = (efile or {}).get("path")
     folder = os.path.dirname(path) if path else None
     h = _hash(text, n, exe, dp, folder)
@@ -382,16 +372,15 @@ def src_points(state, planes, vkey, show):
 
 
 @callback(Output(f"{VIEW_ID}-surf", "property"), Output(f"{VIEW_ID}-caps", "property"),
-          Input("src-on", "value"), State("geo-show", "value"),
+          Input("geo-fade", "data"), State("geo-show", "value"),
           prevent_initial_call=True)
-def src_see_through(on, show):
-    """With the source on, the deck's solids are see-through, so the points inside
-    show (the outlines stay). A view made while it is on starts that way (geo_view),
-    so this only follows the switch."""
+def src_see_through(fade, show):
+    """While something is drawn inside them (the source points, the check's problems,
+    highlighted regions: geometry_regions.fade) the deck's solids are see-through (the
+    outlines stay). A view made then starts that way (geo_view), so this only follows."""
     if show != "deck":
         raise PreventUpdate
-    a = SEE_THROUGH if "on" in (on or []) else 1.0
-    return _surf_props(a)
+    return _surf_props(SEE_THROUGH if fade else 1.0)
 
 
 @callback(Output("src-overlay", "children"), Output("src-overlay", "style"),

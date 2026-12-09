@@ -52,7 +52,19 @@ SECTIONS = {
         "crosses is found, however thin. The lines are uniformly random, so the length of "
         "line inside a problem estimates its volume (4 V / S per line, S the area of the "
         "box checked). What no line crosses is not found: more lines find smaller "
-        "problems.",
+        "problems. In the plotter the cells turn see-through and each problem shows as "
+        "its shape (a translucent shell, from points on a grid around where the lines "
+        "found it, classified the same way) where it is thick enough for the grid, and "
+        "always as the pieces of line in it with a cross at each.",
+    "hl-section":
+        "Mark a part of space in the plotter and measure it. A region is written as MCNP "
+        "writes geometry: a macrobody (RPP, BOX, SPH, RCC, RHP / HEX, REC, TRC, ELL, WED, "
+        "ARB: the inside of it), or a cell's geometry over the deck's own surfaces and "
+        "cells (intersections, : unions, parentheses, #n complements). It is a shape in "
+        "the real world: the surfaces are taken as written, not through any fill. The "
+        "cells turn see-through while regions are drawn; the volume is the region's "
+        "inside the deck's bounds, from the drawn shape (good to a fraction of a percent "
+        "for a few-cm region in a metre-size model).",
     "bc-section":
         "Boundary conditions (§5.3). By default a particle leaving the problem into a "
         "zero-importance cell is killed (vacuum). A surface can instead:\n"
@@ -303,9 +315,10 @@ SECTIONS = {
         "everything except those.",
     # ---------------------------------------------------------------- Run
     "MCNP":
-        "Where MCNP is and where its data are (DATAPATH: the folder with the xsdir and "
-        "the tables), for runs here and for the plotter's source points. Environment "
-        "variables are set for MCNP's process.",
+        "Where MCNP is, for runs here and for the plotter's source points. Its cross "
+        "sections are the xsdir the suite reads (Data tab): named on the execution line "
+        "(xsdir=…) with its folder as DATAPATH. Environment variables are set for MCNP's "
+        "process (a DATAPATH among them takes over).",
     # ---------------------------------------------------------------- Outputs
     "out-tallies-section":
         "The run's tallies from MCTAL: each value is per source particle (or per "
@@ -639,6 +652,11 @@ TIPS.update({
     "hist-dirty-cancel": "Keep the changes; check nothing out.",
     "hist-comment": "Notes on the checked-out revision (kept in foo.mcnph).",
     "hist-comment-save": "Keep the comment.",
+    "grid-on": "Draw the mesh grids over the deck: each FMESH tally, the MESH card (the "
+               "weight-window generator's mesh) and the weight-window file the Variance "
+               "Reduction tab names — in 3-D as lines on each mesh's outer faces (cut with "
+               "the cut planes), in Slices as the mesh cells' boundaries where the slice "
+               "crosses them. The read-out under the view names each in its colour.",
     "bc-on": "Draw the deck's boundary conditions: mirror (*) surfaces tinted blue with "
              "the model mirrored beyond them, faint (what a particle sees there); periodic "
              "pairs violet with the model repeated one period beyond each, joined by a "
@@ -676,8 +694,9 @@ TIPS.update({
 
 # ---------------------------------------------------------------- Materials tab
 TIPS.update({
-    "xsdir-path": "Path of MCNP's xsdir (or xsdir_mcnp6.x). MCNP finds it through DATAPATH; "
-                  "the tables it lists are the only ones a run can use.",
+    "xsdir-path": "Path of MCNP's xsdir (or xsdir_mcnp6.x). Runs here use it too: its "
+                  "folder is their DATAPATH and its name goes on the execution line; the "
+                  "tables it lists are the only ones a run can use.",
     "xsdir-load": "Read the xsdir: the materials then show which table each nuclide loads, "
                   "and the cross-section plots and S(α,β) choices come from it.",
     "lib-filter": "Find library materials by composition: element or nuclide, a comparison "
@@ -1217,8 +1236,6 @@ TIPS.update({
     "run-mpi": "The MPI launcher put where {mpi} is in a command (srun, mpirun -np {ranks} …).",
     "run-pollsec": "How often to check on the job and copy its log (seconds).",
     "run-mcnp": "The MCNP executable (mcnp6 on the PATH if blank, or $MCNP_SUITE_MCNP).",
-    "run-datapath": "DATAPATH: the folder holding the xsdir and the data tables (blank: "
-                    "$DATAPATH, else the loaded xsdir's folder).",
     "run-env-add": "Add an environment variable for MCNP's process.",
 })
 
@@ -1356,6 +1373,12 @@ COLUMNS = {
                           "it is.",
                   "lines": "How many lines crossed it.",
                   "where": "A point inside it (the middle of the longest piece)."},
+    "hl-table": {"sw": "Its colour in the plotter.",
+                 "text": "The region: a macrobody (RPP −5 5 −5 5 0 20, SPH 0 0 10 3 …) or a "
+                         "cell's geometry over the deck's surfaces and cells (−20 21, "
+                         "(−4 : 5) #2).",
+                 "vol": "Its volume inside the deck's bounds (cm³), or why it can't be "
+                        "drawn."},
     "bc-table": {"id": "Surface number (with * or + on the card for a boundary).",
                  "type": "Surface type (mnemonic).",
                  "boundary": "What a particle does there: none (leaves), specular (*), "
@@ -1991,8 +2014,8 @@ SECTIONS["Nuclear data libraries"] = (
 TIPS.update({
     "nd-profile": "The profile in use: where its data and downloads go, which repositories "
                   "and codes' rules it uses.",
-    "nd-del-profile": "Delete this profile (its data and downloads stay on disk; the last "
-                      "profile can't be deleted).",
+    "nd-del-profile": "Delete this profile, once you confirm (its data and downloads stay on "
+                      "disk; the last profile can't be deleted).",
     "nd-new-name": "Name of a new profile (its data under ~/nuclear-data/<name>; change "
                    "the paths under Profile settings).",
     "nd-add-profile": "Add the named profile and use it.",
@@ -2015,9 +2038,9 @@ TIPS.update({
                     "path. Write the XSDIR again if they were in it.",
     "nd-cancel": "Stop: downloads stop at their next chunk (the part-done file is "
                  "removed), an install after the library it is on.",
-    "nd-order": "The installed libraries the xsdir lists, in order: when MCNP picks a "
-                "table itself it takes the first library that has one. Remove and re-add a "
-                "library to move it to the end.",
+    "nd-order-label": "The installed libraries: the ticked ones are written into the "
+                      "xsdir, in this order (drag a row; Alt+↑/↓ on its tick box). When MCNP "
+                      "picks a table itself it takes the first library that has one.",
     "nd-write": "Write the xsdir files from the libraries in this order (each library's "
                 "errata just before it), then read the code's own one here.",
 })

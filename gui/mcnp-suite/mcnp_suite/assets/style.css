@@ -739,8 +739,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--secondary); }
 .src-overlay .src-error { color: var(--error, #e34948); }
 .bc-overlay { position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px;
   z-index: 2; max-width: 60%; font-size: 12px; padding: 4px 10px; border-radius: 6px;
-  background: color-mix(in srgb, var(--panel, #fff) 82%, transparent); pointer-events: none;
-  display: flex; flex-wrap: wrap; gap: 2px 14px; justify-content: center; }
+  color: var(--text); background: var(--legend-bg); border: 1px solid var(--line);
+  pointer-events: none; display: flex; flex-wrap: wrap; gap: 2px 14px; justify-content: center; }
+.grid-overlay { font-size: 11.5px; }
 .bc-overlay .bc-note { color: var(--text2); flex-basis: 100%; text-align: center; }
 .src-cbar-wrap { margin: 6px 0 2px; }
 .src-cbar { height: 9px; border-radius: 2px; border: 1px solid var(--line); }
@@ -1204,3 +1205,40 @@ button.wide { width: 100%; justify-content: center; }
 .nd-changes { margin: 4px 0 8px; padding-left: 18px; font-size: 0.92em; }
 #nd-pending { border-left: 3px solid var(--secondary, #35DDEB); padding: 6px 10px;
               margin: 8px 0; }
+
+/* a list put in order by dragging (assets/sortable.js): Data › XSDIR order */
+.sort-list { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px;
+             user-select: none; -webkit-user-select: none; }
+.sort-item { display: flex; align-items: center; gap: 10px; height: var(--ctl-h);
+             padding: 0 10px; border: 1px solid var(--line); border-radius: 6px;
+             background: var(--surface); transition: transform 140ms ease; }
+.sort-item.on { cursor: grab; border-color: color-mix(in srgb, var(--line), var(--secondary) 35%); }
+.sort-item:not(.on) .sort-name, .sort-item:not(.on) .sort-note { color: var(--muted); }
+.sort-list.sorting .sort-item { cursor: grabbing; }
+.sort-item.dragging { transition: none; position: relative; z-index: 2;
+                      border-color: var(--secondary); background: var(--elevated);
+                      box-shadow: 0 6px 16px var(--shadow); }
+.sort-grip { flex: 0 0 12px; color: var(--muted); font-size: 15px; line-height: 1; }
+.sort-inc { flex: 0 0 var(--check); width: var(--check); height: var(--check);
+            box-sizing: border-box; border-radius: 4px; cursor: pointer; display: grid;
+            place-content: center;
+            border: 1.5px solid color-mix(in srgb, var(--muted), var(--surface) 25%);
+            background: var(--surface); }
+.sort-inc:hover, .sort-inc:focus-visible { border-color: var(--secondary); outline: none; }
+.sort-item.on .sort-inc { background: var(--secondary); border-color: var(--secondary); }
+.sort-item.on .sort-inc::after {
+  content: ""; width: calc(var(--check) * 0.26); height: calc(var(--check) * 0.48);
+  border: solid var(--surface); border-width: 0 2.5px 2.5px 0;
+  transform: translate(0, -12%) rotate(45deg); }
+.sort-pos { flex: 0 0 1.4em; text-align: right; color: var(--secondary);
+            font-variant-numeric: tabular-nums; }
+.sort-name { flex: 0 0 auto; font-weight: 500; }
+.sort-note { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+             white-space: nowrap; }
+.sort-empty { padding: 6px 0; }
+
+/* the plotter's read-outs at the bottom: the grids', the boundaries' (stacked) */
+.geo-readouts { position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px;
+  z-index: 2; max-width: 70%; display: flex; flex-direction: column; align-items: center;
+  gap: 6px; pointer-events: none; }
+.geo-readouts > .bc-overlay { position: static; transform: none; max-width: 100%; }

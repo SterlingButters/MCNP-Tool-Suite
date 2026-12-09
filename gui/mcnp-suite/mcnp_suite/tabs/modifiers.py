@@ -646,7 +646,7 @@ def modifier_list(_lib, kind, cell, saved, current):
     style = TABLE_STYLE["style_data_conditional"] + MOD_LIST_STYLE
     if pick:
         style = style + [{"if": {"filter_query": "{id} = " + json.dumps(pick)},
-                          "background": "var(--active)", "fontWeight": 600}]
+                          "backgroundColor": "var(--active)", "fontWeight": 600}]
     n_saved = sum(r["saved"] == "yes" for r in rows)
     noun = {"special": "configurations"}.get(kind, f"{kind}s")
     count = f"{len(rows)} {noun}" + (f" · {n_saved} yours (italic)" if n_saved else "")

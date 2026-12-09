@@ -1094,6 +1094,78 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
   the module's API (`decay.atoms_from`, `decay.write_source`, `axial.set_swaps` — hand
   swaps are still honoured —, `reactor.remove_tallies`, `rssa.track_size`).
 
+## Feedback round: order by dragging, data for runs, stripes, gaps, regions, grids (2026-12-09)
+
+User asks, after the nuclear data libraries: (1) "the xsdir is *within* DATAPATH" — what
+did the message mean; (2) drag to sort the XSDIR order; (3) confirm before deleting a
+profile; (4) remote and local repositories on one profile; then low-contrast striped rows
+in every table; a way to see the gaps the ray-trace check finds (reduced opacity, as the
+source view) and user-defined regions highlighted; FMESH / WW grids drawn; and what makes
+a history version lateral or vertical (below: proposed, not built).
+
+- **Cross sections for runs: one setting.** The Run tab had its own DATAPATH box
+  ("$DATAPATH, else the loaded xsdir's folder"), but a local run used only the box, and
+  MCNP 6.3 takes `xsdir_mcnp6.3` from DATAPATH even when the suite reads another xsdir
+  there. The box is gone: a run here (and the plotter's MCNP source points) gets
+  DATAPATH = the folder of the xsdir the suite reads and `xsdir=<its name>` on the
+  execution line (top of MCNP's search order, manual App. B) — `runner.data`. A DATAPATH
+  among the Run tab's environment variables takes over (nothing added then). The files
+  table lists the xsdir; What Run does shows `export DATAPATH=…`.
+- **XSDIR order by dragging** (`assets/sortable.js`, generic `.sort-list[data-store]`):
+  the installed libraries as rows; ticked ones first, in order, dragged by the row
+  (pointer events, transforms only, so React's DOM order is never touched; the rows stay
+  where dropped until Dash's redraw arrives); tick box adds at the end / removes;
+  Alt+↑/↓ on a tick box moves it. `nd-order` is a store of keys (None: the registry's
+  activated order; a profile switch resets it).
+- **Profile delete** asks (dcc.ConfirmDialog, as the rest of the suite).
+- **Repositories**: an archive path that isn't a URL is taken beside its repository's
+  libraries.json — urljoin for a repository on the web (nd_manager would have read it as
+  a local path), the folder for one on disk; `file://` works for both. Tested with a
+  repository served over HTTP on 127.0.0.1 and one on disk in one profile.
+- **Striped rows**: `TABLE_STYLE`'s first data rule, `row_index: odd` →
+  `backgroundImage: linear-gradient(var(--stripe), var(--stripe))` (`--stripe`: 4 % of the
+  text colour, transparent: any theme). An image, not a colour, so it lies over a row's
+  own background (library rows, a tally table's sticky columns, which set
+  `background-color !important`); the selected / active states set the colour and
+  `backgroundImage: none`. Row highlight rules use `backgroundColor` (no shorthand mixed
+  with longhand). Checked under virtualization: the stripes follow the data rows while
+  scrolling 400 materials. The last two paginated tables (tet quality, tally values)
+  scroll instead.
+- **Gaps and overlaps as shapes**: after the lines, each of the 12 largest problems gets
+  a shell — a grid around its pieces (spacing from the median piece length, 1/120 to
+  1/40 of its extent, ≤ 800 k points), classified with the same Classifier, the points
+  of that problem (kind, universe, cells) blurred (σ 0.75 voxel) and wrapped by marching
+  cubes; none when the median piece is under two voxels (speckle, not a shape: the
+  lines show those). Drawn translucent (0.55) in the problem's colour.
+- **See-through while something is inside** (`geo-fade`, `geometry_regions.fade`): the
+  source points, the check's problems (for the deck as it is) or highlighted regions →
+  Solids' faces 0.28, Ray trace's ghost look. One store replaces the source's own switch
+  and the check's set_props. (Investigated a "vanished" ghost picture: it is drawn; 50 %
+  grey over the dark theme simply reads as background around a bright shell.)
+- **Highlighted regions** (`geometry/regions.py`): a macrobody (as one more surface) or a
+  cell expression over the deck's surfaces and cells, added as one more cell to a copy
+  of the model and evaluated by `PointEval` in field mode on a 96-point grid over the
+  deck's bounds — the region's own field, no fills walked — then marching cubes; volume
+  by the divergence theorem (64 for a 4 cm cube, 2.1e5 vs 2.05e5 for an RCC clipped by
+  the bounds). Cached per (deck, region).
+- **Grids** (`geometry/grids.py`, toolbar switch): FMESH (xyz/rec, cyl/rzt; ORIGIN, AXS,
+  VEC, IMESH…KINTS), the MESH card, and the VR tab's .ww file (mcnpviz.wwio). 3-D: lines
+  on the outer faces only (a full lattice of lines is unreadable), clipped segment by
+  segment at the cut planes. Slices: the grid cell index of every pixel, boundaries
+  where it changes (any orientation, either geometry), as a heatmap in the grid's colour;
+  the legend names the grids. Spherical meshes and an FMESH's TR are not drawn / applied.
+
+**Proposed, not built: revisions vs configurations in the history.** Today a lane opens
+when a revision is committed on top of an older one (git's branch); every run of a
+changed deck commits a revision, so depletion steps stack vertically and parameter cases
+(separate files) are not in the history at all. Proposal: vertical = revisions (commits);
+lateral = configurations of one revision, drawn in its row — a study's cases (from the
+revision's own study block), the depletion steps run from it, and named variants saved
+from the editor ("Save as configuration": rods in / rods out). A run of a configuration
+is filed under it, not committed. A named variant is kept as its change from its
+revision and re-applied to the next revision (flagged when it no longer applies).
+Waiting on the user's answers before building.
+
 ## Nuclear data libraries in the Data tab (2026-12-09)
 
 LANL's nd_manager (0.2.0, a single-file CLI) ported as `nucdata/libraries.py` and given a

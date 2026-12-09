@@ -24,6 +24,7 @@ WARN = "var(--warning)"
 GRAPH_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]}
 
 TABLE_HEIGHT = "320px"           # every table: this tall at most, then it scrolls
+STRIPE = "linear-gradient(var(--stripe), var(--stripe))"
 TABLE_STYLE = dict(
     style_as_list_view=True,
     style_table={"maxHeight": TABLE_HEIGHT, "overflowY": "auto", "overflowX": "auto",
@@ -33,13 +34,17 @@ TABLE_STYLE = dict(
                   "fontSize": "10.5px", "letterSpacing": "0.04em", "padding": "5px 8px"},
     style_cell={"fontFamily": "Inter, system-ui, sans-serif", "fontSize": "12.5px",
                 "padding": "5.5px 8px 2.5px", "textAlign": "left", "border": "none",
-                "borderBottom": "1px solid var(--tinted)", "background": "transparent",
+                "borderBottom": "1px solid var(--tinted)", "backgroundColor": "transparent",
                 "color": "var(--text)",
                 "whiteSpace": "nowrap", "minWidth": "40px", "maxWidth": "240px",
                 "overflow": "hidden", "textOverflow": "ellipsis"},
-    style_data_conditional=[{"if": {"state": "selected"},
-                             "background": "var(--selected)", "border": "none"},
-                            {"if": {"state": "active"}, "background": "var(--active)",
+    # every other row faintly tinted, for reading across: an image over the cell's own
+    # colour (a row's or a sticky column's), which the states replace
+    style_data_conditional=[{"if": {"row_index": "odd"}, "backgroundImage": STRIPE},
+                            {"if": {"state": "selected"}, "backgroundColor": "var(--selected)",
+                             "backgroundImage": "none", "border": "none"},
+                            {"if": {"state": "active"}, "backgroundColor": "var(--active)",
+                             "backgroundImage": "none",
                              "border": "1px solid var(--active-border)"}],
 )
 FIT_CSS = [{"selector": "table", "rule": "table-layout: fixed; width: 100% !important;"}]

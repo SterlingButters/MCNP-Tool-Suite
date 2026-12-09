@@ -19,7 +19,7 @@ import traceback
 
 import dash
 import numpy as np
-from dash import ALL, Input, Output, State, callback, dash_table, dcc, html, no_update
+from dash import ALL, Input, Output, State, callback, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from ..ui import help as H
@@ -27,7 +27,7 @@ from .. import jobs, library, siblings
 from ..runs import convergence, mctal, reactor, runfiles
 from ..tallies import rebin
 from ..ui import plots
-from ..ui.widgets import GRAPH_CONFIG, HIDE, SHOW, TABLE_STYLE, section, table
+from ..ui.widgets import GRAPH_CONFIG, HIDE, SHOW, section, table
 from . import outputs_reactor, outputs_ww
 
 TAB = "Outputs"
@@ -108,8 +108,8 @@ def panel():
                                                 "with exact errors")],
                              id="out-rebin-row", className="row out-rebin-row", style=HIDE),
                     html.Details([html.Summary("Values"),
-                                  dash_table.DataTable(id="out-values", data=[], columns=[],
-                                                       page_size=40, **TABLE_STYLE)],
+                                  table("out-values", [], page_action="none",
+                                        in_view=True)],
                                  id="out-values-box", style=HIDE, className="out-values"),
                     id="out-tally-section"),
             section("Convergence",

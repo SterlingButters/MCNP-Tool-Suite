@@ -54,6 +54,21 @@ def test_command_and_remote_paths(tmp_path):
     assert runner.check_env([{"name": "A", "value": 1}, {"name": "", "value": "y"}]) == {"A": "1"}
 
 
+def test_cross_sections_are_the_xsdir_the_suite_reads(tmp_path):
+    """DATAPATH is the xsdir's folder and the xsdir is named (MCNP 6.3 would otherwise take
+    xsdir_mcnp6.3 there even when the suite reads another); the environment can take over."""
+    xs = tmp_path / "MCNP DATA" / "xsdir_all"
+    dp, f = runner.data(str(xs))
+    assert dp == str(tmp_path / "MCNP DATA") and f.role == "xsdir" and f.arg == "xsdir=xsdir_all"
+    deck = tmp_path / "shield.i"
+    deck.write_text("t\n1 0 -1\n\n1 so 1\n\nnps 1\n")
+    files = runner.needed(deck.read_text(), str(deck)) + [f]
+    assert runner.command(runner.LOCAL_DEFAULT, "mcnp6", files) == \
+        "mcnp6 i=shield.i n=shield. xsdir=xsdir_all"
+    assert runner.data(str(xs), {"DATAPATH": "/elsewhere"}) == (None, None)
+    assert runner.data(None) == (None, None)
+
+
 def _wait(jid, s=20):
     t = time.time()
     while jobs.get(jid).status == "running" and time.time() - t < s:
