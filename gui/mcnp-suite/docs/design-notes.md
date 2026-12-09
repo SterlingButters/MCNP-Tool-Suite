@@ -1094,6 +1094,50 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
   the module's API (`decay.atoms_from`, `decay.write_source`, `axial.set_swaps` — hand
   swaps are still honoured —, `reactor.remove_tallies`, `rssa.track_size`).
 
+## Nuclear data libraries in the Data tab (2026-12-09)
+
+LANL's nd_manager (0.2.0, a single-file CLI) ported as `nucdata/libraries.py` and given a
+section in the Data tab.
+
+- **Shared with nd_manager**: the same configuration file and schema, the same data-path
+  layout (`database/database.json`, `database/xsdir_<lib>`, `docs/README_<lib>.md`, the
+  written xsdirs at the data path's top), the same download-path layout. A profile or an
+  installation made by either is the other's. Only addition: `support.pending.json`, a
+  code's new rules waiting for review (nd_manager asked on the terminal).
+- **Prompts became arguments or the page**: profile creation takes a data root (no
+  questions); new code rules are listed for review; "Update XSDIRs?" is the Write XSDIR
+  button; errata found by Update are named and installed like any library (ticked).
+  Built-in repositories found next to the script are not searched: a repository on disk
+  is added in Profile settings like any other.
+- **Fixes and tightening**: an archive whose SHA-512 doesn't match is never kept (the
+  script moved it into place first, then warned, and the bad file then counted as
+  downloaded); tar archives extract with the `data` filter (no member outside the staging
+  folder, no links out; checked by hand before Python 3.12); a library's files are moved
+  in only once none collides, and a failure part-way takes back what it moved; an
+  erratum's continuation lines are skipped however many (the script skipped one); the
+  exclusions are one compiled alternation per library (the per-rule loop only names the
+  rule that matched); a library's filtered fragment is made once when several xsdirs use
+  the same rules; xsdirs are written to a temporary file and moved over; a whole xsdir
+  given as a library's fragment is read from its `directory` line; certifi's roots are
+  used for TLS when installed (a python.org Python on macOS has none of its own until
+  *Install Certificates* is run); the errors that ended the script are LibraryErrors the
+  page shows.
+- **awr_data**: nd_manager copied LANL's `awr_data` (shipped with it) into the data path
+  and stopped without it. The port uses one already there, else writes one from AME2020
+  masses and IUPAC abundances (every nuclide, and each natural element abundance-
+  weighted), in neutron masses of 1.008664967 u: H-1 comes out 0.99916733, MCNP's own.
+- **Jobs**: Update, Download, Install, Uninstall and Write XSDIR run as `jobs` (one at a
+  time), polled every 0.4 s for a bar per library (bytes read of the download, or of the
+  archive while it unpacks); Cancel stops a download at its next chunk (its `.part`
+  removed) and an install after the library it is on.
+- **One place for nuclear data**: the xsdir the suite reads moved from Materials to the
+  end of this section (the box, its Load and the store `xsdir-key` keep their ids);
+  writing an xsdir makes the suite read the code's own one (xsdir_mcnp6.3 first).
+- **Not reachable from here**: LANL's hosts are blocked from the development container,
+  so the manifests' schema is the script's reading of them; the tests use a repository
+  on disk in that schema (`tests/nd_repo.py`: two libraries, an erratum, a tar.gz, a
+  tar.xz and a zip, an exclusion with a continuation line).
+
 ## What an edit costs the browser (2026-12-05)
 
 Measured on a 1,000-cell deck (`MCNP_SUITE_PROFILE` for the server, Chrome's profiler

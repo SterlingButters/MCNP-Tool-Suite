@@ -98,7 +98,7 @@ class Xsdir:
             if section != "dir" and low == "directory":
                 section = "dir"
                 continue
-            if not line:
+            if not line or line.startswith("#"):   # (nd_manager's notes: '# Library: …')
                 continue
             if section == "awr":
                 toks = line.split()

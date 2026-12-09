@@ -1064,7 +1064,7 @@ def dep_go(request, strength, q, mats, rows, level, ztol, zstyle, text, xkey, *m
     hist = history(rows)
     why = None
     if not xkey:
-        why = "no xsdir: load one in the Materials tab"
+        why = "no xsdir: load one in the Data tab (Nuclear data libraries)"
     elif not strength or float(strength) <= 0:
         why = ("give the fission power (W)" if kcode else
                "give the source strength (particles/s)") + " in the Bateman tab"
@@ -1240,7 +1240,7 @@ def dep_step(_s, _n, p, st, mctal, text, xkey, efile):
     from ..source import depletion
     try:
         if not xkey:
-            raise ValueError("no xsdir: load one in the Materials tab")
+            raise ValueError("no xsdir: load one in the Data tab (Nuclear data libraries)")
         X = xsd.load(xkey["path"])
         if ctx.triggered_id == "bt-dep-start":
             if not p:

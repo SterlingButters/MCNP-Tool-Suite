@@ -24,7 +24,7 @@ from ..materials import matdb, nuclide_chart
 from ..source import decay
 from ..ui import widgets
 from ..ui.widgets import HIDE, SHOW, card_preview, field, num, table
-from . import data_nuclide, data_xs
+from . import data_libraries, data_nuclide, data_xs
 from .parameterization import deck_model
 
 TAB = "Data"
@@ -117,6 +117,7 @@ def panel():
                                                "borderTop": "2px solid var(--line)"}]),
             ], id="da-cells-box", style=HIDE),
             id="da-constituents"),
+        data_libraries.section(),
     ], id=f"panel-{TAB}", className="panel", style=HIDE)
 
 

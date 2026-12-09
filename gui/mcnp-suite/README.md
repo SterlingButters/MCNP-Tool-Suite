@@ -408,6 +408,31 @@ Folding the panel keeps what is shown.
   text columns, menus in the nuclide, mode, reaction and fissioning columns.
   Data: `data/decay/states.json.gz` (ENDF/B-VIII.0 decay sublibrary: MF1 ELIS, MF8 spin /
   parity / mode Q / mean energies; `tools/build_endf.py --states`), `nucdata/nuclide_data.py`.
+  **Nuclear data libraries** (the panel's last section): the data MCNP reads, managed as
+  LANL's nd_manager does — the same profiles (`~/.config/lanl-nd-manager/config.json`;
+  LOCALAPPDATA on Windows) and data-path layout, so either tool reads what the other made.
+  A **profile** (picked, added, deleted at the top) holds the data path (MCNP's DATAPATH),
+  the download path, *offline*, *keep archives after installing*, its repositories (a
+  libraries.json, URL or file) and its codes' support files (the xsdir files to write and
+  the tables each leaves out), edited under *Profile settings*. **Update** fetches every
+  repository's and code's file at once; a code's new rules wait, listed (exclusions added
+  and removed), for **Use the new rules** / **Keep the current**; new errata of installed
+  libraries are named. The table lists the libraries (newest first, an erratum ↳ just
+  before its library) with release date, status (Available, Downloaded, Installed,
+  Erratum due), production ✓ and place in the xsdir; filter a column and **All shown**
+  ticks what it shows (nd_manager's `--all production`). **Download** (n at a time,
+  each archive checked against the repository's SHA-512 before it is kept), **Install**
+  (downloaded first when needed: unpacked beside the data path, nothing may overwrite
+  another library's file, then moved in) and **Uninstall** act on the ticked libraries
+  with their errata, as jobs with a bar per library and **Cancel**. **XSDIR order** is the
+  installed libraries in the order you pick them; **Write XSDIR** writes one xsdir per
+  support directory (e.g. `xsdir_mcnp6.3`, with its exclusions, noted in the file) and
+  `xsdir_all`, each library's errata just before it, and the suite then reads the code's
+  own one: **xsdir the suite reads** (moved here from Materials; `$DATAPATH`'s pre-fills
+  it). The atomic weight ratios at the top are the data path's `database/awr_data`
+  (LANL's), else made from AME2020 masses and IUPAC abundances and kept there. Code:
+  `nucdata/libraries.py` (a port of nd_manager 0.2.0: its prompts are arguments, its
+  progress bars callbacks), `tabs/data_libraries.py`.
 - **Materials**: **Material library**: left, all materials (built-in rows grey, yours in
   italics; the 411 of PNNL-15870 Rev. 2) with name/density filters and sorting in the
   table header and a composition filter above it (`Fe >= 0.5, B-10 > 1e-3 atom, Gd > 0`;
@@ -664,7 +689,7 @@ Folding the panel keeps what is shown.
   **Temperature** (K; it sets every ticked zone too; blank: as built). A zone at a
   temperature holds a copy of the base whose materials are written again at that
   temperature by **stochastic mixing** (manual §5.6.2.4, MT0): each nuclide listed at the
-  two library temperatures around T (from the xsdir loaded in Materials, else LANL's
+  two library temperatures around T (from the xsdir the suite reads, else LANL's
   .80c–.86c / .00c–.06c sets), its fraction split linearly in √T —
   f_low = (√T_high − √T)/(√T_high − √T_low), as in Conlin, Brown & Mosteller,
   *Temperature Corrections in MCNP for Calculating the Doppler Defect*, LA-UR-05-6225
@@ -1134,7 +1159,7 @@ What is read from the deck:
   told apart, so such a tally is listed as unsupported and such a CEL is refused rather
   than read as a list of cells.
 - **Materials**: tables are chosen exactly as MCNP chooses them (MX, suffix, NLIB, M0,
-  xsdir order: the Materials tab's resolver) from the xsdir loaded there. They are
+  xsdir order: the Materials tab's resolver) from the xsdir the suite reads (Data tab). They are
   collapsed to the chosen groups at the densities the cells use, with resonance
   self-shielding and free-gas or S(α,β) thermal scattering (MT cards). Collapsed tables
   are cached in `~/.cache/mcnp-suite/ordinates`.
@@ -1348,8 +1373,8 @@ top left of the view says which one is on screen:
 The suite's sample shows first; MCNP's points replace it when MCNP finishes (an edit
 starts both again and stops a run in progress). Where MCNP is: the **Run** tab — the
 executable (else `$MCNP_SUITE_MCNP`, else `mcnp6` / `mcnp6.3` / …
-on the PATH) and DATAPATH (else `$DATAPATH`, else the folder of the xsdir loaded in
-Materials), kept in the user library's `settings.json`. A run MCNP stops on shows its
+on the PATH) and DATAPATH (else `$DATAPATH`, else the folder of the xsdir the suite
+reads), kept in the user library's `settings.json`. A run MCNP stops on shows its
 fatal error under the suite's sample.
 
 A source at a few points only (a point source, a few lines of points) would be a dot lost
@@ -1521,7 +1546,7 @@ parameters once (`deck.cardio`), however many views ask.
       ui/               widgets (sections, tables, fields …), plots, themes, theme_editor,
                         editor (the only DashCodeMirror6 import), project_browser,
                         drawn (views send only what changed)
-      nucdata/          elements, ident, xsdir, ace, resolve, xsview
+      nucdata/          elements, ident, xsdir, ace, resolve, xsview, libraries
       library.py  jobs.py  settings.py  siblings.py  desktop.py
 
 Each package's `__init__.py` lists its modules. The packages under `tabs/` and `ui/` are

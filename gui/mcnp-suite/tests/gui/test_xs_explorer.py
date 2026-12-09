@@ -43,12 +43,7 @@ def figure(app, kind="n"):
 
 
 def test_explorer(app, xsdata):
-    if app.side_title() != "Materials":
-        app.tab("Materials")
-    box = app.page.locator("#xsdir-path")
-    box.fill(str(xsdata / "xsdir"))
-    box.press("Enter")
-    app.wait_idle()
+    app.load_xsdir(xsdata / "xsdir", then="Materials")
     app.set_editor(DECK)
     assert app.page.locator("#iso-table td.dash-select-cell").count() == 0   # no ticks there
     tick(app, 0)                                       # cell 1: M1 at 1.0 g/cm³
@@ -106,12 +101,7 @@ def test_explorer(app, xsdata):
 def test_thermal_scattering_card(app, xsdata):
     """M1 is H + O: lwtr.20t is suggested; picking it writes MT1 right after M1, and the
     material list shows it; clearing the pick removes the card."""
-    if app.side_title() != "Materials":
-        app.tab("Materials")
-    box = app.page.locator("#xsdir-path")
-    box.fill(str(xsdata / "xsdir"))
-    box.press("Enter")
-    app.wait_idle()
+    app.load_xsdir(xsdata / "xsdir", then="Materials")
     app.set_editor(DECK)
     app.page.locator("#mat-list td.dash-select-cell input").first.click()
     app.wait_idle()

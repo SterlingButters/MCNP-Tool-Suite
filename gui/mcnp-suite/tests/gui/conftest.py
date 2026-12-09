@@ -155,7 +155,9 @@ def _kcode_run(folder):
 @pytest.fixture(scope="session")
 def server(workdir):
     port = _free_port()
-    env = {**os.environ, "MCNP_SUITE_LIBRARY": str(workdir / "lib")}
+    env = {**os.environ, "MCNP_SUITE_LIBRARY": str(workdir / "lib"),
+           # nd_manager's profiles (Data › Nuclear data libraries): the test's own
+           "XDG_CONFIG_HOME": str(workdir / "config"), "LOCALAPPDATA": str(workdir / "config")}
     # a "cluster" on this machine: ssh / scp stand-ins, its home and its PATH (an mcnp6)
     data = Path(ROOT) / "tests" / "data"
     for n in ("ssh", "scp"):
@@ -278,6 +280,18 @@ class App:
 
     def side_title(self) -> str:
         return self.page.locator("#side-title").inner_text()
+
+    def load_xsdir(self, path, then: str | None = None):
+        """The xsdir the suite reads (Data tab › Nuclear data libraries), then the tab
+        ``then`` opened."""
+        if self.side_title() != "Data":
+            self.tab("Data")
+        box = self.page.locator("#xsdir-path")
+        box.fill(str(path))
+        box.press("Enter")
+        self.wait_idle()
+        if then:
+            self.tab(then)
 
     def status(self) -> str:
         return self.page.locator("#message").inner_text()

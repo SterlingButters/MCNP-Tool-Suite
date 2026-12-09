@@ -317,7 +317,7 @@ def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
     t0 = time.time()
     notes: List[str] = []
     if not xsdir_path:
-        raise ValueError("no xsdir: set it in the Materials tab (or $DATAPATH)")
+        raise ValueError("no xsdir: set it in the Data tab (or $DATAPATH)")
     model = csg.MCNPModel.from_string(text)
     lo, hi, n = settings["lo"], settings["hi"], settings["cells"]
     if any(h <= l for l, h in zip(lo, hi)):

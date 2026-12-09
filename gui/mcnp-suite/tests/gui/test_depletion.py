@@ -43,8 +43,7 @@ def test_plan_then_mcnp_steps(app, server):
     xsdir = server["dir"] / "xsdir"
     xsdir.write_text(f"datapath={ACE}\natomic weight ratios\n 2003 2.989032\ndirectory\n"
                      " 2003.71c 2.989032 2003.710nc 0 1 1 0 0 0 2.5301e-08\n")
-    app.tab("Materials")
-    _fill(app, "xsdir-path", xsdir)
+    app.load_xsdir(xsdir, then="Materials")
     app.set_editor((ROOT / "tests" / "data" / "depletion3.i").read_text())
     app.tab("Deterministic Solve")                 # the plan's mesh and groups are set here
     for a in "xyz":
@@ -127,8 +126,7 @@ def test_zones_of_a_core(app, server):
     xsdir = server["dir"] / "xsdir"
     xsdir.write_text(f"datapath={ACE}\natomic weight ratios\n 2003 2.989032\ndirectory\n"
                      " 2003.71c 2.989032 2003.710nc 0 1 1 0 0 0 2.5301e-08\n")
-    app.tab("Materials")
-    _fill(app, "xsdir-path", xsdir)
+    app.load_xsdir(xsdir, then="Materials")
     app.set_editor((ROOT / "tests" / "data" / "core_zones.i").read_text())
     app.tab("Deterministic Solve")
     for a, n in (("x", 20), ("y", 20), ("z", 2)):

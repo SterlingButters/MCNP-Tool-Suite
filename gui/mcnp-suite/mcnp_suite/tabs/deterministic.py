@@ -139,7 +139,7 @@ def panel():
         ),
         section(
             "Cross sections",
-            html.Div(html.Span("✕ No xsdir: load one in the Materials tab.", className="err"),
+            html.Div(html.Span("✕ No xsdir: load one in the Data tab (Nuclear data libraries).", className="err"),
                      id="ds-xsdir", className="muted"),
             row("Neutron groups", num("ds-gn", s["groups_n"], min=1, max=400, step=1),
                 hint="equal-lethargy groups from 20 MeV to the thermal cut-off"),
@@ -447,9 +447,9 @@ def geometry(geom):
 @callback(Output("ds-xsdir", "children"), Input("xsdir-key", "data"),
           prevent_initial_call=True)
 def xsdir_line(key):
-    """Which xsdir the cross sections come from (the Materials tab's)."""
+    """Which xsdir the cross sections come from (the Data tab's)."""
     if not key:
-        return html.Span("✕ No xsdir: load one in the Materials tab.", className="err")
+        return html.Span("✕ No xsdir: load one in the Data tab (Nuclear data libraries).", className="err")
     return f"Tables from {key['path']} (the deck's M, MX, NLIB and MT cards pick them, as " \
            f"in MCNP); collapsed tables are cached."
 
@@ -535,7 +535,7 @@ def go(request, mode_, picked, rows, lx, ly, lz, hx, hy, hz, nx, ny, nz, sample,
         why = ("a tet mesh is solved here, not on a cluster (MPI shares out directions, "
                "which a tet mesh's sweeps couple)")
     if why is None and not xkey:
-        why = "no xsdir: load one in the Materials tab"
+        why = "no xsdir: load one in the Data tab (Nuclear data libraries)"
     if why is None and not s["tallies"]:
         why = "tick a tally in the Deterministic Solve tab"
     if why:                     # a job that fails at once, so the Run tab shows why too

@@ -68,12 +68,6 @@ SECTIONS = {
         "SDEF CEL and SUR, SSW / SSR, PTRAC and more — and renumber it everywhere at once, "
         "so nothing is left pointing at the old number.",
     # ---------------------------------------------------------------- Materials
-    "Nuclear data":
-        "The xsdir is MCNP's directory of nuclear data tables (§2.3.1, DATAPATH): one line "
-        "per table — its name (ZAID.suffix, e.g. 92235.80c), atomic weight ratio, file, "
-        "temperature. MCNP looks every nuclide of every material up here; a nuclide "
-        "without a table is a fatal error. Load it to see which tables your materials "
-        "will use, to plot cross sections and to pick S(α,β) tables.",
     "Material library":
         "Materials to put into the deck: the PNNL-15870 Rev. 2 compendium (411 "
         "materials, compositions and densities) plus the ones you make. The M card shown "
@@ -1981,3 +1975,65 @@ COLUMNS["dl-ds-rows"] = {"when": "The bin (S, H, L: in order), the value up to w
                                  "or the value (T) of the variable it depends on.",
                          "then": "The distribution (S, Q: one of the deck's) or the value "
                                  "(H, L, T) this variable takes then."}
+
+# ---------------------------------------------------------------- Data › libraries
+SECTIONS["Nuclear data libraries"] = (
+    "The nuclear data MCNP reads, managed as LANL's nd_manager does (same profiles, same "
+    "data-path layout: either tool reads what the other made). Update fetches the "
+    "repositories' lists of libraries (and the codes' xsdir rules); a library is "
+    "downloaded (its archive checked against the repository's SHA-512), installed into "
+    "the data path, and listed in the xsdir files written here in the order you set — "
+    "one per code-support directory (e.g. xsdir_mcnp6.3, with its exclusions) and "
+    "xsdir_all. The xsdir is MCNP's directory of tables (§2.3.1, DATAPATH): one line per "
+    "table (ZAID.suffix, atomic weight ratio, file, temperature); a nuclide without a "
+    "table is a fatal error. The one the suite reads decides which tables your "
+    "materials use, the cross-section plots and the S(α,β) choices.")
+TIPS.update({
+    "nd-profile": "The profile in use: where its data and downloads go, which repositories "
+                  "and codes' rules it uses.",
+    "nd-del-profile": "Delete this profile (its data and downloads stay on disk; the last "
+                      "profile can't be deleted).",
+    "nd-new-name": "Name of a new profile (its data under ~/nuclear-data/<name>; change "
+                   "the paths under Profile settings).",
+    "nd-add-profile": "Add the named profile and use it.",
+    "nd-data": "Where libraries are installed: MCNP's DATAPATH. The xsdir files are "
+               "written here.",
+    "nd-dl": "Where archives are downloaded (and the repositories' lists kept).",
+    "nd-flags": "Offline: nothing is fetched (a repository on disk still works). Keep "
+                "archives: an archive stays after it is installed (else it is deleted).",
+    "nd-update": "Fetch every repository's list of libraries and every code's xsdir "
+                 "rules. New rules wait for you to review them; new errata for installed "
+                 "libraries are named.",
+    "nd-all": "Tick every library the table shows (filter a column first: e.g. ✓ under "
+              "Production for every production library).",
+    "nd-download": "Download the ticked libraries' archives (with their errata), checked "
+                   "against the repository's SHA-512.",
+    "nd-jobs": "How many downloads run at once.",
+    "nd-install": "Install the ticked libraries into the data path (downloading them "
+                  "first when needed; errata with them).",
+    "nd-uninstall": "Remove the ticked libraries' files (and their errata) from the data "
+                    "path. Write the XSDIR again if they were in it.",
+    "nd-cancel": "Stop: downloads stop at their next chunk (the part-done file is "
+                 "removed), an install after the library it is on.",
+    "nd-order": "The installed libraries the xsdir lists, in order: when MCNP picks a "
+                "table itself it takes the first library that has one. Remove and re-add a "
+                "library to move it to the end.",
+    "nd-write": "Write the xsdir files from the libraries in this order (each library's "
+                "errata just before it), then read the code's own one here.",
+})
+COLUMNS["nd-libs"] = {
+    "name": "The library (↳: an erratum, installed with its library and listed before it).",
+    "date": "When the repository released it.",
+    "status": "Available, Downloaded (its archive is in the download path), Installed (in "
+              "the data path), Erratum due (its library is installed, it isn't).",
+    "prod": "✓: marked for production use by the repository.",
+    "order": "Its place in the xsdir last written (blank: not in it).",
+    "desc": "The repository's description."}
+COLUMNS["nd-repos"] = {
+    "name": "The repository's name (its folder in the download path).",
+    "description": "What it is.",
+    "path": "Its libraries.json: a URL, or a file (its archives' paths are then relative "
+            "to it)."}
+COLUMNS["nd-codes"] = {
+    "name": "The code (its folder in the download path).",
+    "path": "Its support file: for each xsdir to write, the tables to leave out and why."}

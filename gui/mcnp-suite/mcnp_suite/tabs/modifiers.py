@@ -465,7 +465,7 @@ def _draft_attenuator(rows, const) -> dict:
 
 
 def _no_transmission(xs_key):
-    return html.Div("Load an xsdir (Materials tab) to see the stack's transmission."
+    return html.Div("Load an xsdir (Data tab) to see the stack's transmission."
                     if not xs_key else "No transmission: the loaded xsdir lacks tables for "
                     "some layer's material.", className="muted")
 

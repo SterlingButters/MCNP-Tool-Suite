@@ -16,11 +16,7 @@ def he3(app, server):
     xsdir = server["dir"] / "xsdir"
     xsdir.write_text(f"datapath={ACE}\natomic weight ratios\n 2003 2.989032\ndirectory\n"
                      " 2003.71c 2.989032 2003.710nc 0 1 1 0 0 0 2.5301e-08\n")
-    app.tab("Materials")
-    box = app.page.locator("#xsdir-path")
-    box.fill(str(xsdir))
-    box.press("Enter")
-    app.wait_idle()
+    app.load_xsdir(xsdir, then="Materials")
     app.set_editor((ROOT / "tests" / "gui" / "data" / "he3.i").read_text())
     app.tab("Deterministic Solve")
     for a, n in zip("xyz", (10, 10, 10)):
@@ -145,11 +141,7 @@ def test_secondary_photons(app, server):
     xsdir.write_text(f"datapath={BIG}\natomic weight ratios\n 92235 233.0248\ndirectory\n"
                      " 92235.71c 233.0248 92235.710nc 0 1 1 0 0 0 2.5301e-08\n"
                      f" 92000.84p 236.0 {ACE / '12000.84p'} 0 1 1 0 0 0 0\n")
-    app.tab("Materials")
-    box = app.page.locator("#xsdir-path")
-    box.fill(str(xsdir))
-    box.press("Enter")
-    app.wait_idle()
+    app.load_xsdir(xsdir, then="Materials")
     folder = server["dir"] / "coupled"
     folder.mkdir(exist_ok=True)
     (folder / "coupled.i").write_text(COUPLED)

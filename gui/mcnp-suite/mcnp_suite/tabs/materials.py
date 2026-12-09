@@ -118,11 +118,6 @@ def material_library_section():
 def panel():
     """The Materials tab."""
     return html.Div([
-        section("Nuclear data", html.Div([
-            dcc.Input(id="xsdir-path", value=xsdir.default_path(), placeholder="path to xsdir",
-                      className="grow mono", debounce=True),
-            html.Button("Load", id="xsdir-load"),
-        ], className="row"), html.Div(id="xsdir-status", className="muted status-line")),
         material_library_section(),
         section(
             "Materials in the deck",
@@ -199,7 +194,6 @@ def panel():
         materials_burn.section(),                 # (depletion last: it uses all of the above)
         *[drawn.store(i) for i in ("mat-list-drawn", "mat-mt-drawn", "iso-drawn", "lib-drawn",
                                    "lib-picked-drawn")],
-        dcc.Store(id="xsdir-key"),                    # the loaded xsdir: {path, n}
         materials_cells.banner(),                 # (kept in view at the pane's bottom)
     ], id=f"panel-{TAB}", className="panel")
 
@@ -218,25 +212,6 @@ def _changed_pick(data, previous):
 # --------------------------------------------------------------------------
 # Inputs › materials and nuclear data
 # --------------------------------------------------------------------------
-@callback(Output("xsdir-key", "data"), Output("xsdir-status", "children"),
-              Input("xsdir-load", "n_clicks"), Input("xsdir-path", "value"))
-def load_xsdir(_n, path):
-    """Read the xsdir (its tables decide which nuclides and libraries MCNP can load)."""
-    if not path:
-        return None, "No xsdir. Set $DATAPATH or enter a path."
-    try:
-        xs = xsdir.load(path)
-    except OSError as err:
-        return None, f"Can't read xsdir: {err.strerror or err}"
-    from ..materials import temperature
-    temperature.use_xsdir(path)           # (axial zones at a temperature look tables up here)
-    n_lib = len({t.lib for t in xs.tables})
-    status = f"{len(xs.tables):,} tables · {n_lib} libraries · data in {xs.datapath or 'xsdir folder'}"
-    if xs.warnings:
-        status += f" · {len(xs.warnings)} lines skipped"
-    return {"path": path, "n": len(xs.tables)}, status
-
-
 def _material_row(m: dict, text: str = "") -> dict:
     # the density it's used at (a cell's, in g/cm³ when given so); several: "varies"
     rhos = {u["rho"] for u in m.get("used_in", []) if u.get("rho") is not None}
