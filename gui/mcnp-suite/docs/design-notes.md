@@ -2453,8 +2453,12 @@ targets and string libraries; MX/XS/AWTAB; xLIB normalization; xsdir DATAPATH ru
     to one instance are refused (would need the locator's instance path per sample);
   - a MODE N P deck is one coupled neutron-photon solve: photon tallies and windows
     work, but the source is one particle (SDEF PAR).
-- Geometry check: lines only (what no line crosses is not found); the boundary of a
-  problem isn't drawn as a surface, only the line pieces inside it.
+- Geometry check: the full check behind the lines leaves spots it can't settle (where
+  surfaces touch or many meet, below 2e-6 of the model's size) unresolved — counted and
+  said, not proven; a lattice cell with too many elements is skipped by it. The boundary
+  of a problem isn't drawn as a surface, only its shell and the line pieces inside it.
+- FMESH warning: spherical meshes and a cylindrical one over part of a turn keep the
+  sampled share (no exact one yet).
 - History: one file per deck; no merge of branches; outputs filed by moving them (a
   restart that expects runtpe beside the deck must point into foo.history/<rev>/).
 - Convergence: the OUTP fluctuation-chart and ten-checks layout is read as MCNP prints it
