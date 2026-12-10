@@ -1133,15 +1133,18 @@ def geo_slice_start(render, planes):
 @callback(Output("geo-slices", "figure"), Output("geo-slices", "style"),
           Input("geo-view-key", "data"), Input("geo-planes", "data"),
           Input("geo-hidden", "data"), Input("geo-slices", "relayoutData"),
-          Input("grid-on", "value"), Input("ww-path", "value"), State("editor", "value"),
-          State("geo-show", "value"), prevent_initial_call=True)
-def geo_slices(vkey, planes, hidden, relayout, grid_on, ww_path, text, show):
+          Input("grid-on", "value"), Input("ww-path", "value"), Input("grid-exact", "data"),
+          State("editor", "value"), State("geo-show", "value"), prevent_initial_call=True)
+def geo_slices(vkey, planes, hidden, relayout, grid_on, ww_path, _exact, text, show):
     """The deck's 2-D slices at the cut planes in use (geometry.slices), with the mesh
-    grids where they cross them (Grids on); a panel zoomed or panned is sliced again over
-    what it shows."""
+    grids where they cross them (Grids on; their legend's warnings exact once worked out);
+    a panel zoomed or panned is sliced again over what it shows."""
     v = jobs.STORE.get(vkey)
     if not getattr(v, "slices", False):
         return no_update, HIDE
+    if ctx.triggered_id == "grid-exact" and not geometry_grids.shown(grid_on, text, ww_path,
+                                                                     show):
+        raise PreventUpdate
     if ctx.triggered_id == "geo-slices" and not v.zoom_to(relayout):
         raise PreventUpdate
     hid = geometry_slices.hidden_cells(v, [h for h in hidden or []])

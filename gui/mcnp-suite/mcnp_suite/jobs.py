@@ -8,9 +8,17 @@ thread; the page polls its log with a ``dcc.Interval`` and picks up the result's
     jid = start("mesh", fn, args...)     # fn(job, *args) -> result; job.log(msg) reports
     j = get(jid); j.status, j.lines, j.result, j.error
     cancel(jid)                          # the job's next job.log() raises Cancelled
+
+    jid = start_process("check", "pkg.mod:fn", args...)   # fn(report, *args), in a process
+                                         # of its own (``worker``): cancel kills it
 """
 from __future__ import annotations
 
+import os
+import pickle
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -76,6 +84,70 @@ def start(kind: str, fn: Callable, *args, **kw) -> str:
         while len(_JOBS) > 50:
             _JOBS.popitem(last=False)
     threading.Thread(target=run, name=f"job-{kind}", daemon=True).start()
+    return job.id
+
+
+def start_process(kind: str, target: str, *args) -> str:
+    """Run ``target`` ("module:function", called as ``function(report, *args)``) in a
+    process of its own (``mcnp_suite.worker``): heavy work there doesn't slow the app.
+    Same job interface as ``start``; the result comes back pickled; cancel kills the
+    process."""
+    job = Job(kind)
+    fd, out = tempfile.mkstemp(prefix="mcnp-suite-", suffix=".pkl")
+    os.close(fd)
+    errf = tempfile.TemporaryFile()
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    proc = subprocess.Popen([sys.executable, "-m", "mcnp_suite.worker"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf,
+                            env=env)
+    proc.stdin.write(pickle.dumps({"target": target, "args": list(args), "out": out}))
+    proc.stdin.close()
+
+    def watch():
+        job._cancel.wait()
+        if proc.poll() is None:
+            proc.kill()
+
+    def run():
+        try:
+            for raw in proc.stdout:
+                msg = raw.decode("utf-8", "replace").strip()
+                if msg:
+                    job.lines.append(msg)
+                    del job.lines[:-200]
+            rc = proc.wait()
+            if job._cancel.is_set():
+                job.status = "cancelled"
+            elif rc == 0:
+                with open(out, "rb") as fh:
+                    job.result = pickle.load(fh)
+                job.status = "done"
+            else:
+                errf.seek(0)
+                tail = errf.read().decode("utf-8", "replace").strip().splitlines()
+                last = next((ln for ln in reversed(tail) if ln.strip()), f"exit code {rc}")
+                if rc != 2:                               # a crash: its traceback
+                    sys.stderr.write("\n".join(tail[-30:]) + "\n")
+                job.error = last
+                job.status = "error"
+        except Exception as e:                        # noqa: BLE001 - shown in the panel
+            job.error = f"{type(e).__name__}: {e}"
+            job.status = "error"
+        finally:
+            job.finished = time.time()
+            errf.close()
+            try:
+                os.unlink(out)
+            except OSError:
+                pass
+            job._cancel.set()                         # (lets the watcher go)
+
+    with _LOCK:
+        _JOBS[job.id] = job
+        while len(_JOBS) > 50:
+            _JOBS.popitem(last=False)
+    threading.Thread(target=watch, name=f"watch-{kind}", daemon=True).start()
+    threading.Thread(target=run, name=f"proc-{kind}", daemon=True).start()
     return job.id
 
 

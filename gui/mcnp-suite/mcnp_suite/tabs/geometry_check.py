@@ -1,9 +1,11 @@
 """Geometry tab › Overlaps and gaps: lines traced through the deck's geometry find where it
-puts a point in two cells or in none (``geometry.check``). The problems are listed largest
-first and drawn in the plotter over the deck, which turns see-through
-(``geometry_regions.fade``): each one's shape where the grid can show it (a translucent
-shell), and the pieces of line inside it with a cross at each (the thin ones show only so);
-picking one cuts the view through it."""
+puts a point in two cells or in none (``geometry.check``), in seconds. Meanwhile the full
+check (``geometry.certcheck``: all of space, box by box, no lines) runs in a process of
+its own; when it is done its findings are merged in (``certcheck.merge``) and what the
+lines missed is said. The problems are listed largest first and drawn in the plotter over
+the deck, which turns see-through (``geometry_regions.fade``): each one's shape where the
+grid can show it (a translucent shell), and the pieces of line inside it with a cross at
+each (the thin ones show only so); picking one cuts the view through it."""
 from __future__ import annotations
 
 import hashlib
@@ -13,7 +15,7 @@ from dash import Input, Output, State, callback, dcc, html, no_update, set_props
 from dash.exceptions import PreventUpdate
 
 from .. import jobs
-from ..geometry import check
+from ..geometry import certcheck, check
 from ..ui import widgets
 from ..ui.widgets import HIDE, num, table
 
@@ -22,9 +24,10 @@ LAYER_KEY = "chk"
 COLORS = {"overlap": (255, 45, 85), "gap": (245, 166, 35), "lattice": (245, 166, 35),
           "missing": (245, 166, 35)}
 COLUMNS = [{"name": "Problem", "id": "title"}, {"name": "≈ Volume (cm³)", "id": "volume"},
-           {"name": "Thinnest (cm)", "id": "thin"}, {"name": "Lines", "id": "lines"},
+           {"name": "Thinnest (cm)", "id": "thin"}, {"name": "Found by", "id": "by"},
            {"name": "A point in it (x, y, z)", "id": "where"}]
 RESULTS = jobs.Store(4)
+FULL_BUDGET = 600.0            # s: the full check stops then with what it found
 
 
 def section():
@@ -32,12 +35,13 @@ def section():
     return widgets.section(
         "Overlaps and gaps",
         html.Div("Straight lines through the geometry, followed the way particles go "
-                 "(fills, lattices and transformations too). Each line is cut at every "
-                 "surface of the cells around it, so a problem it crosses is found however "
-                 "thin. More lines find smaller ones. What is found is drawn in the plotter "
-                 "inside the see-through cells: overlaps red, gaps amber — its shape where "
-                 "it is thick enough to show, and the pieces of line in it.",
-                 className="hint"),
+                 "(fills, lattices and transformations too), find problems in seconds: "
+                 "each line is cut at every surface of the cells around it, so a problem "
+                 "it crosses is found however thin. Meanwhile the full check covers all "
+                 "of space, box by box, without lines, and says what the lines missed. "
+                 "What is found is drawn in the plotter inside the see-through cells: "
+                 "overlaps red, gaps amber — its shape where it is thick enough to show, "
+                 "and the pieces of line in it.", className="hint"),
         html.Div([html.Span("Lines", className="muted"),
                   num("chk-lines", 2000, "lines", "90px", min=10, max=200000),
                   html.Button("Check", id="chk-go", className="primary"),
@@ -45,6 +49,7 @@ def section():
                   html.Span(id="chk-status", className="muted status-line grow")],
                  className="row wrap"),
         html.Div(id="chk-summary"),
+        html.Div(id="chk-full-status", className="muted"),
         html.Div(table("chk-table", COLUMNS, compact=True, row_selectable="single",
                        selected_rows=[], page_action="none",
                        style_table={"maxHeight": "260px"}), id="chk-table-box", style=HIDE),
@@ -78,26 +83,39 @@ def _work(job, text, n):
     return RESULTS.put(rep)
 
 
+def _jobs(data) -> dict:
+    return data if isinstance(data, dict) else {"lines": data}
+
+
 @callback(Output("chk-job", "data"), Output("chk-poll", "disabled"),
           Output("chk-status", "children"), Output("chk-stop", "style"),
+          Output("chk-full-status", "children"),
           Input("chk-go", "n_clicks"), State("editor", "value"), State("chk-lines", "value"),
           State("chk-job", "data"), prevent_initial_call=True)
 def go(_n, text, n, old):
-    """Start the check of the deck as it is."""
-    jobs.cancel(old)
+    """Start both checks of the deck as it is: the lines (in a thread) and the full check
+    (in a process of its own)."""
+    old = _jobs(old)
+    jobs.cancel(old.get("lines"))
+    jobs.cancel(old.get("full"))
     try:
         n = int(n or 2000)
     except (TypeError, ValueError):
         n = 2000
-    jid = jobs.start("check", _work, text or "", max(10, n))
-    return jid, False, "Tracing lines…", {}
+    text = text or ""
+    jid = jobs.start("check", _work, text, max(10, n))
+    fid = jobs.start_process("check", "mcnp_suite.geometry.certcheck:run", text, FULL_BUDGET)
+    return ({"lines": jid, "full": fid, "hash": _hash(text)}, False, "Tracing lines…", {},
+            _full_line(jobs.get(fid)))
 
 
 @callback(Output("chk-status", "children", allow_duplicate=True),
           Input("chk-stop", "n_clicks"), State("chk-job", "data"), prevent_initial_call=True)
-def stop(_n, jid):
-    """Stop the check: what was found by then is shown."""
-    jobs.cancel(jid)
+def stop(_n, data):
+    """Stop both checks: what was found by then is shown."""
+    data = _jobs(data)
+    jobs.cancel(data.get("lines"))
+    jobs.cancel(data.get("full"))
     return "Stopping…"
 
 
@@ -105,27 +123,101 @@ def _fmt(v: float) -> str:
     return f"{v:.3g}" if v >= 1e-3 else f"{v:.2e}"
 
 
+def _full_line(f):
+    """The full check's line under the summary while it runs (or why it didn't finish)."""
+    if f is None or f.status == "done":
+        return ""
+    if f.status == "running":
+        return ("Full check (all of space, no lines) running: "
+                f"{f.lines[-1] if f.lines else 'starting'}…")
+    if f.status == "cancelled":
+        return "Full check stopped: only what the lines found is listed."
+    return html.Span(f"✕ The full check failed: {f.error}", className="err")
+
+
 @callback(Output("chk-status", "children", allow_duplicate=True),
           Output("chk-result", "data"), Output("chk-poll", "disabled", allow_duplicate=True),
           Output("chk-stop", "style", allow_duplicate=True),
-          Input("chk-poll", "n_intervals"), State("chk-job", "data"), State("editor", "value"),
-          prevent_initial_call=True)
-def poll(_n, jid, text):
-    """The check's progress; its result when done (or stopped)."""
-    j = jobs.get(jid)
+          Output("chk-full-status", "children", allow_duplicate=True),
+          Input("chk-poll", "n_intervals"), State("chk-job", "data"),
+          State("chk-result", "data"), prevent_initial_call=True)
+def poll(_n, data, res):
+    """Both checks' progress: the lines' result when they are done (or stopped), then the
+    full check's merged in when it is done."""
+    data = _jobs(data)
+    j, f = jobs.get(data.get("lines")), jobs.get(data.get("full"))
     if j is None:
-        return no_update, no_update, True, HIDE
-    if j.status == "running" and not j._cancel.is_set():
-        return (j.lines[-1] if j.lines else "Tracing lines…"), no_update, False, {}
-    if j.status == "running":                    # stopping: wait for its last chunk
-        return "Stopping…", no_update, False, {}
+        return no_update, no_update, True, HIDE, ""
+    if j.status == "running":                    # (stopping: wait for its last chunk)
+        msg = "Stopping…" if j._cancel.is_set() else (j.lines[-1] if j.lines else
+                                                      "Tracing lines…")
+        return msg, no_update, False, {}, _full_line(f)
     if j.status != "done":
-        return html.Span(f"✕ {j.error or 'stopped'}", className="err"), None, True, HIDE
-    return "", {"key": j.result, "hash": _hash(text)}, True, HIDE
+        jobs.cancel(data.get("full"))
+        return (html.Span(f"✕ {j.error or 'stopped'}", className="err"), None, True, HIDE,
+                "")
+    if j._cancel.is_set():                       # stopped: no full check either
+        jobs.cancel(data.get("full"))
+    out = status = no_update                     # (the status line may say something else
+    if (res or {}).get("jid") != j.id:           #  by now: Look's cut)
+        out = res = {"key": j.result, "hash": data.get("hash"), "jid": j.id}
+        status = ""                              # the lines' result, once
+    if res.get("full"):
+        return status, out, True, HIDE, ""
+    if f is not None and f.status == "done":     # the full check's, merged in
+        quick = RESULTS.get(j.result)
+        if quick is not None and isinstance(f.result, check.Report):
+            merged, _new = certcheck.merge(quick, f.result)
+            out = {**res, "key": RESULTS.put(merged), "full": True}
+        return status, out, True, HIDE, ""
+    running = f is not None and f.status == "running"
+    return status, out, not running, ({} if running else HIDE), _full_line(f)
 
 
 def _report(res):
     return RESULTS.get((res or {}).get("key"))
+
+
+def _plural(n: int, one: str, many: str = "") -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def _by(p) -> str:
+    """The table's Found by: the lines (how many crossed it), the full check, or both."""
+    if p.found == "full":
+        return "full check only"
+    return _plural(p.lines, "line") + (" + full check" if p.found == "both" else "")
+
+
+def verdict(rep) -> list:
+    """What the full check said beside the lines (nothing before it is done): what they
+    missed, or that they missed nothing; and the spots it could not settle."""
+    if rep.method != "both":
+        return []
+    out = []
+    new = [p for p in rep.problems if p.key in set(rep.new)]
+    if new:
+        names = "; ".join(f"{p.title()} ({_fmt(p.volume)} cm³)" for p in new[:3])
+        more = f" and {len(new) - 3} more" if len(new) > 3 else ""
+        it = "it" if len(new) == 1 else "them"
+        out.append(html.Div(f"⚠ The lines missed {_plural(len(new), 'problem')}; the full "
+                            f"check found {it} in the meantime: {names}{more}. Listed "
+                            "below as found by the full check only.", className="warn"))
+    elif rep.full_stopped:
+        out.append(html.Div(f"The full check {rep.full_stopped} before it covered all of "
+                            "space; up to then it found nothing the lines missed.",
+                            className="muted"))
+    elif rep.problems:
+        out.append(html.Div("✓ The full check found nothing the lines missed (the volumes "
+                            "are its).", className="ok"))
+    if rep.unresolved_n:
+        at = ", ".join(f"{v:.4g}" for v in rep.unresolved_at) if rep.unresolved_at else ""
+        out.append(html.Div(
+            f"◌ {_plural(rep.unresolved_n, 'spot')} the full check couldn't settle, "
+            f"{_fmt(rep.unresolved)} cm³ in all{f' (one at {at})' if at else ''}: where "
+            "surfaces touch or many meet. A problem there would be smaller than that.",
+            className="muted"))
+    return out
 
 
 @callback(Output("chk-summary", "children"), Output("chk-table", "data"),
@@ -133,13 +225,17 @@ def _report(res):
           Input("chk-result", "data"), Input("geo-edit", "data"), State("editor", "value"),
           prevent_initial_call=True)
 def show(res, _edit, text):
-    """What the check found, largest first (and whether the deck changed since)."""
+    """What the checks found, largest first (and whether the deck changed since)."""
+    from dash import ctx
     rep = _report(res)
     if rep is None:
         raise PreventUpdate
     stale = res.get("hash") != _hash(text)
     head = (f"{rep.lines:,} lines · {rep.pieces:,} pieces checked in {rep.seconds:.1f} s"
             + (f" ({rep.stopped}, of {rep.asked:,})" if rep.stopped else ""))
+    if rep.method == "both":
+        head += (f"; the full check: {rep.full_seconds:.1f} s"
+                 + ("" if rep.full_stopped else ", all of space"))
     out = [html.Div(head, className="muted")]
     if stale:
         out.append(html.Div("The deck has changed since: Check again.", className="warn"))
@@ -148,15 +244,23 @@ def show(res, _edit, text):
         out.append(html.Div(f"⚠ Not checked: cells {ids} (their surfaces can't be read here)",
                             className="warn"))
     if not rep.problems:
-        out.append(html.Div("✓ No overlaps or gaps where the lines went.", className="ok"))
-        return out, [], [], HIDE
+        if rep.method == "both" and not rep.full_stopped:
+            done = ("✓ No overlaps or gaps: the full check covered all of space."
+                    if not rep.unresolved_n else "✓ No overlaps or gaps found.")
+            out.append(html.Div(done, className="ok"))
+        else:
+            out.append(html.Div("✓ No overlaps or gaps where the lines went.",
+                                className="ok"))
+        return out + verdict(rep), [], [], HIDE
+    out += verdict(rep)
     rows = [{"title": p.title(), "volume": _fmt(p.volume), "thin": _fmt(p.thinnest),
-             "lines": p.lines, "where": ", ".join(f"{v:.4g}" for v in p.where)}
+             "by": _by(p), "where": ", ".join(f"{v:.4g}" for v in p.where)}
             for p in rep.problems]
     n = len(rep.problems)
-    out.append(html.Div(f"{n} problem{'s' if n != 1 else ''}: pick one to cut the view "
-                        "through it.", className="warn"))
-    return out, rows, ([] if stale else no_update), {}
+    out.append(html.Div(f"{_plural(n, 'problem')}: pick one to cut the view through it.",
+                        className="warn"))
+    fresh = ctx.triggered_id == "chk-result"     # (the rows' order may have changed)
+    return out, rows, ([] if stale or fresh else no_update), {}
 
 
 def payload_for(rep, planes=None, size: float = 1.0):

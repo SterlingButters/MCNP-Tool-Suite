@@ -70,9 +70,12 @@ instead).
   meshes; an FMESH with `TR = n` placed by the deck's TRn exactly as the surfaces are; the
   MESH card's angles in revolutions, radians or degrees); a read-out (in Slices, the
   legend) names each with its size and warns when part of a mesh lies outside the geometry
-  (in no cell, or where its particle has zero importance: estimated from 40 000 points
-  through its volume, classified as the geometry check does). The Tallies table marks
-  such an FMESH ⚠ too (hover for how much). FMESH results in Outputs are placed by the
+  (in no cell, or where its particle has zero importance): at once from 40 000 points
+  through its volume, classified as the geometry check does (shown "≈"), then exactly —
+  to 0.01 % of the mesh's volume, box by box with no points (`geometry/certify.py`) — when
+  that is worked out in a process of its own; the status bar says when the exact share
+  turns a warning on (the points missed it) or off. The Tallies table marks such an FMESH
+  ⚠ too (hover for how much). FMESH results in Outputs are placed by the
   deck's TR card as well. While something is drawn
   inside the deck — the source points, what Overlaps and gaps found, highlighted regions —
   the solids are see-through (Solids) or ghosted (Ray trace). **↻** draws the deck again from scratch: what
@@ -696,10 +699,21 @@ Folding the panel keeps what is shown.
   translucent shell from points on a grid around where the lines found it, classified the
   same way (when it is thick enough for that grid) — and as the pieces of line inside it
   with a cross at each (overlaps red, gaps amber); picking a row cuts the view just above
-  its point. What no line
-  crosses is not found: more lines find smaller problems. Runs in the background (Stop
-  keeps what was found; two minutes at most). Code: `geometry/check.py`,
-  `tabs/geometry_check.py`.
+  its point. What no line crosses is not found by them, so **the full check** runs
+  meanwhile, in a process of its own: all of space, universe by universe where each is
+  used (a filled cell's universe inside the cell; a lattice's element universes once per
+  distinct element window, times how many), cut into boxes. A box is fine, a gap or an
+  overlap once every surface's side is known over all of it, or every way its few
+  undecided surfaces can go gives the same answer; other boxes are integrated along exact
+  line pieces (which confirms any problem they cross) and split while they could hold a
+  problem not confirmed yet, or while a problem's volume moves by more than 1 % — down
+  to 2e-6 of the model's size, past which a box is *unresolved* (where surfaces touch or
+  many meet: counted, its volume and a point said). Problems are confirmed by the same
+  classifier through the domain's instances. When it is done (ten minutes at most) its
+  findings are merged in: "the lines missed N problems; the full check found them in the
+  meantime" (Found by: full check only) or that they missed nothing, and its volumes
+  replace the lines' estimates. Stop stops both. Code: `geometry/check.py`,
+  `geometry/certcheck.py`, `geometry/certify.py`, `tabs/geometry_check.py`.
 - **Geometry › Highlighted regions**: parts of space drawn over the deck, each in its
   colour with the volume it takes up inside the deck's bounds — a macrobody (`RPP −5 5 −5
   5 0 20`, `SPH 0 0 10 3`, `RCC 0 0 0 0 0 30 4`, BOX, RHP / HEX, REC, TRC, ELL, WED, ARB)

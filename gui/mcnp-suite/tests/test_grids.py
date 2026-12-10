@@ -95,3 +95,44 @@ def test_a_mesh_beyond_the_geometry_is_warned_about():
     assert f4.beyond == 0 and not f4.warning and mesh.beyond == 0
     # the cylinder's part beyond r = 50 (|z| > sqrt(50² − r²)): 20.09 % of it, exactly
     assert abs(f14.beyond - 0.2009) < 0.01 and "outside the geometry" in f14.warning
+
+
+def _exact(text):
+    import time
+    for _ in range(600):
+        if G.exact_state(text) != "pending":
+            break
+        time.sleep(0.05)
+    return G.exact_state(text)
+
+
+def test_the_quick_share_then_the_exact_one():
+    """At once from points ("≈"), then exactly from the background job; a spherical mesh
+    keeps the points' share (no exact one for it)."""
+    text = TR_DECK + "c the quick, then the exact\n"
+    f4, f14, mesh = G.from_deck(text)
+    assert f14.exact is None and f14.short_warning.startswith("⚠ ≈ ")
+    assert "the exact share follows" in f14.warning
+    assert _exact(text) == "done"
+    f4, f14, mesh = G.from_deck(text)
+    assert f14.exact is True and abs(f14.beyond - 0.2009469) < 2e-4      # (tol 1e-4)
+    assert f14.quick is not None and f14.short_warning.startswith("⚠ 20.")
+    assert "exactly" in f14.warning and f4.exact is True and f4.beyond == 0
+    assert mesh.geometry == "sph" and mesh.exact is False and mesh.quick is None
+    assert not G.flips(text)
+
+
+def test_a_warning_the_points_missed_or_raised_for_nothing(monkeypatch):
+    """The exact share turns a warning on (the points missed it) or off: said by flips."""
+    text = TR_DECK + "c points that missed\n"
+    monkeypatch.setattr(G, "outside", lambda model, g, n=0: 0.0)     # every point inside
+    f4, f14, mesh = G.from_deck(text)
+    assert not f14.warning
+    assert _exact(text) == "done"
+    fl = G.flips(text)
+    assert [n for n, *_ in fl] == ["FMESH14:n"] and fl[0][1] == 0.0 and fl[0][2] > 0.2
+    monkeypatch.setattr(G, "outside", lambda model, g, n=0: 0.3)     # every share too big
+    text = TR_DECK + "c points that warned for nothing\n"
+    G.from_deck(text)
+    assert _exact(text) == "done"
+    assert sorted(n for n, *_ in G.flips(text)) == ["FMESH4:n"]      # (MESH: sph, kept)

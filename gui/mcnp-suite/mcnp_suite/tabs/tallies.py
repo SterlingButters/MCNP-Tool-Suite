@@ -291,14 +291,18 @@ def _issue_md(issues) -> str:
     Output("tally-on-note", "children"), Output("tally-drawn", "data"),
     Input(VIEW, "data"), Input("mod-lib", "data"), Input("xsdir-key", "data"),
     Input("tally-refresh", "data"), Input("tally-table", "active_cell"),
-    Input("tally-type", "value"),
+    Input("tally-type", "value"), Input("grid-exact", "data"),
     State("editor", "value"), State("study-preview", "value"), State("tally-on", "value"),
     State("rs-mode", "value"), State("tally-drawn", "data"), prevent_initial_call=True)
-def draw(_view, _lib, key, _refresh, cell, ttype, text, preview, picked, rs_mode, last):
+def draw(_view, _lib, key, _refresh, cell, ttype, _exact, text, preview, picked, rs_mode,
+         last):
     """The tab's views: the tallies table, the clicked tally's cards and the new tally's
     cells or surfaces. A click redraws its own part; an edit all of it, sending only what
     changed (``drawn``)."""
     fired = set(ctx.triggered_prop_ids)
+    if fired == {"grid-exact.data"}:             # an FMESH's exact share: its warning only
+        return drawn.changed([*_table(deck_model(text, preview), text, key),
+                              *[no_update] * 8], last)
     whole = bool(fired - {"tally-table.active_cell", "tally-type.value"})   # an edit
     model = deck_model(text, preview)
     out = [*(_table(model, text, key) if whole else [no_update] * 5),
@@ -325,8 +329,10 @@ def _mesh_warnings(out, text) -> list:
     if not any(str(r.get("tally", "")).upper().startswith("FMESH") for r in rows):
         return out
     from ..geometry import grids
+    from .geometry_grids import watch
     warn = {g.name.upper(): g.warning for g in grids.from_deck(text or "")
             if g.kind == "fmesh" and g.warning}
+    watch(text)                                  # (the exact shares, when worked out)
     if not warn:
         return out
     rows, tips = [dict(r) for r in rows], [dict(t) for t in tips]

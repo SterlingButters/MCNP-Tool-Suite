@@ -52,6 +52,7 @@ class Problem:
     pieces: List[Tuple[Tuple[float, ...], Tuple[float, ...]]] = field(default_factory=list)
     volume: float = 0.0
     shell: Optional[Tuple[np.ndarray, np.ndarray]] = None    # (vertices, triangles)
+    found: str = "lines"       # lines | full (only the full check: certcheck) | both
 
     @property
     def key(self) -> tuple:
@@ -79,6 +80,14 @@ class Report:
     pieces: int                # pieces classified
     skipped: Dict[int, str]    # cells the check could not read
     stopped: str = ""          # why it stopped early ("" when all lines were traced)
+    method: str = "lines"      # lines | full (certcheck) | both (certcheck.merge)
+    unresolved: float = 0.0    # full check: volume of the spots it could not resolve …
+    unresolved_n: int = 0      # … how many …
+    unresolved_at: Optional[Tuple[float, float, float]] = None     # … and one of them
+    domains: int = 0           # full check: universes checked where they are used
+    full_seconds: float = 0.0  # both: the full check's time …
+    full_stopped: str = ""     # … and why it stopped early
+    new: list = field(default_factory=list)    # both: keys only the full check found
 
     @property
     def clean(self) -> bool:

@@ -2542,7 +2542,7 @@ right (the mock-up) — at the plotter's usual width (~450 px beside the card) h
 them scrolled out of sight, the ringed one included.
 
 
-## Outside volume without random points (2026-12-09, prototype, not wired in)
+## Outside volume without random points (2026-12-09, prototype; wired in 2026-12-10, below)
 
 The user asked for a way to estimate geometry gaps and the FMESH volume beyond the
 geometry that doesn't rest on a number of rays or points. `geometry/certify.py` does it
@@ -2581,3 +2581,64 @@ for the FMESH question (universe 0, xyz and full-turn cyl meshes, TR applied):
   "live cell", universe by universe (a filled cell's universe analysed in its window,
   a lattice element once per distinct window × its count), whose decided gap boxes are
   certified gap locations and whose decided volume a certified lower bound.
+
+
+## The full check behind the quick ones: gaps, overlaps, FMESH (2026-12-10)
+
+User: "The "points" method could technically miss gaps though right? I'm wondering if we
+leave the points method as instant feedback to the user but in the background we start the
+deterministic method and if there is extra gaps discovered we say "whoops our initial gap
+detection missed some spots, we found some in the meantime" … (but yes, use the same
+approach for FMESH and geometry)". Yes: lines (and points) find only what they cross.
+
+- **A process of its own** (`jobs.start_process`, `worker.py`): `python -m
+  mcnp_suite.worker` gets {target, args, out} pickled on stdin, prints its progress lines,
+  pickles the result to `out`; cancel kills it. The box work is long numpy loops: in a
+  thread it would hold the GIL and slow every callback. A deck it can't read (ValueError)
+  exits 2 with the message only; a crash echoes its traceback to the server's log.
+- **Overlaps and gaps** (`geometry/certcheck.py`): Check starts both — the lines in a
+  thread, the full check in its process. Domains: a universe where it is used — u0 in the
+  check box; a filled cell's universe through the cell (TRCL, fill transformation); a
+  lattice's element universes through element 0's window, deduped by (universe,
+  transformation), counted. A lattice cell's cover is its fill array (LAT=1: the array's
+  planes; LAT=2: each element's hexagon), so a point beyond it is a lattice miss. Each
+  domain's box is shrunk to the window's exact extent first (branch and bound per axis).
+  `certify` generalised from "outside" to a key per box: 0 fine, gap, overlap (the two
+  cell ids), undecided; pairwise implications between same-shape surfaces (parallel
+  planes, quadrics with proportional quadratic parts: f_i − αf_j is linear, bounded
+  exactly) rule out impossible sense combinations — without them near-concentric spheres
+  left 71,000 boxes unresolved. Boxes are split while they could hold a problem not yet
+  confirmed or while a problem's volume moves > 1 % between levels (volumes from boxes
+  left coarse were −10…−45 % off), down to 2e-6 of the model's size (unresolved past
+  that). Problems are confirmed by mcnpcsg's Classifier through the domain's instances;
+  the volume is scaled by the share of instances that reach it; how thin a problem only
+  the full check found is: the smallest side of the box around its boxes and pieces
+  (each is cut at box faces, so their own sizes say nothing — a 0.02 cm bubble read
+  1.4e-5 that way). Progress is reported per domain and every second level.
+- **Merged** (`certcheck.merge`): problems both found keep the lines' pieces and take the
+  full volume; the full check's own are added, and listed as what the lines missed. The
+  table's Lines column became *Found by* (n lines / full check only / both). The summary:
+  "⚠ The lines missed N problems; the full check found them in the meantime: …", "✓ The
+  full check found nothing the lines missed (the volumes are its)", or, with no problems,
+  "✓ No overlaps or gaps: the full check covered all of space"; unresolved spots counted.
+- **Measured** (lines 2,000 / full):
+
+  | deck | full check | time |
+  |---|---|---|
+  | test_geocheck good | clean | 0.17 s |
+  | bad (thin overlap) | overlap(1,2) 0.3141 (true 0.31410); overlap(2,6) 4.0 | 0.28 s |
+  | gap shell | 0.6286 (true 0.62857) | 0.17 s |
+  | nested pins gap | 1.722 (true 1.7247) | 0.28 s |
+  | lattice miss + pin gap | 80 (exact), 0.1913 | 0.23 s |
+  | demo core | lattice miss 5114 (true 5118.4; lines: 6032 in 3.4 s) | 0.6 s |
+  | 1,000-cell deck | clean | 30 s (lines 17.8 s) |
+  | 0.01 cm bubble + lens overlap in a 200 cm box | the lines: nothing; full: gap 4.19e-6 (exact), overlaps 1.93e-6 (exact), 5.2e-4 | — |
+
+- **FMESH** (`grids.exact_start` / `exact_state` / `refine`): `from_deck` gives the
+  sampled share at once and starts the exact one (`certify.outside_volume`, tol 1e-4 of
+  the volume) for the deck in its process (one at a time; another deck's is stopped);
+  meanwhile the warning reads "≈". The Grids switch's `grid-poll` runs while it is
+  pending; when done, `grid-exact` redraws the read-out, the slice legend and the Tallies
+  table's ⚠, and the status bar says when it turned a warning on ("the quick estimate from
+  points missed that") or off ("only 0.49 % outside after all"). Spherical meshes and a
+  part of a turn keep the sampled share ("about, from points").

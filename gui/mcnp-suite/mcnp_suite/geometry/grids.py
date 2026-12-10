@@ -13,9 +13,11 @@ An FMESH with ``TR = n`` is given in TRn's auxiliary system, as a surface with T
 TRn exactly as the geometry's surfaces are (``mcnpcsg``), so the two agree.
 
 ``outside``: how much of a grid's volume lies beyond the geometry — in no cell of the real
-world, or in a cell of zero importance for its particle — from points spread evenly
-through its volume, classified as the geometry check classifies (a mesh tallying there
-spends memory and time on bins no particle reaches).
+world, or in a cell of zero importance for its particle — at once from points spread
+evenly through its volume, classified as the geometry check classifies (a mesh tallying
+there spends memory and time on bins no particle reaches). Meanwhile the exact share is
+worked out in a process of its own (``exact_start``: ``geometry.certify``, no points),
+and replaces the quick one when it is known (``from_deck`` applies it).
 
 In 3-D a grid is drawn as lines on its outer faces (so it reads as a cage, not a fog of
 lines), clipped by the plotter's cut planes; in a 2-D slice as the boundaries between its
@@ -23,7 +25,9 @@ cells where the slice crosses it (any slice orientation, any geometry).
 
     from_deck(text) -> [Grid]              FMESH cards, then the MESH card (with warnings)
     from_ww(path) -> Grid | None           a WWINP / WWOUT file
-    outside(model, grid) -> fraction       of its volume beyond the geometry
+    outside(model, grid) -> fraction       of its volume beyond the geometry (quick)
+    exact_start(text) -> bool              the exact shares being worked out (pending)
+    exact_state(text) -> pending | done | None;  flips(text) -> what the exact ones changed
     lines(grid) -> (points (N, 3), segments (M, 2))
     clip(points, segments, planes) -> (points, segments)   kept where n·x ≤ d of each
     index(grid, P (…, 3)) -> (…) int       the grid cell of each point, -1 outside
@@ -31,18 +35,19 @@ cells where the slice crosses it (any slice orientation, any geometry).
 """
 from __future__ import annotations
 
+import hashlib
 import math
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
-import hashlib
-from collections import OrderedDict
-
 COLORS = {"mesh": (239, 82, 181), "ww": (255, 209, 102)}
 WARN_OUTSIDE = 0.005                       # warn above this fraction beyond the geometry
 SAMPLES = 40_000                           # points spread through a grid for ``outside``
+EXACT_TOL = 1e-4                           # the exact share: to this share of its volume
 _CACHE: "OrderedDict[str, list]" = OrderedDict()
 FMESH_COLORS = [(53, 221, 235), (155, 227, 122), (163, 160, 255), (255, 138, 91)]
 ARC = 72                                   # segments per revolution of a circle
@@ -62,6 +67,9 @@ class Grid:
     tr: Optional[Tuple[np.ndarray, np.ndarray]] = None   # (A, b): r_aux = A r_main + b
     particle: str = "n"
     beyond: Optional[float] = None         # fraction of its volume beyond the geometry
+    exact: Optional[bool] = None           # … worked out exactly; False: it can't be
+                                           #   (the points' is all), None: not yet
+    quick: Optional[float] = None          # … the quick estimate, once the exact is known
 
     @property
     def shape(self) -> Tuple[int, int, int]:
@@ -75,14 +83,17 @@ class Grid:
     def warning(self) -> str:
         """What is wrong with it, for the read-outs ("" when nothing)."""
         if self.beyond is not None and self.beyond > WARN_OUTSIDE:
+            how = ("exactly" if self.exact else "about, from points" +
+                   ("" if self.exact is False else "; the exact share follows"))
             return (f"{100 * self.beyond:.3g} % of its volume is outside the geometry (in "
-                    f"no cell, or where {self.particle} has zero importance)")
+                    f"no cell, or where {self.particle} has zero importance) — {how}")
         return ""
 
     @property
     def short_warning(self) -> str:
         if self.beyond is not None and self.beyond > WARN_OUTSIDE:
-            return f"⚠ {100 * self.beyond:.3g} % outside the geometry"
+            return (f"⚠ {'' if self.exact else '≈ '}{100 * self.beyond:.3g} % outside the "
+                    "geometry")
         return ""
 
     def label(self) -> str:
@@ -199,7 +210,7 @@ def from_deck(text: str, check: bool = True) -> List[Grid]:
     key = hashlib.sha1(f"{check}\0{text}".encode()).hexdigest()
     if key in _CACHE:
         _CACHE.move_to_end(key)
-        return _CACHE[key]
+        return _exact_applied(_CACHE[key], text) if check else _CACHE[key]
     from ..deck import cardio
     from ..deck.model import fmesh_keywords
     model = _model(text)
@@ -229,7 +240,104 @@ def from_deck(text: str, check: bool = True) -> List[Grid]:
     _CACHE[key] = out
     while len(_CACHE) > 8:
         _CACHE.popitem(last=False)
+    if check and any(g.beyond is not None for g in out):
+        exact_start(text)
+        return _exact_applied(out, text)
     return out
+
+
+# ------------------------------------------------------------------ the exact shares
+_EXACT: "OrderedDict[str, dict]" = OrderedDict()     # deck sha -> {grid name: share}
+_RUN = {"sha": None, "jid": None}
+_LOCK = threading.Lock()                             # (callbacks run side by side)
+
+
+def text_key(text: str) -> str:
+    """The deck's key for its exact shares."""
+    return hashlib.sha1((text or "").encode()).hexdigest()
+
+
+def refine(report, text: str) -> dict:
+    """Each grid's exact share beyond the geometry (``geometry.certify``, to within
+    ``EXACT_TOL`` of its volume), by name: the background job ``exact_start`` runs (None
+    for a grid it can't do — spherical, a part of a turn)."""
+    from . import certify
+    model = _model(text)
+    out = {}
+    if model is None:
+        return out
+    for g in from_deck(text, check=False):
+        report(f"{g.name}: the exact share outside the geometry")
+        try:
+            out[g.name] = float(certify.outside_volume(model, g, tol=EXACT_TOL).fraction)
+        except (NotImplementedError, ValueError):
+            out[g.name] = None
+    return out
+
+
+def exact_start(text: str) -> bool:
+    """Start working out the deck's grids' exact shares (in a process of its own; one at a
+    time — another deck's is stopped); True while they are pending."""
+    from .. import jobs
+    sha = text_key(text)
+    with _LOCK:
+        if sha in _EXACT:
+            return False
+        if _RUN["sha"] == sha:
+            j = jobs.get(_RUN["jid"])
+            return j is not None and j.status == "running"
+        jobs.cancel(_RUN["jid"])
+        _RUN["sha"], _RUN["jid"] = sha, jobs.start_process(
+            "grids", "mcnp_suite.geometry.grids:refine", text)
+        return True
+
+
+def exact_state(text: str) -> Optional[str]:
+    """"done" (``from_deck`` gives the exact shares), "pending", or None (not started, or
+    it failed: the quick ones stay)."""
+    from .. import jobs
+    sha = text_key(text)
+    with _LOCK:
+        if sha in _EXACT:
+            return "done"
+        if _RUN["sha"] != sha:
+            return None
+        j = jobs.get(_RUN["jid"])
+        if j is None:
+            return None
+        if j.status == "running":
+            return "pending"
+        if j.status in ("done", "error"):        # (failed: the quick shares are all)
+            _EXACT[sha] = j.result if j.status == "done" and isinstance(j.result, dict) \
+                else {}
+            while len(_EXACT) > 16:
+                _EXACT.popitem(last=False)
+            return "done"
+        return None
+
+
+def _exact_applied(grids: List[Grid], text: str) -> List[Grid]:
+    import dataclasses
+    ex = _EXACT.get(text_key(text))
+    if ex is None:
+        return grids
+    out = []
+    for g in grids:
+        v = ex.get(g.name)
+        if g.beyond is None:
+            out.append(g)
+        elif v is None:
+            out.append(dataclasses.replace(g, exact=False))
+        else:
+            out.append(dataclasses.replace(g, beyond=v, exact=True, quick=g.beyond))
+    return out
+
+
+def flips(text: str) -> List[Tuple[str, float, float]]:
+    """The grids whose warning the exact share turned on or off: (name, quick, exact)."""
+    return [(g.name, g.quick, g.beyond) for g in from_deck(text)
+            if g.exact and g.quick is not None
+            and (g.quick > WARN_OUTSIDE) != (g.beyond > WARN_OUTSIDE)]
 
 
 def from_ww(path: Optional[str]) -> Optional[Grid]:

@@ -1,5 +1,6 @@
 """Geometry › Overlaps and gaps: a deck with a thin overlap checked, the problem listed
-and drawn over the deck, and picking it cuts the view through it."""
+and drawn over the deck, and picking it cuts the view through it; the full check's
+findings merged in when it is done, saying what the lines missed."""
 import re
 import time
 
@@ -17,6 +18,16 @@ nps 10
 """
 
 
+def _both_done(app):
+    """Wait for the lines and then the full check (merged in when it is done)."""
+    for _ in range(240):
+        app.wait_idle()
+        if (app.prop("chk-result", "data") or {}).get("full"):
+            return
+        time.sleep(0.5)
+    raise AssertionError(app.page.locator("#chk-section").inner_text())
+
+
 def test_an_overlap_found_drawn_and_looked_at(app, tmp_path):
     app.set_editor(BAD)
     app.tab("Geometry")
@@ -30,9 +41,14 @@ def test_an_overlap_found_drawn_and_looked_at(app, tmp_path):
         if app.prop("chk-table", "data"):
             break
         time.sleep(0.5)
+    _both_done(app)
     rows = app.prop("chk-table", "data")
     assert [r["title"] for r in rows] == ["cells 1 and 2 overlap"], rows
-    assert float(rows[0]["thin"]) < 0.05
+    assert float(rows[0]["thin"]) < 0.05 and rows[0]["by"].endswith("lines + full check")
+    true = 4 / 3 * 3.14159265 * (5 ** 3 - 4.99 ** 3)
+    assert abs(float(rows[0]["volume"]) / true - 1) < 0.02     # the full check's volume
+    summary = app.page.locator("#chk-summary").inner_text()
+    assert "The full check found nothing the lines missed" in summary, summary
     state = app.prop("geo-view-chk-mesh", "state")
     assert state and state["mesh"]["lines"], state          # drawn in the plotter
     app.page.locator("#chk-table td.dash-select-cell input").first.check(force=True)
@@ -70,6 +86,7 @@ def test_a_gap_shown_as_its_shape_and_a_region_highlighted(app):
             break
         time.sleep(0.5)
     assert [r["title"] for r in app.prop("chk-table", "data")] == ["in no cell"]
+    _both_done(app)
     shell = app.prop("geo-view-chkshell-mesh", "state")
     assert shell and shell["mesh"]["polys"], shell                 # its shape, drawn
     assert app.prop("geo-fade", "data") is True                    # the cells see-through
@@ -90,6 +107,43 @@ def test_a_gap_shown_as_its_shape_and_a_region_highlighted(app):
     assert not app.errors
 
 
+MISSED = """missed by lines
+1 1 -1 -1 3 #4 imp:n=1 $ the block, a bubble cut out of it
+2 0 1 imp:n=0
+4 1 -1 -5 imp:n=1 $ a pellet that overlaps cell 6 by a sliver
+6 1 -1 -6 imp:n=1
+
+1 rpp -100 100 -100 100 -100 100
+3 s 10 20 30 0.01
+5 s -40 0 0 0.05
+6 s -39.905 0 0 0.05
+
+m1 1001 1
+nps 10
+"""
+
+
+def test_what_the_lines_missed_is_said_when_the_full_check_finds_it(app, tmp_path):
+    """No line crosses a 0.01 cm bubble or a sliver of overlap in a 200 cm block: the
+    lines say clean, then the full check finds them and says the lines missed them."""
+    app.set_editor(MISSED)
+    app.tab("Geometry")
+    app.page.locator("#chk-section").scroll_into_view_if_needed()
+    app.page.locator("#chk-go").click()
+    _both_done(app)
+    summary = app.page.locator("#chk-summary").inner_text()
+    assert "The lines missed 3 problems; the full check found them in the meantime" in \
+        summary, summary
+    rows = app.prop("chk-table", "data")
+    assert {r["title"] for r in rows} == {"in no cell", "cells 4 and 6 overlap",
+                                          "cells 1 and 6 overlap"}, rows
+    assert {r["by"] for r in rows} == {"full check only"}
+    assert app.page.locator("#chk-full-status").inner_text() == ""
+    assert not app.page.locator("#chk-stop").is_visible()
+    app.page.locator("#chk-section").screenshot(path=str(tmp_path / "missed.png"))
+    assert not app.errors
+
+
 def test_grids_drawn_over_the_deck(app):
     """Grids on: the deck's FMESH and MESH card drawn as lines and named in the read-out."""
     app.set_editor(GAP.replace("nps 10", "fmesh4:n geom=xyz origin=-6 -6 -6 imesh=6 iints=6 "
@@ -107,12 +161,44 @@ def test_grids_drawn_over_the_deck(app):
     assert state and state["mesh"]["lines"], state
     text = app.page.locator("#grid-overlay").inner_text()
     assert "6 × 6 × 3 (x × y × z)" in text and "MESH (WWG): 4 × 4 × 6 (r × z × θ)" in text
-    # the FMESH box takes in the shell of nothing between r = 5 and 6: warned of
-    assert re.search(r"FMESH4:n: 6 × 6 × 3 \(x × y × z\) · ⚠ [0-9.]+ % outside the geometry",
-                     text), text
+    # the FMESH box takes in the shell of nothing between r = 5 and 6: warned of, at once
+    # from points (≈), then exactly
+    assert re.search(r"FMESH4:n: 6 × 6 × 3 \(x × y × z\) · ⚠ (≈ )?[0-9.]+ % outside the "
+                     r"geometry", text), text
+    for _ in range(60):
+        text = app.page.locator("#grid-overlay").inner_text()
+        if "≈" not in text:
+            break
+        time.sleep(0.25)
+    assert "· ⚠ 22.1 % outside the geometry" in text, text      # (4/3 π (6³ − 5³) / 12³)
     app.page.locator("#grid-on label").click()               # (off again for the next tests)
     app.wait_idle()
     app.tab("Tallies")                                       # and in the Tallies table
     row = next(r for r in app.prop("tally-table", "data") if r["tally"].upper() == "FMESH4:N")
     assert row["on"].startswith("⚠"), row
+    assert not app.errors
+
+
+FLIP = GAP.replace("6 so 6", "6 so 5.0269").replace(
+    "nps 10", "fmesh4:n geom=xyz origin=-6 -6 -6 imesh=6 iints=6 jmesh=6 jints=6 kmesh=6 "
+              "kints=3\nnps 10")
+
+
+def test_a_grid_warning_the_exact_share_takes_back(app):
+    """The points put 0.51 % of the FMESH outside (a warning), the exact share 0.49 %:
+    the warning goes, and the status bar says so."""
+    app.set_editor(FLIP)
+    app.tab("Geometry")
+    app.page.locator("#grid-on label").click()
+    for _ in range(80):
+        app.wait_idle()
+        msg = app.page.locator("#message").inner_text()
+        if "after all" in msg:
+            break
+        time.sleep(0.25)
+    assert re.search(r"✓ FMESH4:n: only 0\.49\d % of it is outside the geometry after all "
+                     r"\(the quick estimate from points said 0\.51 %\)", msg), msg   # 0.492
+    assert "⚠" not in app.page.locator("#grid-overlay").inner_text()
+    app.page.locator("#grid-on label").click()
+    app.wait_idle()
     assert not app.errors

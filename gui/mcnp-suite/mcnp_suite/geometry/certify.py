@@ -167,15 +167,35 @@ def _quads(q):
 
 
 # ------------------------------------------------------------------ the problem
-class Problem:
-    """The live cells (postfix programs over primitives), the region's program, and the
-    primitives (kind, ten coefficients), all in the region's coordinates."""
+UND = -2                               # an outcome key: undecided
+GAP = -1                               # … (cover) in no cell; 0 is fine; > 0 an overlap
+ID = 10 ** 8                           # overlap key = 1 + a · ID + b (cell ids a < b)
 
-    def __init__(self, kinds, data, cells, region):
+
+def overlap_key(a, b):
+    return 1 + np.minimum(a, b) * ID + np.maximum(a, b)
+
+
+def overlap_cells(key: int):
+    return divmod(int(key) - 1, ID)
+
+
+class Problem:
+    """Cells (postfix programs over primitives), the region's program, and the primitives
+    (kind, ten coefficients), all in the region's coordinates. Two ways to judge a point:
+
+    - ``ids`` None — *outside*: in the region and in none of the (live) cells (key 1, else 0);
+    - ``ids`` given (each program's cell id; several programs may be one cell) — *cover*:
+      in the region, in exactly one cell (key 0), in none (GAP) or in two (an overlap,
+      ``overlap_key`` of the first two); outside the region: 0."""
+
+    def __init__(self, kinds, data, cells, region, ids=None):
+        kinds, data, cells, region = canonical(kinds, data, cells, region)
         self.kinds = np.asarray(kinds, np.int32)
         self.data = np.asarray(data, float).reshape(-1, 10)
         self.cells = cells                               # [postfix program]
         self.region = region                             # postfix program or None
+        self.ids = None if ids is None else np.asarray(ids, np.int64)
         self.prims = [np.unique([t for t in p if t >= 0]).astype(int) for p in cells]
         self.rprims = np.unique([t for t in (region or []) if t >= 0]).astype(int)
 
@@ -199,11 +219,8 @@ class Problem:
             s[p] = _sense(self.kinds[p], self.data[p], lo, hi)
         return s
 
-    def outside(self, s, pk, pc, ncols):
-        """In the region and in no live cell, per column (T / F / U), and each pair's
-        cell value; a cell is judged only at its pairs' columns ``pc`` (pk: the cell)."""
-        alive = np.full(ncols, F, np.int8)
-        vals = np.empty(pk.size, np.int8)
+    def _groups(self, s, pk, pc):
+        """(pairs, cell, columns, its value there) per cell judged."""
         order = np.argsort(pk, kind="stable")
         cut = np.flatnonzero(np.diff(pk[order])) + 1
         for grp in np.split(order, cut):
@@ -219,12 +236,90 @@ class Problem:
                     cc = cols[i:i + CHUNK]
                     sp = simplify(prog, self.prims[k], s, cc)
                     v[i:i + CHUNK] = sp if isinstance(sp, int) else run_program(sp, s, cc)
+            yield grp, k, cols, v
+
+    def judge(self, s, pk, pc, ncols):
+        """Each column's outcome key (UND when undecided) and each pair's cell value; a
+        cell is judged only at its pairs' columns ``pc`` (pk: the cell)."""
+        vals = np.empty(pk.size, np.int8)
+        r = run_program(self.region, s) if self.region is not None else \
+            np.full(ncols, T, np.int8)
+        if self.ids is None:
+            alive = np.full(ncols, F, np.int8)
+            for grp, _k, cols, v in self._groups(s, pk, pc):
+                vals[grp] = v
+                alive[cols] = _or(alive[cols], v)
+            out = _and(r, _not(alive))
+            return np.where(out == T, 1, np.where(out == F, 0, UND)).astype(np.int64), vals
+        nT = np.zeros(ncols, np.int16)
+        nU = np.zeros(ncols, np.int16)
+        t1 = np.full(ncols, -1, np.int64)
+        t2 = np.full(ncols, -1, np.int64)
+        for grp, k, cols, v in self._groups(s, pk, pc):
             vals[grp] = v
-            alive[cols] = _or(alive[cols], v)
-        out = _not(alive)
-        if self.region is not None:
-            out = _and(run_program(self.region, s), out)
-        return out, vals
+            cid = int(self.ids[k])
+            c = cols[v == T]
+            if c.size:                            # distinct cells in it, the first two
+                c1 = t1[c]
+                empty = c1 < 0
+                t1[c[empty]] = cid
+                nT[c[empty]] += 1
+                co = c[~empty & (c1 != cid)]
+                c2 = t2[co]
+                e2 = c2 < 0
+                t2[co[e2]] = cid
+                nT[co[e2 | (c2 != cid)]] += 1
+            nU[cols[v == U]] += 1
+        key = np.full(ncols, UND, np.int64)
+        dec = r == T
+        key[dec & (nT == 0) & (nU == 0)] = GAP
+        over = dec & (nT >= 2)
+        key[over] = overlap_key(t1[over], t2[over])
+        key[((nT == 1) & (nU == 0)) | (r == F)] = 0
+        return key, vals
+
+
+def canonical(kinds, data, cells, region, digits: int = 9):
+    """The primitives with repeats merged: the same surface given twice (another number,
+    a macrobody's facet, a transformation's round-off) or the other way round (its
+    complement) becomes one primitive (NOT for the other way), so no box is left undecided
+    between a surface and itself."""
+    kinds = [int(k) for k in kinds]
+    data = [np.asarray(q, float) for q in data]
+    seen, remap = {}, {}
+    out_k, out_d = [], []
+    for i, (k, q) in enumerate(zip(kinds, data)):
+        if k == P_PLANE:
+            n = float(np.linalg.norm(q[:3])) or 1.0
+            c = np.r_[q[:3] / n, q[3] / n]
+        elif k == P_QUAD:
+            c = q / (float(np.abs(q).max()) or 1.0)
+        else:
+            c = q
+        nz = np.flatnonzero(np.abs(c) > 10.0 ** -digits)
+        sign = -1.0 if (k in (P_PLANE, P_QUAD) and nz.size and c[nz[0]] < 0) else 1.0
+        key = (k,) + tuple(np.round(sign * c, digits).tolist())
+        if key in seen:
+            j, s0 = seen[key]
+            remap[i] = (j, s0 * sign < 0)
+        else:
+            seen[key] = (len(out_k), sign)
+            remap[i] = (len(out_k), False)
+            out_k.append(k)
+            out_d.append(q)
+
+    def prog(p):
+        if p is None:
+            return None
+        out = []
+        for t in p:
+            if t >= 0:
+                j, flip = remap[t]
+                out += [j, -3] if flip else [j]
+            else:
+                out.append(t)
+        return out
+    return out_k, out_d, [prog(p) for p in cells], prog(region)
 
 
 # ------------------------------------------------------------------ the integration
@@ -243,19 +338,21 @@ def integrate(pr: Problem, lo, hi, volume: float, tol: float = 1e-4,
         N = lo.shape[0]
         nboxes += N
         s = pr.senses(lo, hi, pk, pb)
-        out, vals = pr.outside(s, pk, pb, N)
-        und = np.flatnonzero(out == U)
+        key, vals = pr.judge(s, pk, pb, N)
+        und = np.flatnonzero(key == UND)
         if und.size:
-            out[und] = _shannon(pr, s, pk, pb, vals, und)
+            key[und] = _shannon(pr, s, pk, pb, vals, und, lo, hi)
         v = np.prod(hi - lo, axis=1)
-        low += v[out == T].sum()
-        und = out == U
+        low += v[key == 1].sum()
+        und = key == UND
         high = low + v[und].sum()
         keep = und[pb] & (vals == U)                # the pairs that go on
         pk, pb = pk[keep], pb[keep]
         est = None
         if level >= 2 or not und.any():
-            est = low + _lines(pr, lo, hi, s, pk, pb, np.flatnonzero(und))
+            ln = lines(pr, lo, hi, s, pk, pb, np.flatnonzero(und))
+            est = low + float(ln.vol[ln.key == 1].sum()) + 0.5 * float(
+                v[np.flatnonzero(und)[ln.skipped]].sum())
         if trace is not None:
             trace.append((level, N, low / volume, high / volume,
                           None if est is None else est / volume))
@@ -267,14 +364,18 @@ def integrate(pr: Problem, lo, hi, volume: float, tol: float = 1e-4,
             return Result(est / volume, low / volume, high / volume, volume, nboxes, level,
                           change)
         prev = est
-        # split: children numbered parent·8 + octant (spatially close stay close)
-        idx = np.flatnonzero(und)
-        new = np.full(N, -1)
-        new[idx] = np.arange(idx.size)
-        lo, hi = _split(lo[idx], hi[idx])
-        pb = (new[pb][:, None] * 8 + np.arange(8)[None]).ravel()
-        pk = np.repeat(pk, 8)
+        lo, hi, pk, pb = split(lo, hi, np.flatnonzero(und), pk, pb)
         level += 1
+
+
+def split(lo, hi, idx, pk, pb):
+    """Boxes ``idx`` split in eight, children numbered parent·8 + octant (spatially close
+    stay close); the pairs (pk, pb; on boxes of ``idx`` only) carried to the children."""
+    new = np.full(lo.shape[0], -1)
+    new[idx] = np.arange(idx.size)
+    lo, hi = _split(lo[idx], hi[idx])
+    pb = (new[pb][:, None] * 8 + np.arange(8)[None]).ravel()
+    return lo, hi, np.repeat(pk, 8), pb
 
 
 def _split(lo, hi):
@@ -304,11 +405,12 @@ def _undecided_sets(pr, s, pk, pb, boxes):
     return np.split(q.astype(int), cut)
 
 
-def _shannon(pr, s, pk, pb, vals, und):
+def _shannon(pr, s, pk, pb, vals, und, lo=None, hi=None):
     """Undecided boxes with at most SHANNON undecided surfaces: every way their senses can
-    go tried; when the outcome is the same every way, it is the box's."""
+    go (that can be: ``feasible``, given the boxes ``lo``, ``hi``) tried; when the outcome
+    is the same every way, it is the box's."""
     sets = _undecided_sets(pr, s, pk, pb, und)
-    out = np.full(und.size, U, np.int8)
+    out = np.full(und.size, UND, np.int64)
     for j in range(1, SHANNON + 1):
         which = [i for i, r in enumerate(sets) if r.size == j]
         if not which:
@@ -316,54 +418,203 @@ def _shannon(pr, s, pk, pb, vals, und):
         boxes = und[which]
         where = np.full(s.shape[1], -1)
         where[boxes] = np.arange(len(boxes))
-        m = (where[pb] >= 0) & (vals == U)
+        m = (where[pb] >= 0) & (vals != F)
+        blo = None if lo is None else lo[boxes]
+        bhi = None if hi is None else hi[boxes]
         ck, cb = pk[m], where[pb[m]]
         sub = s[:, boxes]
         idx = np.array([sets[i] for i in which])                    # n × j
         col = np.arange(len(boxes))
-        first, same = None, np.ones(len(boxes), bool)
+        can = feasible(pr, blo, bhi, idx, np.ones(idx.shape, bool)) if lo is not None \
+            else np.ones((len(boxes), 2 ** j), bool)
+        first = np.full(len(boxes), UND, np.int64)
+        same = np.ones(len(boxes), bool)
         for combo in range(2 ** j):
             ss = sub.copy()
             for bit in range(j):
                 ss[idx[:, bit], col] = T if (combo >> bit) & 1 else F
-            o, _ = pr.outside(ss, ck, cb, len(boxes))
-            if first is None:
-                first = o
-            else:
-                same &= o == first
-        out[which] = np.where(same, first, U)
+            o, _ = pr.judge(ss, ck, cb, len(boxes))
+            c = can[:, combo]
+            fresh = c & (first == UND)
+            first[fresh] = o[fresh]
+            same &= ~c | fresh | (o == first)
+        out[which] = np.where(same & (first != UND), first, UND)
     return out
 
 
-def _lines(pr, lo, hi, s, pk, pb, boxes) -> float:
-    """The outside volume in the undecided ``boxes`` (their active pairs: pk, pb),
-    integrated along exact line intervals; a box with more than MAXK undecided surfaces,
-    or one that isn't a plane or quadric, counted half. A plane along the lines (px when
-    they run along y) would make their lengths jump across the face, which quadrature
-    handles badly: the box is cut there first, so each part's lengths are smooth."""
+def feasible(pr, lo, hi, idx, real) -> np.ndarray:
+    """Which ways the boxes' undecided surfaces' senses can go (n × 2^K, bit j: surface
+    idx[:, j] positive) are possible at all, as far as pairs of surfaces of one shape tell:
+    two planes of one direction, or two quadrics of one quadratic part (concentric
+    spheres, coaxial cylinders, offset copies), differ by a linear function, bounded
+    exactly over a box — where f_i > α f_j throughout, f_j's side decides f_i's. (Without
+    this, a box between a sphere and a slightly smaller one would stay undecided, because
+    "inside the small one, outside the big one" looks possible.)"""
+    n, K = idx.shape
+    nc = 2 ** K
+    ok = np.ones((n, nc), bool)
+    combo = np.arange(nc)
+    D, kinds = pr.data, pr.kinds
+    for a in range(K):
+        for b in range(K):
+            if a >= b:
+                continue
+            rows = np.flatnonzero(real[:, a] & real[:, b]
+                                  & (kinds[idx[:, a]] == kinds[idx[:, b]])
+                                  & np.isin(kinds[idx[:, a]], (P_PLANE, P_QUAD)))
+            if not rows.size:
+                continue
+            qi, qj = D[idx[rows, a]], D[idx[rows, b]]
+            plane = kinds[idx[rows, a]] == P_PLANE
+            part = np.where(plane[:, None], np.c_[qi[:, :3], np.zeros((rows.size, 3))],
+                            qi[:, :6])
+            pj = np.where(plane[:, None], np.c_[qj[:, :3], np.zeros((rows.size, 3))],
+                          qj[:, :6])
+            nn = np.einsum("ij,ij->i", pj, pj)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                alpha = np.einsum("ij,ij->i", part, pj) / nn
+            rest = np.linalg.norm(part - alpha[:, None] * pj, axis=1)
+            same = (nn > 0) & (rest <= 1e-9 * np.linalg.norm(part, axis=1)) & (alpha != 0)
+            if not same.any():
+                continue
+            rows, qi, qj, alpha = rows[same], qi[same], qj[same], alpha[same]
+            plane = plane[same]
+            g = qi - alpha[:, None] * qj                 # f_i - α f_j
+            if plane.any():                              # (a plane's d enters with -)
+                g[plane, 4:] = 0.0
+            glo, ghi = _bounds_rows(g, plane, lo[rows], hi[rows])
+            ba, bb = (combo >> a) & 1, (combo >> b) & 1
+            pos = alpha > 0
+            # g > 0: f_i > α f_j; with α f_j ≥ 0 (j positive if α > 0, else negative)
+            # f_i is positive: "i negative, j that way" can't be
+            up = glo > 0
+            jb = np.where(pos, 1, 0)
+            bad = up[:, None] & (ba[None] == 0) & (bb[None] == jb[:, None])
+            # g < 0: f_i < α f_j; with α f_j ≤ 0, f_i is negative
+            dn = ghi < 0
+            jb2 = np.where(pos, 0, 1)
+            bad |= dn[:, None] & (ba[None] == 1) & (bb[None] == jb2[:, None])
+            ok[rows] &= ~bad
+    return ok
+
+
+def _bounds_rows(q, plane, lo, hi):
+    """(lower, upper) of each row's own primitive (planes where ``plane``, else quadrics)
+    over its box."""
+    m, h = (lo + hi) / 2, (hi - lo) / 2
+    v = np.where(plane, np.einsum("ij,ij->i", m, q[:, :3]) - q[:, 3], 0.0)
+    r = np.where(plane, np.einsum("ij,ij->i", h, np.abs(q[:, :3])), 0.0)
+    qq = np.flatnonzero(~plane)
+    if qq.size:
+        Q, g = _quads(q[qq])
+        mm, hh = m[qq], h[qq]
+        v[qq] = np.einsum("ni,nij,nj->n", mm, Q, mm) + np.einsum("ni,ni->n", mm, g) + q[qq, 9]
+        r[qq] = (np.abs(2 * np.einsum("nij,nj->ni", Q, mm) + g) * hh).sum(1) + \
+            np.einsum("ni,nij,nj->n", hh, np.abs(Q), hh)
+    return v - r, v + r
+
+
+@dataclass
+class Lines:
+    """What ``lines`` found in the undecided boxes (indices into the boxes it was given):
+    volume per (box, outcome key); the keys each box's surfaces could give (every way
+    their senses go); boxes it couldn't integrate; a few pieces of line per key."""
+    box: np.ndarray
+    key: np.ndarray
+    vol: np.ndarray
+    pbox: np.ndarray                   # (pbox, pkey): a key box pbox could hold
+    pkey: np.ndarray
+    skipped: np.ndarray                # bool per box
+    pieces: dict                       # key -> [(start, end)] (≤ 8 per batch)
+
+
+def lines(pr, lo, hi, s, pk, pb, boxes, min_len: float = 0.0) -> Lines:
+    """The undecided ``boxes`` (their active pairs: pk, pb — cells false on a box may be
+    left out) integrated along exact line intervals: the volume of each outcome in each.
+    A box with more than MAXK undecided surfaces, or one that isn't a plane or quadric,
+    is skipped. A plane along the lines (px when they run along y) would make their
+    lengths jump across the face, which quadrature handles badly: the box is cut there
+    first, so each part's lengths are smooth. Pieces shorter than ``min_len`` (round-off
+    between surfaces that are the same) count as fine."""
+    empty = np.zeros(0, np.int64)
+    out = Lines(empty, empty, np.zeros(0), empty, empty, np.zeros(boxes.size, bool), {})
     if not boxes.size:
-        return 0.0
+        return out
     sets = _undecided_sets(pr, s, pk, pb, boxes)
-    v = np.prod(hi[boxes] - lo[boxes], axis=1)
     idx, real = _slots(sets)
     sizes = real.sum(1)
     plain = np.isin(pr.kinds[idx], (P_PLANE, P_QUAD)) | ~real
     ok = (sizes <= MAXK) & plain.all(1)
-    total = 0.5 * float(v[~ok].sum())
+    out.skipped = ~ok
     good = np.flatnonzero(ok)
     if not good.size:
-        return total
+        return out
     L, H = lo[boxes[good]], hi[boxes[good]]
     axis = _axes(pr, L, H, idx[good], real[good])
-    # the parts: cut at planes along the lines (aligned with one of the face's axes)
+    plo, phi, parent, paxis = _parts(pr, L, H, idx[good], real[good], axis)
+    # each part's pairs: its box's (cb: an index into boxes)
+    where = np.full(s.shape[1], -1)
+    where[boxes] = np.arange(boxes.size)
+    m = where[pb] >= 0
+    ck_all, cb_all = pk[m], where[pb[m]]
+    gpos = np.full(boxes.size, -1)
+    gpos[good] = np.arange(good.size)
+    m = gpos[cb_all] >= 0
+    ck_all, cg_all = ck_all[m], gpos[cb_all[m]]                     # cg: index into good
+    order = np.argsort(cg_all, kind="stable")
+    ck_all, cg_all = ck_all[order], cg_all[order]
+    start = np.searchsorted(cg_all, np.arange(good.size))
+    stop = np.searchsorted(cg_all, np.arange(good.size), "right")
+    # batches of parts with as many undecided surfaces each (their truth tables align)
+    psize = sizes[good][parent]
+    P = s.shape[0]
+    acc_b, acc_k, acc_v, pos_b, pos_k = [], [], [], [], []
+    for k in np.unique(psize):
+        mine = np.flatnonzero(psize == k)
+        step = max(1, min(COLUMNS // (36 * (2 * k + 1)), TABLE // (P * 2 ** int(k))))
+        for i in range(0, mine.size, step):
+            sel = mine[i:i + step]
+            pa = parent[sel]
+            cnt = stop[pa] - start[pa]
+            off = np.cumsum(cnt) - cnt
+            take = np.repeat(start[pa], cnt) + np.arange(int(cnt.sum())) - np.repeat(off, cnt)
+            bb, kk, vv, tab = _line_batch(pr, plo[sel], phi[sel], s[:, boxes[good[pa]]],
+                                          [sets[good[q]] for q in pa], paxis[sel],
+                                          ck_all[take], np.repeat(np.arange(sel.size), cnt),
+                                          out.pieces, min_len)
+            acc_b.append(good[pa[bb]])
+            acc_k.append(kk)
+            acc_v.append(vv)
+            rows = np.repeat(np.arange(sel.size), tab.shape[1])
+            pos_b.append(good[pa[rows]])
+            pos_k.append(tab.ravel())
+    b, k, v = np.concatenate(acc_b), np.concatenate(acc_k), np.concatenate(acc_v)
+    if b.size:
+        out.box, out.key, inv = _pairs(b, k)
+        out.vol = np.bincount(inv, v)
+    out.pbox, out.pkey, _ = _pairs(np.concatenate(pos_b), np.concatenate(pos_k))
+    return out
+
+
+def _pairs(b, k):
+    """The distinct (b, k) pairs (as two arrays) and each input's place among them."""
+    uk, kinv = np.unique(k, return_inverse=True)
+    comb = b.astype(np.int64) * uk.size + kinv.ravel()
+    uc, inv = np.unique(comb, return_inverse=True)
+    return uc // uk.size, uk[uc % uk.size], inv.ravel()
+
+
+def _parts(pr, L, H, idx, real, axis):
+    """The boxes cut at the planes that run along their lines and are aligned with one of
+    the face's axes: (lo, hi, the box each part is of, its line axis)."""
     D = pr.data
-    nv = D[idx[good], :3]                                           # ng × K × 3
+    nv = D[idx, :3]                                                 # n × K × 3
     big = np.abs(nv) > 1e-12 * np.abs(nv).max(-1, keepdims=True)
-    one = (big.sum(-1) == 1) & real[good] & (pr.kinds[idx[good]] == P_PLANE)
+    one = (big.sum(-1) == 1) & real & (pr.kinds[idx] == P_PLANE)
     d = np.argmax(big, -1)
     one &= d != axis[:, None]
     with np.errstate(divide="ignore", invalid="ignore"):
-        xc = D[idx[good], 3] / np.take_along_axis(nv, d[..., None], -1)[..., 0]
+        xc = D[idx, 3] / np.take_along_axis(nv, d[..., None], -1)[..., 0]
     lo_d = np.take_along_axis(L, d, 1)
     hi_d = np.take_along_axis(H, d, 1)
     one &= (xc > lo_d) & (xc < hi_d)
@@ -390,37 +641,8 @@ def _lines(pr, lo, hi, s, pk, pb, boxes) -> float:
                     parts_hi.append(ph[keep])
                     parent.append(hb[keep])
                     paxis.append(axis[hb[keep]])
-    plo, phi = np.concatenate(parts_lo), np.concatenate(parts_hi)
-    parent, paxis = np.concatenate(parent), np.concatenate(paxis)
-    # each part's pairs: its box's (cb: an index into boxes)
-    where = np.full(s.shape[1], -1)
-    where[boxes] = np.arange(boxes.size)
-    m = where[pb] >= 0
-    ck_all, cb_all = pk[m], where[pb[m]]
-    gpos = np.full(boxes.size, -1)
-    gpos[good] = np.arange(good.size)
-    m = gpos[cb_all] >= 0
-    ck_all, cg_all = ck_all[m], gpos[cb_all[m]]                     # cg: index into good
-    order = np.argsort(cg_all, kind="stable")
-    ck_all, cg_all = ck_all[order], cg_all[order]
-    start = np.searchsorted(cg_all, np.arange(good.size))
-    stop = np.searchsorted(cg_all, np.arange(good.size), "right")
-    # batches of parts with as many undecided surfaces each (their truth tables align)
-    psize = sizes[good][parent]
-    P = s.shape[0]
-    for k in np.unique(psize):
-        mine = np.flatnonzero(psize == k)
-        step = max(1, min(COLUMNS // (36 * (2 * k + 1)), TABLE // (P * 2 ** int(k))))
-        for i in range(0, mine.size, step):
-            sel = mine[i:i + step]
-            pa = parent[sel]
-            cnt = stop[pa] - start[pa]
-            off = np.cumsum(cnt) - cnt
-            take = np.repeat(start[pa], cnt) + np.arange(int(cnt.sum())) - np.repeat(off, cnt)
-            total += _line_batch(pr, plo[sel], phi[sel], s[:, boxes[good[pa]]],
-                                 [sets[good[q]] for q in pa], paxis[sel], ck_all[take],
-                                 np.repeat(np.arange(sel.size), cnt))
-    return total
+    return (np.concatenate(parts_lo), np.concatenate(parts_hi), np.concatenate(parent),
+            np.concatenate(paxis))
 
 
 def _slots(sets):
@@ -452,30 +674,30 @@ def _axes(pr, lo, hi, idx, real):
     return np.argmax(steep, axis=1)
 
 
-def _line_batch(pr, lo, hi, s, sets, axis, ck, cb) -> float:
-    """``_lines`` for a batch of boxes (or parts of boxes) with K undecided surfaces each:
+def _line_batch(pr, lo, hi, s, sets, axis, ck, cb, pieces, min_len):
+    """``lines`` for a batch of boxes (or parts of boxes) with K undecided surfaces each:
     s their senses, axis their line directions, (ck, cb) their active pairs (cb: the
     box's place in the batch). Each box's outcome as a function of its K surfaces' senses
-    is tabulated first (2^K ways), then looked up for every piece of every line."""
+    is tabulated first (2^K ways), then looked up for every piece of every line. Returns
+    (box, key, volume) for the keys other than 0, and the table."""
     n = lo.shape[0]
     idx, real = _slots(sets)
     K = idx.shape[1]
     col = np.arange(n)
-    # the truth table: column (box, combo)
-    nc = 2 ** K
+    nc = 2 ** K                                  # the truth table: column (box, combo)
     ss = np.repeat(s, nc, axis=1)
     combo = np.tile(np.arange(nc), n)
     for j in range(K):
         ss[idx[:, j].repeat(nc), np.arange(n * nc)] = np.where((combo >> j) & 1, T, F)
     pk2 = np.repeat(ck, nc)
     pc2 = (cb[:, None] * nc + np.arange(nc)[None]).ravel()
-    table, _ = pr.outside(ss, pk2, pc2, n * nc)
-    table = table.reshape(n, nc) == T
+    table, _ = pr.judge(ss, pk2, pc2, n * nc)
+    table = np.where(feasible(pr, lo, hi, idx, real), table.reshape(n, nc), 0)
     del ss
     m, h = (lo + hi) / 2, (hi - lo) / 2
     D, kinds = pr.data, pr.kinds
     x, w = GAUSS
-    total = 0.0
+    ob, ok_, ov = [], [], []
     for a in range(3):
         bx = np.flatnonzero(axis == a)
         if not bx.size:
@@ -492,7 +714,7 @@ def _line_batch(pr, lo, hi, s, sets, axis, ck, cb) -> float:
             pj = idx[bx, j]
             p2, p1, p0 = (np.zeros_like(t0) for _ in range(3))
             for kind in (P_PLANE, P_QUAD):
-                sub = np.flatnonzero(kinds[pj] == kind)
+                sub = np.flatnonzero((kinds[pj] == kind) & real[bx, j])
                 if sub.size:
                     c2, c1, c0 = _along(kind, D[pj[sub]], a, b_, c_, ub[sub], uc[sub])
                     p2[sub], p1[sub], p0[sub] = c2, c1, c0
@@ -506,10 +728,33 @@ def _line_batch(pr, lo, hi, s, sets, axis, ck, cb) -> float:
         for j, (p2, p1, p0) in enumerate(coef):
             val = (p2[..., None] * mid + p1[..., None]) * mid + p0[..., None]
             code |= (val > 0).astype(np.int64) << j
-        inside = table[col[bx][:, None, None, None], code]
-        length = ((B_ - A_) * inside).sum(-1)
-        total += float((length * ww).sum())
-    return total
+        keyv = table[col[bx][:, None, None, None], code]
+        seg = B_ - A_
+        keyv = np.where(seg > min_len, keyv, 0)
+        hit = np.flatnonzero((keyv != 0).ravel())
+        if not hit.size:
+            continue
+        wv = (seg * ww[..., None]).ravel()[hit]
+        kv = keyv.ravel()[hit]
+        bv = bx[np.unravel_index(hit, keyv.shape)[0]]
+        ob.append(bv)
+        ok_.append(kv)
+        ov.append(wv)
+        for key in np.unique(kv):                # a few pieces of line to draw, per key
+            got = pieces.setdefault(int(key), [])
+            if len(got) >= 64:
+                continue
+            for f in hit[kv == key][:8]:
+                i, gi, gj, pc = np.unravel_index(f, keyv.shape)
+                p0 = np.empty(3)
+                p0[a], p0[b_], p0[c_] = A_[i, gi, gj, pc], ub[i, gi, 0], uc[i, 0, gj]
+                p1 = p0.copy()
+                p1[a] = B_[i, gi, gj, pc]
+                got.append((p0, p1))
+    if not ob:
+        e = np.zeros(0, np.int64)
+        return e, e, np.zeros(0), table
+    return np.concatenate(ob), np.concatenate(ok_), np.concatenate(ov), table
 
 
 def _along(kind, q, a, b, c, ub, uc):

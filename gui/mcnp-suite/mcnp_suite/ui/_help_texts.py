@@ -51,8 +51,16 @@ SECTIONS = {
         "the cells that claim it, universe by universe, so any overlap or gap a line "
         "crosses is found, however thin. The lines are uniformly random, so the length of "
         "line inside a problem estimates its volume (4 V / S per line, S the area of the "
-        "box checked). What no line crosses is not found: more lines find smaller "
-        "problems. In the plotter the cells turn see-through and each problem shows as "
+        "box checked). What no line crosses is not found by them, so meanwhile the full "
+        "check runs in the background: it covers all of space, box by box, without lines "
+        "or points — a box is fine, a gap or an overlap once every surface's side is known "
+        "over all of it (or every way its few undecided surfaces can go gives the same "
+        "answer), and is split while it could still hold a problem not confirmed yet. When "
+        "it is done its findings join the list: it says what the lines missed (or that "
+        "they missed nothing), and its volumes replace the lines' estimates. Spots it "
+        "can't settle (where surfaces touch, or many meet, down to two millionths of the "
+        "model's size) are counted and said. In the plotter the cells turn see-through "
+        "and each problem shows as "
         "its shape (a translucent shell, from points on a grid around where the lines "
         "found it, classified the same way) where it is thick enough for the grid, and "
         "always as the pieces of line in it with a cross at each.",
@@ -678,7 +686,10 @@ TIPS.update({
                "the cut planes), in Slices as the mesh cells' boundaries where the slice "
                "crosses them. An FMESH with TR = n is placed by the deck's TRn. The "
                "read-out names each in its colour and warns of a mesh partly outside the "
-               "geometry (in no cell, or where its particle has zero importance).",
+               "geometry (in no cell, or where its particle has zero importance): at once "
+               "from points spread through it (≈), then exactly (to 0.01 % of its volume, "
+               "worked out in the background, box by box); the status bar says when the "
+               "exact share turns a warning on or off.",
     "bc-on": "Draw the deck's boundary conditions: mirror (*) surfaces tinted blue with "
              "the model mirrored beyond them, faint (what a particle sees there); periodic "
              "pairs violet with the model repeated one period beyond each, joined by a "
@@ -688,9 +699,10 @@ TIPS.update({
                    "away and made again from the editor's text and the files next to it.",
     "chk-lines": "How many lines to trace through the geometry (random directions and "
                  "places): more find smaller problems and estimate their size better.",
-    "chk-go": "Check the deck as it is in the editor (it runs in the background; the "
-              "check stops on its own after two minutes with what it found).",
-    "chk-stop": "Stop the check; what was found by then is shown.",
+    "chk-go": "Check the deck as it is in the editor: the lines (they stop on their own "
+              "after two minutes with what they found) and, in the background meanwhile, "
+              "the full check (after ten minutes at most).",
+    "chk-stop": "Stop both checks; what the lines found by then is shown.",
     "bc-show": "List only surfaces bounding the problem (used by a zero-importance cell, or "
                "with a boundary already), or every surface.",
     "bc-none": "Back to an ordinary surface: particles crossing into the outside are killed.",
@@ -1390,10 +1402,13 @@ COLUMNS = {
                    "comment": "The surface's $ comment."},
     "chk-table": {"title": "What is wrong: cells that overlap, or a place in no cell, "
                            "and in which universe (inside a fill).",
-                  "volume": "Its volume, estimated from the length of line inside it.",
+                  "volume": "Its volume: estimated from the length of line inside it, "
+                            "then the full check's (within about 1 %).",
                   "thin": "The shortest piece of line found inside it: about how thin "
-                          "it is.",
-                  "lines": "How many lines crossed it.",
+                          "it is (found by the full check only: the smallest side of the "
+                          "box around what it found).",
+                  "by": "Which check found it: the lines (how many crossed it), the full "
+                        "check only (the lines missed it), or both.",
                   "where": "A point inside it (the middle of the longest piece)."},
     "hl-table": {"sw": "Its colour in the plotter.",
                  "text": "The region: a macrobody (RPP −5 5 −5 5 0 20, SPH 0 0 10 3 …) or a "
