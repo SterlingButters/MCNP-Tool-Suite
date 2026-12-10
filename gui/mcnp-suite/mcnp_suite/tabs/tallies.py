@@ -171,6 +171,8 @@ def panel():
                  "color": MISSING},
                 {"if": {"filter_query": '{units} contains "⚠"', "column_id": "units"},
                  "color": WARN},
+                {"if": {"filter_query": '{on} contains "⚠"', "column_id": "on"},
+                 "color": WARN},
                 {"if": {"filter_query": '{in_deck} = "no"'}, "color": "var(--muted)",
                  "fontStyle": "italic"},
                 {"if": {"column_id": "units"}, "fontWeight": 500}]),
@@ -308,10 +310,32 @@ def draw(_view, _lib, key, _refresh, cell, ttype, text, preview, picked, rs_mode
 
 def _table(model, text, key) -> list:
     """The table shows the deck: a row per tally (kept-out ones too); ticked = in the deck.
-    Hover help only on Tally and Units (dropdown cells stay clear for their menus)."""
+    Hover help only on Tally and Units (dropdown cells stay clear for their menus); an
+    FMESH reaching beyond the geometry is marked ⚠ in On, with how much on hover."""
     model = _with_tr(model, text)
-    return tallyrows.memo(("tallies", tallyrows.model_key(model), drawn.digest(key),
-                           library.generation()), lambda: _table_rows(model, key))
+    out = tallyrows.memo(("tallies", tallyrows.model_key(model), drawn.digest(key),
+                          library.generation()), lambda: _table_rows(model, key))
+    return _mesh_warnings(out, text)
+
+
+def _mesh_warnings(out, text) -> list:
+    """The table with each FMESH that reaches beyond the geometry marked (geometry.grids;
+    the memoized rows are left as they are)."""
+    rows, ticked, tips, *rest = out
+    if not any(str(r.get("tally", "")).upper().startswith("FMESH") for r in rows):
+        return out
+    from ..geometry import grids
+    warn = {g.name.upper(): g.warning for g in grids.from_deck(text or "")
+            if g.kind == "fmesh" and g.warning}
+    if not warn:
+        return out
+    rows, tips = [dict(r) for r in rows], [dict(t) for t in tips]
+    for r, t in zip(rows, tips):
+        w = warn.get(str(r.get("tally", "")).upper())
+        if w:
+            r["on"] = f"⚠ {r.get('on', '')}"
+            t["on"] = {"value": f"⚠ {w}", "type": "text"}
+    return [rows, ticked, tips, *rest]
 
 
 def _table_rows(model, key) -> list:

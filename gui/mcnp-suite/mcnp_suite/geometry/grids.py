@@ -1,16 +1,29 @@
 """Mesh grids drawn over the geometry: the deck's FMESH tallies, its MESH card (the
 weight-window generator's superimposed mesh) and the weight-window file the deck reads.
 
-A grid is rectangular (``xyz``: edges along x, y, z) or cylindrical (``cyl``: edges in
-r, in height along the axis from the origin, and in θ in revolutions from VEC), the way
-FMESH, MESH and the WWINP file define them (manual §5.11.8, §5.12.4, Appendix A).
+A grid is rectangular (``xyz``: edges along x, y, z), cylindrical (``cyl``: r, height along
+the axis from the origin, θ in revolutions from VEC) or spherical (``sph``: r, the polar
+angle φ from the axis and θ, in revolutions) the way FMESH (xyz, cyl), the MESH card (all
+three) and the WWINP file (all three) define them (manual §5.11.2, §5.12, Appendix A). The
+MESH card's angles may be in revolutions, radians or degrees (told apart by the last
+entry: 0.5 / 1, π / 2π, 180 / 360, Detail 5).
+
+An FMESH with ``TR = n`` is given in TRn's auxiliary system, as a surface with TRn is
+(§5.11.2 Detail 8): its grid is built there and carried into the main system by the deck's
+TRn exactly as the geometry's surfaces are (``mcnpcsg``), so the two agree.
+
+``outside``: how much of a grid's volume lies beyond the geometry — in no cell of the real
+world, or in a cell of zero importance for its particle — from points spread evenly
+through its volume, classified as the geometry check classifies (a mesh tallying there
+spends memory and time on bins no particle reaches).
 
 In 3-D a grid is drawn as lines on its outer faces (so it reads as a cage, not a fog of
 lines), clipped by the plotter's cut planes; in a 2-D slice as the boundaries between its
-cells where the slice crosses it (any slice orientation, either geometry).
+cells where the slice crosses it (any slice orientation, any geometry).
 
-    from_deck(text) -> [Grid]              FMESH cards, then the MESH card
-    from_ww(path) -> Grid | None           a WWINP / WWOUT file (rectangular, cylindrical)
+    from_deck(text) -> [Grid]              FMESH cards, then the MESH card (with warnings)
+    from_ww(path) -> Grid | None           a WWINP / WWOUT file
+    outside(model, grid) -> fraction       of its volume beyond the geometry
     lines(grid) -> (points (N, 3), segments (M, 2))
     clip(points, segments, planes) -> (points, segments)   kept where n·x ≤ d of each
     index(grid, P (…, 3)) -> (…) int       the grid cell of each point, -1 outside
@@ -24,7 +37,13 @@ from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
+import hashlib
+from collections import OrderedDict
+
 COLORS = {"mesh": (239, 82, 181), "ww": (255, 209, 102)}
+WARN_OUTSIDE = 0.005                       # warn above this fraction beyond the geometry
+SAMPLES = 40_000                           # points spread through a grid for ``outside``
+_CACHE: "OrderedDict[str, list]" = OrderedDict()
 FMESH_COLORS = [(53, 221, 235), (155, 227, 122), (163, 160, 255), (255, 138, 91)]
 ARC = 72                                   # segments per revolution of a circle
 
@@ -33,13 +52,16 @@ ARC = 72                                   # segments per revolution of a circle
 class Grid:
     name: str                              # "FMESH14:n", "MESH (WWG)", "windows.ww"
     kind: str                              # fmesh | mesh | ww (its colour)
-    geometry: str                          # xyz | cyl
+    geometry: str                          # xyz | cyl | sph
     edges: Tuple[np.ndarray, np.ndarray, np.ndarray]
     origin: np.ndarray = field(default_factory=lambda: np.zeros(3))
     axis: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, 1.0]))
     vector: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0]))
     note: str = ""
     rgb: Optional[Tuple[int, int, int]] = None
+    tr: Optional[Tuple[np.ndarray, np.ndarray]] = None   # (A, b): r_aux = A r_main + b
+    particle: str = "n"
+    beyond: Optional[float] = None         # fraction of its volume beyond the geometry
 
     @property
     def shape(self) -> Tuple[int, int, int]:
@@ -49,9 +71,28 @@ class Grid:
     def color(self) -> Tuple[int, int, int]:
         return self.rgb or COLORS.get(self.kind, FMESH_COLORS[0])
 
+    @property
+    def warning(self) -> str:
+        """What is wrong with it, for the read-outs ("" when nothing)."""
+        if self.beyond is not None and self.beyond > WARN_OUTSIDE:
+            return (f"{100 * self.beyond:.3g} % of its volume is outside the geometry (in "
+                    f"no cell, or where {self.particle} has zero importance)")
+        return ""
+
+    @property
+    def short_warning(self) -> str:
+        if self.beyond is not None and self.beyond > WARN_OUTSIDE:
+            return f"⚠ {100 * self.beyond:.3g} % outside the geometry"
+        return ""
+
+    def label(self) -> str:
+        """A short name: FMESH54:n 6×8×12 (cyl)."""
+        i, j, k = self.shape
+        return f"{self.name} {i}×{j}×{k} ({self.geometry})"
+
     def describe(self) -> str:
         i, j, k = self.shape
-        what = "r × z × θ" if self.geometry == "cyl" else "x × y × z"
+        what = {"cyl": "r × z × θ", "sph": "r × φ × θ"}.get(self.geometry, "x × y × z")
         return f"{self.name}: {i} × {j} × {k} ({what})" + (f" · {self.note}" if self.note else "")
 
     def frame(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -85,48 +126,109 @@ def _edges(start: float, bounds: Sequence[float], ints: Sequence[float]) -> np.n
     return np.array(e, float)
 
 
-def _from_keywords(name: str, kind: str, kw: dict, cyl_words=("CYL", "RZT")) -> Optional[Grid]:
+def _revolutions(values: List[float], half: bool) -> List[float]:
+    """Angles in revolutions, from revolutions, radians or degrees as the last entry
+    tells (MESH card, Detail 5: 0.5 / π / 180 for φ, 1 / 2π / 360 for θ)."""
+    if not values:
+        return values
+    last, full = values[-1], (0.5 if half else 1.0)
+    for unit in (full, math.pi * 2 * full, 360.0 * full):
+        if abs(last - unit) < 1e-3 * unit:
+            return [v * full / unit for v in values]
+    return values if last <= full + 1e-9 else [v * full / (360.0 * full) for v in values]
+
+
+def _from_keywords(name: str, kind: str, kw: dict, model=None, units: bool = False) \
+        -> Optional[Grid]:
+    """A grid from FMESH / MESH keywords; ``units``: angles may be radians or degrees (the
+    MESH card; FMESH's are revolutions)."""
     geom = str((kw.get("GEOM") or ["xyz"])[0]).strip().upper()
     o = np.array((_floats(kw.get("ORIGIN")) + [0.0, 0.0, 0.0])[:3], float)
-    notes = []
-    if kw.get("TR"):
-        notes.append("its TR is not applied")
-    if geom in cyl_words:
-        axs = np.array((_floats(kw.get("AXS")) or [0.0, 0.0, 1.0])[:3], float)
-        vec = np.array((_floats(kw.get("VEC")) or [1.0, 0.0, 0.0])[:3], float)
+    axs = np.array((_floats(kw.get("AXS")) or [0.0, 0.0, 1.0])[:3], float)
+    vec = np.array((_floats(kw.get("VEC")) or [1.0, 0.0, 0.0])[:3], float)
+    if geom in ("CYL", "RZT", "SPH", "RPT"):
+        sph = geom in ("SPH", "RPT")
+        j = _floats(kw.get("JMESH"))
+        k = _floats(kw.get("KMESH")) or [1.0]
+        if units:
+            k = _revolutions(k, False)
+            j = _revolutions(j, True) if sph else j
         r = _edges(0.0, _floats(kw.get("IMESH")), _floats(kw.get("IINTS")))
-        z = _edges(0.0, _floats(kw.get("JMESH")), _floats(kw.get("JINTS")))
-        t = _edges(0.0, _floats(kw.get("KMESH")) or [1.0], _floats(kw.get("KINTS")))
-        if r.size < 2 or z.size < 2:
+        jj = _edges(0.0, j or ([0.5] if sph else []), _floats(kw.get("JINTS")))
+        t = _edges(0.0, k, _floats(kw.get("KINTS")))
+        if r.size < 2 or jj.size < 2:
             return None
-        return Grid(name, kind, "cyl", (r, z, t), o, axs, vec, "; ".join(notes))
-    if geom not in ("XYZ", "REC"):
-        return None                        # (spherical: not drawn)
-    e = tuple(_edges(o[a], _floats(kw.get(f"{c}MESH")), _floats(kw.get(f"{c}INTS")))
-              for a, c in enumerate("IJK"))
-    if any(x.size < 2 for x in e):
+        g = Grid(name, kind, "sph" if sph else "cyl", (r, jj, t), o, axs, vec)
+    elif geom in ("XYZ", "REC"):
+        e = tuple(_edges(o[a], _floats(kw.get(f"{c}MESH")), _floats(kw.get(f"{c}INTS")))
+                  for a, c in enumerate("IJK"))
+        if any(x.size < 2 for x in e):
+            return None
+        g = Grid(name, kind, "xyz", e, o)                            # type: ignore[arg-type]
+    else:
         return None
-    return Grid(name, kind, "xyz", e, o, note="; ".join(notes))     # type: ignore[arg-type]
+    n = _floats(kw.get("TR"))
+    if n:
+        n = int(n[0])
+        try:
+            if model is None:
+                raise ValueError("the deck's geometry can't be read")
+            T = model.transform(n)
+            g.tr = (np.asarray(T.A, float), np.asarray(T.b, float))
+            g.note = f"TR{n}"
+        except Exception as e:                       # noqa: BLE001 - said in the read-out
+            g.note = f"TR{n} not applied: {e}"
+    return g
 
 
-def from_deck(text: str) -> List[Grid]:
-    """The deck's FMESH tallies and its MESH card, as grids (cards that can't be read, or
-    spherical meshes, are left out)."""
+def _model(text: str):
+    """The deck's geometry (mcnpcsg), or None when it can't be read."""
+    try:
+        from ..siblings import ensure_path
+        ensure_path()
+        from mcnpcsg import MCNPModel
+        return MCNPModel.from_string((text or "") + "\n")
+    except Exception:                                # noqa: BLE001 - no geometry: no checks
+        return None
+
+
+def from_deck(text: str, check: bool = True) -> List[Grid]:
+    """The deck's FMESH tallies and its MESH card, as grids (cards that can't be read are
+    left out); with ``check``, each one's part beyond the geometry (``outside``). Cached
+    per deck text."""
+    key = hashlib.sha1(f"{check}\0{text}".encode()).hexdigest()
+    if key in _CACHE:
+        _CACHE.move_to_end(key)
+        return _CACHE[key]
     from ..deck import cardio
     from ..deck.model import fmesh_keywords
+    model = _model(text)
     out: List[Grid] = []
     for head, card in cardio.data_cards(text or "").items():
         if head.upper().startswith("FMESH"):
-            g = _from_keywords(head, "fmesh", fmesh_keywords(list(card.tokens)))
+            name, _, part = head.partition(":")
+            name = name.upper() + (f":{part.lower()}" if part else "")       # as F cards read
+            g = _from_keywords(name, "fmesh", fmesh_keywords(list(card.tokens)), model)
             if g is not None:
                 g.rgb = FMESH_COLORS[len(out) % len(FMESH_COLORS)]
+                g.particle = (head.split(":", 1)[1] if ":" in head else "n").lower()[:1]
                 out.append(g)
     kw, _ = cardio.read_keywords(cardio.get(text or "", "MESH"))
     if kw:
         g = _from_keywords("MESH (WWG)", "mesh",
-                           {k.upper(): str(v).split() for k, v in kw.items()})
+                           {k.upper(): str(v).split() for k, v in kw.items()}, model,
+                           units=True)
         if g is not None:
             out.append(g)
+    if check and model is not None:
+        for g in out:
+            try:
+                g.beyond = outside(model, g)
+            except Exception:                        # noqa: BLE001 - no warning then
+                g.beyond = None
+    _CACHE[key] = out
+    while len(_CACHE) > 8:
+        _CACHE.popitem(last=False)
     return out
 
 
@@ -145,13 +247,78 @@ def from_ww(path: Optional[str]) -> Optional[Grid]:
         m = wwio.read(path)
     except Exception:                       # noqa: BLE001 - not a grid to draw
         return None
-    if m.geometry not in ("xyz", "cyl"):
+    if m.geometry not in ("xyz", "cyl", "sph"):
         return None
     e = tuple(np.asarray(x, float) for x in m.edges)
-    if m.geometry == "cyl":                 # (wwio: radii, heights, θ in revolutions)
-        return Grid(os.path.basename(path), "ww", "cyl", e, np.asarray(m.origin, float),
+    if m.geometry != "xyz":                 # (wwio: r, then z or φ, then θ; revolutions)
+        return Grid(os.path.basename(path), "ww", m.geometry, e, np.asarray(m.origin, float),
                     np.asarray(m.axis, float), np.asarray(m.vector, float))
     return Grid(os.path.basename(path), "ww", "xyz", e)              # type: ignore[arg-type]
+
+
+def _to_main(g: Grid, P: np.ndarray) -> np.ndarray:
+    """Points in the grid's own (auxiliary) system, in the main system."""
+    if g.tr is None:
+        return P
+    A, b = g.tr
+    return (np.asarray(P, float) - b) @ A
+
+
+def _to_aux(g: Grid, P: np.ndarray) -> np.ndarray:
+    if g.tr is None:
+        return np.asarray(P, float)
+    A, b = g.tr
+    return np.asarray(P, float) @ A.T + b
+
+
+def _sph_at(g: Grid, frame, r, ph, th):
+    a, e1, e2 = frame
+    ph, th = 2 * math.pi * ph, 2 * math.pi * th
+    return g.origin + r * (math.cos(ph) * a + math.sin(ph) * (math.cos(th) * e1
+                                                                + math.sin(th) * e2))
+
+
+def sample(g: Grid, n: int = SAMPLES, seed: int = 0) -> np.ndarray:
+    """``n`` points spread evenly through the grid's volume, in the main system."""
+    rng = np.random.default_rng(seed)
+    u = rng.random((n, 3))
+    if g.geometry == "xyz":
+        lo = np.array([e[0] for e in g.edges])
+        hi = np.array([e[-1] for e in g.edges])
+        P = lo + u * (hi - lo)
+    else:
+        a, e1, e2 = g.frame()
+        r, j, t = g.edges
+        th = 2 * math.pi * (t[0] + u[:, 2] * (t[-1] - t[0]))
+        if g.geometry == "cyl":
+            rr = np.sqrt(r[0] ** 2 + u[:, 0] * (r[-1] ** 2 - r[0] ** 2))
+            hh = j[0] + u[:, 1] * (j[-1] - j[0])
+            P = g.origin + hh[:, None] * a + rr[:, None] * (
+                np.cos(th)[:, None] * e1 + np.sin(th)[:, None] * e2)
+        else:
+            rr = np.cbrt(r[0] ** 3 + u[:, 0] * (r[-1] ** 3 - r[0] ** 3))
+            c0, c1 = math.cos(2 * math.pi * j[0]), math.cos(2 * math.pi * j[-1])
+            cp = c0 + u[:, 1] * (c1 - c0)
+            sp = np.sqrt(np.clip(1 - cp ** 2, 0, None))
+            P = g.origin + rr[:, None] * (cp[:, None] * a + sp[:, None] * (
+                np.cos(th)[:, None] * e1 + np.sin(th)[:, None] * e2))
+    return _to_main(g, P)
+
+
+def outside(model, g: Grid, n: int = SAMPLES) -> float:
+    """The fraction of the grid's volume beyond the geometry: points in no cell of the
+    real world, or in a cell of zero importance for the grid's particle."""
+    from mcnpcsg.evaluate import WHY_GAP, Classifier
+    P = sample(g, n)
+    clf = Classifier(model)
+    leaf, _, _ = clf.run(P[:, 0], P[:, 1], P[:, 2])
+    out = (clf.why == WHY_GAP) & (clf.where == 0)
+    dead = {cid for cid, c in model.cells.items()
+            if (c.importance.get(g.particle) == 0 if g.particle in c.importance
+                else c.dead)}
+    if dead:
+        out |= np.isin(leaf, list(dead))
+    return float(out.mean())
 
 
 # ================================================================================ 3-D
@@ -180,6 +347,39 @@ def lines(g: Grid) -> Tuple[np.ndarray, np.ndarray]:
                 seg((xx, yy, z[0]), (xx, yy, z[-1]))
             for zz in z:
                 seg((xx, y[0], zz), (xx, y[-1], zz))
+    elif g.geometry == "sph":
+        fr = g.frame()
+        r, ph, t = g.edges
+        full = t[-1] - t[0] >= 1.0 - 1e-9
+        ts = list(t[:-1] if full else t)
+
+        def path(f, n):                     # a polyline of n pieces along f(s), s in 0…1
+            pts = [f(s) for s in np.linspace(0.0, 1.0, n + 1)]
+            for p0, p1 in zip(pts[:-1], pts[1:]):
+                seg(p0, p1)
+
+        R = r[-1]
+        span_t = max(8, int(math.ceil(ARC * (t[-1] - t[0]))))
+        span_p = max(8, int(math.ceil(ARC * (ph[-1] - ph[0]))))
+        for pp in ph:                       # latitude circles on the outer sphere
+            if 1e-9 < pp < 0.5 - 1e-9:
+                path(lambda s, pp=pp: _sph_at(g, fr, R, pp, t[0] + s * (t[-1] - t[0])), span_t)
+        for tt in ts:                       # meridians on the outer sphere
+            path(lambda s, tt=tt: _sph_at(g, fr, R, ph[0] + s * (ph[-1] - ph[0]), tt), span_p)
+        for pp in (ph[0], ph[-1]):          # cones where φ stops short of the poles
+            if 1e-9 < pp < 0.5 - 1e-9:
+                for tt in ts:
+                    seg(_sph_at(g, fr, r[0], pp, tt), _sph_at(g, fr, R, pp, tt))
+                for rr in r[1:-1]:
+                    path(lambda s, rr=rr, pp=pp: _sph_at(g, fr, rr, pp,
+                                                         t[0] + s * (t[-1] - t[0])), span_t)
+        if not full:                        # the half-planes where θ stops
+            for tt in (t[0], t[-1]):
+                for pp in ph:
+                    seg(_sph_at(g, fr, r[0], pp, tt), _sph_at(g, fr, R, pp, tt))
+                for rr in r[1:-1]:
+                    path(lambda s, rr=rr, tt=tt: _sph_at(g, fr, rr, ph[0] + s * (ph[-1] - ph[0]),
+                                                         tt), span_p)
     else:
         a, e1, e2 = g.frame()
         r, h, t = g.edges
@@ -210,7 +410,7 @@ def lines(g: Grid) -> Tuple[np.ndarray, np.ndarray]:
                     seg(at(rr, h[0], tt), at(rr, h[-1], tt))
                 for hh in h[1:-1]:
                     seg(at(r[0], hh, tt), at(r[-1], hh, tt))
-    pts = np.array(P, float).reshape(-1, 3)
+    pts = _to_main(g, np.array(P, float).reshape(-1, 3))
     return pts, np.arange(len(pts)).reshape(-1, 2)
 
 
@@ -237,9 +437,18 @@ def clip(P: np.ndarray, S: np.ndarray, planes=None) -> Tuple[np.ndarray, np.ndar
 # ================================================================================ 2-D
 def index(g: Grid, P: np.ndarray) -> np.ndarray:
     """The grid cell of each point (one number per cell), -1 outside the grid."""
-    P = np.asarray(P, float)
+    P = _to_aux(g, P)
     if g.geometry == "xyz":
         c = [P[..., k] for k in range(3)]
+    elif g.geometry == "sph":
+        a, e1, e2 = g.frame()
+        q = P - g.origin
+        rr = np.linalg.norm(q, axis=-1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cp = np.where(rr > 0, (q @ a) / rr, 1.0)
+        ph = np.arccos(np.clip(cp, -1, 1)) / (2 * math.pi)
+        tt = np.mod(np.arctan2(q @ e2, q @ e1) / (2 * math.pi), 1.0)
+        c = [rr, ph, tt]
     else:
         a, e1, e2 = g.frame()
         q = P - g.origin

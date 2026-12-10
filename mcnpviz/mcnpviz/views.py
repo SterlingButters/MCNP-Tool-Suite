@@ -80,14 +80,14 @@ class BaseView:
         self.geo = None
 
     # geometry overlay ---------------------------------------------------------------
-    def _overlay(self, deck, lo, hi, resolution):
+    def _overlay(self, deck, lo, hi, resolution, model=None):
         """Reference geometry: an input deck (CSG) or a UM HDF5 file (its pseudo-cells)."""
         if _is_um_file(deck):
             from .csgview import UMGeometry
             self.geo = UMGeometry(deck)
             self.notes += [f"geometry (UM): {x}" for x in self.geo.um.notes]
             return
-        model = _load_deck(deck)
+        model = model if model is not None else _load_deck(deck)
         if model is None:
             return
         from .csgview import CSGGeometry
@@ -450,12 +450,15 @@ class FmeshView(VolumeView):
         self._cells: Dict[int, StructuredCells] = {}
         self._setup: Dict[int, dict] = {}
         self.max_facet_deg = max_facet_deg
+        model = None if deck is None or _is_um_file(deck) else _load_deck(deck)
+        if model is not None:
+            self._deck_transforms(model)
         boxes = []
         for tid in self.tallies:
             c = self.cells(tid)
             boxes.append((c.lo, c.hi))
         lo, hi = _union_bounds(boxes)
-        self._overlay(deck, lo, hi, geometry_resolution)
+        self._overlay(deck, lo, hi, geometry_resolution, model)
         self.scene = Scene(lo, hi)
         self.layers = [LayerSpec("vol", "polys", value_property()),
                        LayerSpec("edges", "lines", line_property(1.0, opacity=0.35))] \
@@ -465,6 +468,32 @@ class FmeshView(VolumeView):
         for t in self.tallies.values():
             for note in t.notes:
                 self.notes.append(f"FMESH {t.id}: {note}")
+
+    def _deck_transforms(self, model) -> None:
+        """An FMESH with TR = n on its card is placed by the deck's TRn (as a surface with
+        TRn is, ``mcnpcsg``): the meshtal file carries no transformation, and the
+        runtape's is read from a layout the manual leaves unclear (h5io), so the deck's
+        card wins; a disagreement is noted."""
+        from .csg import MCNPParseError
+        for tid, n in model.fmesh_transforms().items():
+            t = self.tallies.get(tid)
+            if t is None:
+                continue
+            try:
+                T = model.transform(n)
+            except MCNPParseError as e:
+                t.notes.append(f"TR{n} can't be applied: {e}")
+                continue
+            R, O = np.asarray(T.A, float), -np.asarray(T.A, float).T @ np.asarray(T.b, float)
+            old = t.transform
+            if old is not None and not (np.allclose(old[0], R, atol=1e-6)
+                                        and np.allclose(old[1], O, atol=1e-6)):
+                t.notes.append(f"placed by the deck's TR{n}; the runtape's transformation "
+                               "matrix reads differently")
+            t.notes = [x for x in t.notes if not x.startswith("TR applied from")]
+            if old is None:
+                t.notes.append(f"placed by the deck's TR{n}")
+            t.transform = (R, O)
 
     def cells(self, tid) -> StructuredCells:
         if tid not in self._cells:

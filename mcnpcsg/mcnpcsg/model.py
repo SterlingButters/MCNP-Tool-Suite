@@ -216,7 +216,26 @@ class MCNPModel:
         self.material_names: Dict[int, str] = {}     # see _material_names
         self.universes: "OrderedDict[int, List[Cell]]" = OrderedDict()
         self.warnings: List[str] = []
+        self.data_cards: List[Tuple[int, str]] = []  # (line, card) of the data block
         self._tr_errors: Dict[int, str] = {}
+
+    def transform(self, n: int) -> "Transform":
+        """TRn (or *TRn) as a Transform; MCNPParseError when the deck has none or it
+        can't be read."""
+        if n in self.transforms:
+            return self.transforms[n]
+        raise MCNPParseError(self._tr_errors.get(n) or f"TR{n} is not in the deck")
+
+    def fmesh_transforms(self) -> Dict[int, int]:
+        """{FMESH tally number: n} for the FMESH cards with ``TR = n`` (§5.11.2, Detail 8:
+        the mesh is given in TRn's auxiliary system, as a surface with TRn is)."""
+        out: Dict[int, int] = {}
+        for _no, card in self.data_cards:
+            mh = re.match(r"(?i)\s*fmesh(\d+)(?::\S+)?\s", card + " ")
+            mt = re.search(r"(?i)(?:^|\s)tr\s*=?\s*(\d+)\b", card[mh.end():]) if mh else None
+            if mt:
+                out[int(mh.group(1))] = int(mt.group(1))
+        return out
 
     def material_label(self, mat: int, unnamed: str = "m{}") -> str:
         """The material's name (``material_names``), else ``unnamed`` with its number."""
@@ -246,6 +265,7 @@ class MCNPModel:
         title, cell_lines, surf_lines, data_lines = split_input(text)
         m.title = title.strip()
         data_cards = _cards(data_lines)
+        m.data_cards = list(data_cards)
         m._parse_data(data_cards)
         m.material_names = _material_names(data_lines)
         for no, card in _cards(surf_lines):

@@ -1,5 +1,6 @@
 """Geometry › Overlaps and gaps: a deck with a thin overlap checked, the problem listed
 and drawn over the deck, and picking it cuts the view through it."""
+import re
 import time
 
 BAD = """overlap
@@ -106,6 +107,12 @@ def test_grids_drawn_over_the_deck(app):
     assert state and state["mesh"]["lines"], state
     text = app.page.locator("#grid-overlay").inner_text()
     assert "6 × 6 × 3 (x × y × z)" in text and "MESH (WWG): 4 × 4 × 6 (r × z × θ)" in text
+    # the FMESH box takes in the shell of nothing between r = 5 and 6: warned of
+    assert re.search(r"FMESH4:n: 6 × 6 × 3 \(x × y × z\) · ⚠ [0-9.]+ % outside the geometry",
+                     text), text
     app.page.locator("#grid-on label").click()               # (off again for the next tests)
     app.wait_idle()
+    app.tab("Tallies")                                       # and in the Tallies table
+    row = next(r for r in app.prop("tally-table", "data") if r["tally"].upper() == "FMESH4:N")
+    assert row["on"].startswith("⚠"), row
     assert not app.errors

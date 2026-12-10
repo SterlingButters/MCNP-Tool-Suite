@@ -98,3 +98,22 @@ def test_ww_writer_groups_equal_widths(tmp_path):
     np.testing.assert_allclose(back.particles[1].bounds, mesh.particles[1].bounds, rtol=1e-6)
     head = open(tmp_path / "w").read().splitlines()
     assert head[3].split()[:3] == ["3.00000E+00", "1.00000E+00", "1.00000E+00"]   # ncx ncy ncz
+
+
+def test_fmesh_placed_by_the_decks_tr(tmp_path):
+    """FMESH14 with TR=3 on its card: the results sit where TR3 puts the mesh (its aux x'
+    axis along main y, origin at (10, 20, 30)), not at the meshtal's own coordinates."""
+    from mcnpviz import views
+    testing.write_meshtal(tmp_path / "meshtal", [_spec()])
+    deck = tmp_path / "deck.i"
+    deck.write_text("t\n1 0 -1 imp:n=1\n2 0 1 imp:n=0\n\n1 so 100\n\n"
+                    "tr3 10 20 30  0 1 0  -1 0 0  0 0 1\n"
+                    "fmesh14:p geom=xyz origin=-3 0 -2 imesh=3 jmesh=10 kmesh=6 tr=3\n"
+                    "nps 1\n")
+    v = views.FmeshView(str(tmp_path / "meshtal"), deck=str(deck))
+    c = v.cells(14)
+    # the aux box x' −3…3, y' 0…10, z' −2…6 → main x = 10 − y', y = 20 + x', z = 30 + z'
+    np.testing.assert_allclose(c.lo, [0, 17, 28], atol=1e-9)
+    np.testing.assert_allclose(c.hi, [10, 23, 36], atol=1e-9)
+    assert c.locate([5.0, 20.5, 30.5]) is not None and c.locate([0.0, 0.0, 0.0]) is None
+    assert any("placed by the deck's TR3" in n for n in v.notes)

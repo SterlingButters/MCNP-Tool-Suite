@@ -47,3 +47,51 @@ def test_cylindrical_index():
     g = G.from_deck(DECK)[1]                                 # r 0 2 4, z −5…5, θ quarters
     i = G.index(g, np.array([[1.0, 0.1, 0.0], [-1.0, 0.1, 0.0], [3.0, 0.0, 4.9], [5, 0, 0]]))
     assert i[0] != i[1] and i[2] >= 0 and i[3] == -1
+
+
+TR_DECK = """tr
+1 0 -1 imp:n=1
+2 0 1 imp:n=0
+
+1 so 50
+
+tr3 10 20 30  0 1 0  -1 0 0  0 0 1
+fmesh4:n geom=xyz origin=-3 0 -2 imesh=3 iints=3 jmesh=10 jints=2 kmesh=6 kints=4 tr=3
+fmesh14:n geom=cyl origin=0 0 -60 imesh=20 jmesh=120 kmesh=1 kints=4
+mesh geom=sph origin=0 0 0 imesh=10 30 jmesh=90 180 kmesh=180 360 kints=2 2
+nps 1
+"""
+
+
+def test_an_fmesh_with_tr_is_where_the_decks_tr_puts_it():
+    """FMESH4 is given in TR3's system (x' along main y, origin (10, 20, 30)): its box
+    x' −3…3, y' 0…10, z' −2…6 is main x 0…10, y 17…23, z 28…36 — the geometry's own
+    transform (mcnpcsg), so mesh and surfaces agree."""
+    g = G.from_deck(TR_DECK, check=False)[0]
+    assert g.tr is not None and g.note == "TR3"
+    P, S = G.lines(g)
+    assert np.allclose(P.min(0), [0, 17, 28]) and np.allclose(P.max(0), [10, 23, 36])
+    i = G.index(g, np.array([[5.0, 20.5, 30.5], [0.5, 0.5, 0.5]]))
+    assert i[0] >= 0 and i[1] == -1
+    bad = G.from_deck(TR_DECK.replace("tr=3", "tr=9"), check=False)[0]
+    assert bad.tr is None and bad.note.startswith("TR9 not applied")
+
+
+def test_a_spherical_mesh_in_degrees():
+    """The MESH card's spherical mesh, angles in degrees (read as revolutions)."""
+    g = G.from_deck(TR_DECK, check=False)[2]
+    assert g.geometry == "sph" and np.allclose(g.edges[1], [0, 0.25, 0.5])
+    assert np.allclose(g.edges[2], [0, 0.25, 0.5, 0.75, 1.0])
+    P, S = G.lines(g)
+    assert np.allclose(np.linalg.norm(P, axis=1).max(), 30)
+    i = G.index(g, np.array([[0, 0, 5.0], [0, 0, -5.0], [20, 0, 1], [40, 0, 0]]))
+    assert i[0] != i[1] and i[2] >= 0 and i[3] == -1
+
+
+def test_a_mesh_beyond_the_geometry_is_warned_about():
+    """FMESH14 (r 20, 120 tall, from z = −60) sits inside the sphere of r 50 only in
+    part; the MESH sphere (r 30) wholly; FMESH4 wholly."""
+    f4, f14, mesh = G.from_deck(TR_DECK)
+    assert f4.beyond == 0 and not f4.warning and mesh.beyond == 0
+    # the cylinder's part beyond r = 50 (|z| > sqrt(50² − r²)): 20.09 % of it, exactly
+    assert abs(f14.beyond - 0.2009) < 0.01 and "outside the geometry" in f14.warning

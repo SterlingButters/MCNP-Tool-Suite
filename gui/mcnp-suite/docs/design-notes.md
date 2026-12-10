@@ -1094,6 +1094,32 @@ The corrector is *not* an MCNP solve: MCNP runs once per step and is the answer.
   the module's API (`decay.atoms_from`, `decay.write_source`, `axial.set_swaps` — hand
   swaps are still honoured —, `reactor.remove_tallies`, `rssa.track_size`).
 
+## Grids: TR, spherical meshes, outside-the-geometry warning (2026-12-09)
+
+User: "We need TR-applied FMESHs to be accurately represented. We *should* issue a warning
+if FMESH extents go beyond the geometry definition." (Also: "I don't think there are
+spherical meshes in MCNP" — FMESH has none (XYZ / RZT only, §5.11.2), but the
+weight-window generator's MESH card has GEOM = RPT / SPH (§5.12) and WWINP files nwg = 3,
+so the grids draw them.)
+
+- **TR**: the grid is built in its own (auxiliary) system and carried into the main
+  system by the deck's TRn as mcnpcsg builds it for surfaces (`MCNPModel.transform(n)`:
+  r_aux = A r + b; main = (p − b) A) — one transform for surfaces and mesh, so they agree
+  by construction. Point → cell index goes the other way. A missing / unreadable TRn: drawn
+  untransformed, said in the read-out. mcnpcsg keeps the data cards
+  (`MCNPModel.data_cards`) and reads FMESH TR numbers (`fmesh_transforms`).
+- **Outputs**: FmeshView places an FMESH result by the deck's TR card too (the meshtal file
+  carries no transformation; the runtape's transformation_matrix layout is unclear in the
+  manual) and notes when the runtape read differently.
+- **Angles**: the MESH card's φ / θ in revolutions, radians or degrees, told apart by the
+  last entry (Detail 5); FMESH's θ is revolutions.
+- **Outside the geometry**: 40 000 points spread evenly through the mesh volume (in its own
+  coordinates, then transformed), classified by mcnpcsg's Classifier; outside = no cell of
+  the real world, or a cell with zero importance for the mesh's particle. Warned above
+  0.5 %. Checked against an exact case: a cylinder r 20 × 120 in a sphere r 50 → 20.09 %
+  (estimate 20.27 %). Shown in the Grids read-out / slice legend and as ⚠ in the Tallies
+  table's On column (hover: how much). Cached per deck text.
+
 ## Feedback round: order by dragging, data for runs, stripes, gaps, regions, grids (2026-12-09)
 
 User asks, after the nuclear data libraries: (1) "the xsdir is *within* DATAPATH" — what

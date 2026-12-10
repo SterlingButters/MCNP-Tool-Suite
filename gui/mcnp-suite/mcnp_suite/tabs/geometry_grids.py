@@ -2,7 +2,8 @@
 generator's mesh) and the weight-window file the Variance Reduction tab names, drawn over
 the deck (``geometry.grids``) — in 3-D as lines on each mesh's outer faces, clipped by the
 cut planes; in Slices as the boundaries of the mesh cells the slice crosses. A read-out
-names each grid in its colour with its size."""
+names each grid in its colour with its size, and warns of one reaching beyond the geometry
+(the Tallies table warns of such an FMESH too)."""
 from __future__ import annotations
 
 import numpy as np
@@ -94,8 +95,15 @@ def readout(on, _edit, ww_path, show, render, text):
     gs = shown(on, text, ww_path, show)
     if render == "slice" and gs:
         return [], HIDE
-    rows = [html.Div([html.Span("▦ ", style={"color": "rgb(%d,%d,%d)" % g.color}),
-                      g.describe()]) for g in gs]
+    rows = []
+    for g in gs:
+        rows.append(html.Div([html.Span("▦ ", style={"color": "rgb(%d,%d,%d)" % g.color}),
+                              g.describe(),
+                              html.Span(f" · {g.short_warning}", className="grid-warn")
+                              if g.warning else None]))
+    if any(g.warning for g in gs):
+        rows.append(html.Div("outside the geometry: in no cell, or where the mesh's particle "
+                             "has zero importance", className="bc-note"))
     if "on" in (on or []) and show == "deck" and not gs:
         rows = [html.Div("No FMESH, MESH card or weight-window file to draw",
                          className="bc-note")]
@@ -123,7 +131,8 @@ def slice_traces(v, grids) -> list:
                 xaxis=f"x{ax}", yaxis=f"y{ax}",
                 colorscale=[[0, "rgba(0,0,0,0)"], [0.5, "rgba(0,0,0,0)"], [0.5, c], [1, c]]))
     for g in grids:                                   # named in the legend
-        out.append(dict(type="scatter", x=[None], y=[None], mode="lines", name=g.describe(),
+        name = g.label() + (f" {g.short_warning}" if g.warning else "")
+        out.append(dict(type="scatter", x=[None], y=[None], mode="lines", name=name,
                         line=dict(color="rgb(%d,%d,%d)" % g.color, width=2),
                         hoverinfo="skip", showlegend=True))
     return out

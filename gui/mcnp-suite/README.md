@@ -66,8 +66,14 @@ instead).
   tallies, its MESH card (the weight-window generator's mesh) and the weight-window file
   the Variance Reduction tab names, each in its colour — in 3-D as lines on the mesh's
   outer faces, cut by the cut planes; in Slices as the mesh cells' boundaries where the
-  slice crosses them (rectangular and cylindrical meshes; an FMESH's TR is not applied);
-  a read-out (in Slices, the legend) names each with its size. While something is drawn
+  slice crosses them (rectangular, cylindrical and — MESH card, .ww file — spherical
+  meshes; an FMESH with `TR = n` placed by the deck's TRn exactly as the surfaces are; the
+  MESH card's angles in revolutions, radians or degrees); a read-out (in Slices, the
+  legend) names each with its size and warns when part of a mesh lies outside the geometry
+  (in no cell, or where its particle has zero importance: estimated from 40 000 points
+  through its volume, classified as the geometry check does). The Tallies table marks
+  such an FMESH ⚠ too (hover for how much). FMESH results in Outputs are placed by the
+  deck's TR card as well. While something is drawn
   inside the deck — the source points, what Overlaps and gaps found, highlighted regions —
   the solids are see-through (Solids) or ghosted (Ray trace). **↻** draws the deck again from scratch: what
   was built for the last drawing (solids, the ray tracer's or the slices' reading of the

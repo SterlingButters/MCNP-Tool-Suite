@@ -656,7 +656,9 @@ TIPS.update({
                "weight-window generator's mesh) and the weight-window file the Variance "
                "Reduction tab names — in 3-D as lines on each mesh's outer faces (cut with "
                "the cut planes), in Slices as the mesh cells' boundaries where the slice "
-               "crosses them. The read-out under the view names each in its colour.",
+               "crosses them. An FMESH with TR = n is placed by the deck's TRn. The "
+               "read-out names each in its colour and warns of a mesh partly outside the "
+               "geometry (in no cell, or where its particle has zero importance).",
     "bc-on": "Draw the deck's boundary conditions: mirror (*) surfaces tinted blue with "
              "the model mirrored beyond them, faint (what a particle sees there); periodic "
              "pairs violet with the model repeated one period beyond each, joined by a "
