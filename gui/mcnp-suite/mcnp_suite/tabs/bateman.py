@@ -1228,16 +1228,22 @@ def _state_path(efile) -> str | None:
 
 @callback(Output("card-edit", "data", allow_duplicate=True),
           Output("bt-dep-state", "data"), Output("bt-dep-msg", "children"),
+          Output("files-open", "data", allow_duplicate=True),
           Input("bt-dep-start", "n_clicks"), Input("bt-dep-next", "n_clicks"),
           State("bt-dep-plan", "data"), State("bt-dep-state", "data"),
           State("bt-dep-mctal", "value"), State("editor", "value"),
           State("xsdir-key", "data"), State("editor-file", "data"), prevent_initial_call=True)
 def dep_step(_s, _n, p, st, mctal, text, xkey, efile):
     """Step 1's deck from the plan, or the next step's from the last run's MCTAL (a cooling
-    step needs none)."""
+    step needs none). For a deck with a history, each step's deck is committed as a
+    configuration of the revision checked out at step 1 (tabs.history) and written to the
+    deck's file; otherwise it goes into the editor."""
     import os
+    import time
     from ..nucdata import xsdir as xsd
     from ..source import depletion
+    from . import history
+    path_ = (efile or {}).get("path")
     try:
         if not xkey:
             raise ValueError("no xsdir: load one in the Data tab (Nuclear data libraries)")
@@ -1245,7 +1251,9 @@ def dep_step(_s, _n, p, st, mctal, text, xkey, efile):
         if ctx.triggered_id == "bt-dep-start":
             if not p:
                 raise ValueError("plan the steps first (Run tab › Depletion steps)")
+            hist = history.depletion_base(path_, text)
             new, state, notes = depletion.start(text or "", depletion.Plan.from_dict(p), X)
+            state.history = hist
             msg = "Step 1's deck written"
         else:
             if not st:
@@ -1263,8 +1271,17 @@ def dep_step(_s, _n, p, st, mctal, text, xkey, efile):
                     f"Transmuted over step {k + 1} with its MCNP rates") + ": "
                    + ("the deck holds the materials at the end" if state.step >= len(
                        state.steps) else f"step {state.step + 1}'s deck written"))
+        rid = None
+        if state.history:
+            end = state.step >= len(state.steps)
+            t = state.times[-1] if end else state.steps[state.step]["start"]
+            name = (f"end: t = {history.human_seconds(t)}" if end else
+                    f"step {state.step + 1}: t = {history.human_seconds(t)}")
+            rid, state.history = history.commit_step(path_, new, state.history,
+                                                     state.step + 1, len(state.steps), name)
+            msg += f" · committed as {rid}, a configuration of {rid.rsplit('.', 1)[0]}"
     except (ValueError, KeyError, OSError) as err:
-        return no_update, no_update, html.Span(f"✕ {err}", className="err")
+        return no_update, no_update, html.Span(f"✕ {err}", className="err"), no_update
     sp = _state_path(efile)
     if sp:
         try:
@@ -1273,8 +1290,11 @@ def dep_step(_s, _n, p, st, mctal, text, xkey, efile):
         except OSError:
             pass
     d = state.as_dict()
-    return {"text": new, "message": msg}, d, [html.Div(msg)] + [
-        html.Div(n_, className="muted") for n_ in notes[:6]]
+    said = [html.Div(msg)] + [html.Div(n_, className="muted") for n_ in notes[:6]]
+    if rid:
+        return no_update, d, said, {"path": path_, "text": new, "t": time.time(),
+                                    "message": msg}
+    return {"text": new, "message": msg}, d, said, no_update
 
 
 @callback(Output("bt-dep-mctal", "value"), Input("bt-dep-state", "data"), Input(VIEW, "data"),

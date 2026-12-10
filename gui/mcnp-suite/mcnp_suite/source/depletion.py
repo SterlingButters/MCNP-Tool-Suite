@@ -893,6 +893,7 @@ class State:
     bins: Dict[int, List[Tuple[str, int]]] = field(default_factory=dict)  # cell -> FM bins
     k: List[Optional[float]] = field(default_factory=list)   # KCODE: each run's k
     counts: Dict[int, int] = field(default_factory=dict)      # region cell -> placements
+    history: dict = field(default_factory=dict)     # the deck's history: base, run, last step
 
     @property
     def times(self) -> List[float]:
@@ -912,7 +913,7 @@ class State:
         return cls(d["steps"], d["norm"], i(d["numbers"]), i(d["libs"]), i(d["volumes"]),
                    d["bounds"], d["step"], [i(inv) for inv in d["inventories"]], d["tally"],
                    {int(k): [tuple(x) for x in v] for k, v in d["bins"].items()},
-                   d.get("k", []), i(d.get("counts", {})))
+                   d.get("k", []), i(d.get("counts", {})), d.get("history") or {})
 
     def save(self, path) -> None:
         with open(path, "w") as fh:

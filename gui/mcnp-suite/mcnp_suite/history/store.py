@@ -2,12 +2,28 @@
 ``foo.history/<revision>/``.
 
 ``foo.i`` stays the deck MCNP reads (the working copy); ``foo.mcnph`` (JSON) holds every
-committed text, which revision is checked out (``head``) and, per revision, its message,
-comment and the output files filed for it with their SHA-256. A revision's parent is the
-one checked out when it was committed, so committing after checking out an older one
-starts a branch. Which revision ``foo.i`` is, is worked out by comparing texts (CRLF,
-trailing spaces and trailing blank lines don't count): it is the head's, another
-revision's, or one with changes not committed yet.
+committed text, which one is checked out (``head``) and, per record, its name, comment and
+the output files filed for it with their SHA-256.
+
+Two kinds of record (the user says which at each commit):
+
+- a **revision** (``r4``): a fundamental change — vertical, a child of what was checked
+  out (a revision, or one of its configurations). Two children of one record are a fork:
+  parallel lines of development.
+- a **configuration** of a revision (``r4.2``): the same revision set up another way —
+  lateral, in its revision's row: a named variant (rods in / rods out), a parameter
+  study's case (``case``) or a depletion step (``step``). It is always of a revision (one
+  committed while a configuration is checked out is another configuration of the same
+  revision, ``from`` that one), and any configuration can be checked out and committed
+  from as a new revision.
+
+A study's cases are not stored until they are used: ``cases(nid)`` generates them from
+the record's text (deck.study), ``case(nid, n)`` commits one as a configuration (when it
+is checked out, run or its output filed).
+
+Which record ``foo.i`` is, is worked out by comparing texts (CRLF, trailing spaces and
+trailing blank lines don't count): the head's, another record's, or one with changes not
+committed yet. Version 1 files (revisions only) read as they are.
 
 An MCNP output echoes its input deck (``    12-       line``): the echo is read back and
 compared with the revisions, so an output can be filed under the revision that made it
@@ -15,8 +31,11 @@ however it got into the folder.
 
     h = History.start(deck_path, text)            # foo.mcnph with r1
     h = History.load(deck_path)                   # None when the deck has no history
-    rid = h.commit(text, "message")               # (no change: the head, nothing added)
+    rid = h.commit(text, "message")               # a revision (no change: the head)
+    cid = h.commit(text, "rods out", config=True) # a configuration of the head's revision
+    h.cases(nid) -> [Case]; h.case(nid, n) -> cid # a study's cases; one committed
     text = h.checkout(rid)
+    h.layout() -> Layout                          # rows, lanes, configuration slots
     h.status(text) -> ("clean" | "modified", head) or ("other", rid)
     h.file_outputs(rid, paths) -> [record]        # moved into foo.history/<rid>/
     match_outputs(h, deck_path) -> {rid: [paths]} # the folder's outputs, by their echo
@@ -33,11 +52,12 @@ import shutil
 import tempfile
 import time
 import zlib
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 SUFFIX = ".mcnph"
 FORMAT = "mcnph"
-VERSION = 1
+VERSION = 2
 PACK_OVER = 16_000                 # texts longer than this are stored zlib-compressed
 ECHO = re.compile(r"^\s{0,12}(\d+)-(?:\s{7}(.*))?$")
 
@@ -128,6 +148,8 @@ class History:
     def save(self) -> None:
         """Written whole to a temporary file first, then moved over the old one."""
         folder = os.path.dirname(os.path.abspath(self.path))
+        if any(kind(r) == "config" for r in self.revisions):
+            self.data["version"] = VERSION       # (version 1 knows no configurations)
         fd, tmp = tempfile.mkstemp(prefix=".mcnph-", dir=folder)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(self.data, fh, indent=1, ensure_ascii=False)
@@ -166,24 +188,63 @@ class History:
         return None
 
     def children(self, rid: str) -> List[str]:
-        return [r["id"] for r in self.revisions if r.get("parent") == rid]
+        """The revisions committed from ``rid`` (a revision or a configuration)."""
+        return [r["id"] for r in self.revisions
+                if r.get("parent") == rid and kind(r) == "revision"]
 
-    def _next_id(self) -> str:
+    def revision_of(self, nid: str) -> str:
+        """A configuration's revision; a revision itself."""
+        r = self.get(nid)
+        return r.get("of") or nid if kind(r) == "config" else nid
+
+    def configs_of(self, rid: str) -> List[str]:
+        return [r["id"] for r in self.revisions if kind(r) == "config" and r.get("of") == rid]
+
+    def label(self, nid: str) -> str:
+        """``r4`` or ``r4.2 (rods out)``."""
+        r = self.get(nid)
+        return f"{nid} ({r['message']})" if kind(r) == "config" else nid
+
+    def _next_id(self, of: Optional[str] = None) -> str:
+        if of:
+            n = max((int(r["id"].rsplit(".", 1)[1]) for r in self.revisions
+                     if kind(r) == "config" and r.get("of") == of
+                     and r["id"].rsplit(".", 1)[-1].isdigit()), default=0)
+            return f"{of}.{n + 1}"
         n = max((int(r["id"][1:]) for r in self.revisions if r["id"][1:].isdigit()),
                 default=0)
         return f"r{n + 1}"
 
-    def commit(self, text: str, message: str = "", auto: bool = False) -> str:
-        """A new revision of ``text`` on the head (the head itself when the text is the
-        head's); it becomes the head."""
+    def commit(self, text: str, message: str = "", auto: bool = False, config: bool = False,
+               source: Optional[dict] = None, base: Optional[str] = None) -> str:
+        """``text`` committed on ``base`` (the head by default) and checked out: a new
+        revision (a child of ``base``) or, with ``config``, a configuration of
+        ``base``'s revision (its name, ``message``, is needed). Nothing new when the text
+        is ``base``'s: ``base`` itself."""
+        base = base if base is not None else self.head
         s = sha(text)
-        if self.head and self.get(self.head)["sha"] == s:
-            return self.head
-        rid = self._next_id()
+        if base and self.get(base)["sha"] == s:
+            self.data["head"] = base
+            return base
+        message = (message or "").strip()
+        if config:
+            if not base:
+                raise ValueError("a configuration needs a revision to be of")
+            if not message:
+                raise ValueError("name the configuration (e.g. rods out)")
+            of = self.revision_of(base)
+            rid = self._next_id(of)
+            rec = {"id": rid, "kind": "config", "of": of, "parent": of,
+                   "from": base if base != of else None}
+        else:
+            rid = self._next_id()
+            rec = {"id": rid, "parent": base}
         body = normalize(text) + "\n"
-        rec = {"id": rid, "parent": self.head, "time": time.time(),
-               "message": (message or "").strip() or ("Run" if auto else "(no message)"),
-               "comment": "", "sha": s, "outputs": []}
+        rec.update({"time": time.time(),
+                    "message": message or ("Run" if auto else "(no message)"),
+                    "comment": "", "sha": s, "outputs": []})
+        if source:
+            rec["source"] = source
         if auto:
             rec["auto"] = True
         if len(body) > PACK_OVER:
@@ -253,57 +314,189 @@ class History:
                 out.append((r, "ok"))
         return out
 
+    # ---- a study's cases
+    def cases(self, nid: str) -> List["Case"]:
+        """The cases of the study in ``nid``'s text (none without one): each one's number,
+        name (its file name, without the extension), values and deck as Generate writes it
+        (deck.study), and the configuration it is committed as, if it is."""
+        r = self.get(nid)
+        key = r["sha"]
+        if key in _NO_STUDY:
+            return []
+        if key not in _CASES:
+            found = _study_cases(self.text_of(nid))
+            if not found:
+                _NO_STUDY.add(key)
+                return []
+            _CASES[key] = found
+            while len(_CASES) > 32:
+                _CASES.pop(next(iter(_CASES)))
+        out = []
+        done = {(c.get("source") or {}).get("case"): c["id"] for c in self.revisions
+                if kind(c) == "config" and (c.get("source") or {}).get("kind") == "case"
+                and (c.get("source") or {}).get("from_sha") == r["sha"]}
+        for n, name, label, values, text in _CASES[key]:
+            out.append(Case(n, name, label, values, text, done.get(n)))
+        return out
+
+    def case(self, nid: str, n: int) -> str:
+        """Case ``n`` of ``nid``'s study, committed as a configuration of its revision (from
+        ``nid``) if it isn't yet; checked out."""
+        c = next((c for c in self.cases(nid) if c.n == n), None)
+        if c is None:
+            raise KeyError(f"{nid} has no case {n}")
+        if c.cid:
+            self.data["head"] = c.cid
+            return c.cid
+        src = {"kind": "case", "case": n, "label": c.label, "values": c.values,
+               "from_sha": self.get(nid)["sha"]}
+        of = self.revision_of(nid)
+        rid = self._next_id(of)
+        body = normalize(c.text) + "\n"
+        rec = {"id": rid, "kind": "config", "of": of, "parent": of,
+               "from": nid if nid != of else None, "time": time.time(),
+               "message": f"case {n}" + (f": {c.label}" if c.label else ""), "comment": "",
+               "sha": sha(c.text), "outputs": [], "source": src}
+        if len(body) > PACK_OVER:
+            rec["z"] = base64.b64encode(zlib.compress(body.encode("utf-8"), 9)).decode()
+        else:
+            rec["text"] = body
+        self.revisions.append(rec)
+        self.data["head"] = rid
+        return rid
+
+    def find_case(self, text: str, nids: Optional[List[str]] = None) -> Optional[Tuple[str, int]]:
+        """(record, case number) whose study generates ``text``, among ``nids`` (the head
+        and its revision's records by default)."""
+        s = sha(text)
+        if nids is None:
+            if not self.head:
+                return None
+            rev = self.revision_of(self.head)
+            nids = [self.head, rev] + self.configs_of(rev)
+        for nid in dict.fromkeys(nids):
+            for c in self.cases(nid):
+                if sha(c.text) == s:
+                    return nid, c.n
+        return None
+
     # ---- the drawing
-    def layout(self) -> Tuple[Dict[str, Tuple[int, int]], List[Tuple[str, str]]]:
-        """{rid: (row, lane)} oldest at row 0, and the (parent, child) edges. A revision
-        goes on in its parent's lane when the parent is that lane's tip; otherwise it
-        branches into the first lane free since before its parent (or a new one)."""
-        pos: Dict[str, Tuple[int, int]] = {}
+    def layout(self) -> "Layout":
+        """Revisions top to bottom (oldest at row 0), each in a lane (its configurations
+        are drawn in its row: tabs.history). A revision goes on in its parent's lane (the lane
+        of the parent's revision, for one committed from a configuration) when that
+        revision is the lane's tip; otherwise it forks into the first lane free since
+        before its parent (or a new one). Edges: (parent record, revision)."""
+        lay = Layout()
         tip: Dict[int, str] = {}                     # lane -> the revision at its end
-        edges = []
-        for row, r in enumerate(self.revisions):
+        row = 0
+        for r in self.revisions:
+            if kind(r) == "config":
+                continue
             p = r.get("parent")
-            if p in pos:
-                edges.append((p, r["id"]))
-                pr, pl = pos[p]
-                if tip.get(pl) == p:
+            prev = self.revision_of(p) if p and self._has(p) else None
+            if prev in lay.rev:
+                lay.edges.append((p, r["id"]))
+                pr, pl = lay.rev[prev]
+                if tip.get(pl) == prev:
                     lane = pl
                 else:
-                    lane = next((k for k in sorted(tip) if k != pl and pos[tip[k]][0] < pr),
-                                max(tip) + 1)
+                    lane = next((k for k in sorted(tip)
+                                 if k != pl and lay.rev[tip[k]][0] < pr), max(tip) + 1)
             else:
-                lane = next((k for k in sorted(tip) if pos[tip[k]][0] < row), len(tip)) \
-                    if tip else 0
-            pos[r["id"]] = (row, lane)
+                lane = next((k for k in sorted(tip) if lay.rev[tip[k]][0] < row),
+                            len(tip)) if tip else 0
+            lay.rev[r["id"]] = (row, lane)
             tip[lane] = r["id"]
-        return pos, edges
+            row += 1
+        lay.lanes = max((ln for _, ln in lay.rev.values()), default=0) + 1
+        lay.rows = row
+        return lay
+
+    def _has(self, nid: str) -> bool:
+        return any(r["id"] == nid for r in self.revisions)
+
+
+def kind(r: dict) -> str:
+    """A record's kind: "revision" (version 1 records are) or "config"."""
+    return r.get("kind") or "revision"
+
+
+@dataclass
+class Case:
+    n: int
+    name: str                                    # its file name, without the extension
+    label: str                                   # its rows' labels (deck.study.Case.label)
+    values: Dict[str, str]
+    text: str
+    cid: Optional[str] = None                    # the configuration it is committed as
+
+
+@dataclass
+class Layout:
+    rev: Dict[str, Tuple[int, int]] = field(default_factory=dict)   # rid: (row, lane)
+    edges: List[Tuple[str, str]] = field(default_factory=list)
+    lanes: int = 1
+    rows: int = 0
+
+
+_CASES: Dict[str, list] = {}                     # text sha: its study's cases
+_NO_STUDY: set = set()                           # text shas without one
+
+
+def _study_cases(text: str) -> list:
+    """[(n, name, label, values, deck)] of the study in ``text`` (none without one, or
+    when it can't be generated)."""
+    from ..deck import study
+    if study.BEGIN not in text:
+        return []
+    try:
+        st = study.parse(text)
+        if not any(g.rows for g in st.groups) or st.count() > study.MAX_DECKS:
+            return []
+        gen = study.generate(text, st)
+        cs = study.cases(st)
+    except (ValueError, KeyError):
+        return []
+    return [(c.n, os.path.splitext(name)[0], c.label, dict(c.values), body)
+            for c, (name, body) in zip(cs, gen.files)]
 
 
 def match_outputs(h: History, deck_path: str) -> Dict[str, List[str]]:
-    """The deck's outputs in its folder (as the project browser groups them), by the
-    revision their input echo matches: each output (MCNP's printed output) with the files
-    of the same run (same name, other roles)."""
+    """The outputs in the deck's folder (as the project browser groups them: the deck's
+    own and, for a study's cases, the generated decks'), by the record their input echo
+    matches: each output (MCNP's printed output) with the files of the same run (same
+    name, other roles). A study's case is committed as a configuration when an output of
+    it is found."""
     from ..runs import project
     folder = os.path.dirname(os.path.abspath(deck_path))
     t = project.tree(folder, depth=0)
-    d = next((d for d in t["decks"] if os.path.abspath(d["path"]) == os.path.abspath(deck_path)),
-             None)
-    if d is None:
-        return {}
+    studied = [r["id"] for r in h.revisions if h.cases(r["id"])]
     out: Dict[str, List[str]] = {}
-    outs = d["outputs"]
-    for o in outs:
-        if o["role"] != "outp":
-            continue
-        echo = echo_text(o["path"])
-        rid = h.by_sha(sha(echo)) if echo else None
-        if rid is None:
-            continue
-        stem = project._run_name(o["name"], "outp")
-        group = [o["path"]] + [f["path"] for f in outs if f is not o and f["role"] != "outp"
-                               and project._run_name(f["name"], f["role"]) == stem
-                               and abs(f["mtime"] - o["mtime"]) < 7 * 86400]
-        out.setdefault(rid, []).extend(p for p in group if p not in out.get(rid, []))
+    for d in t["decks"]:
+        outs = d["outputs"]
+        own = os.path.abspath(d["path"]) == os.path.abspath(deck_path)
+        for o in outs:
+            if o["role"] != "outp":
+                continue
+            echo = echo_text(o["path"])
+            if not echo:
+                continue
+            rid = h.by_sha(sha(echo))
+            if rid is None and studied:
+                hit = h.find_case(echo, studied)
+                if hit:
+                    head = h.head
+                    rid = h.case(*hit)
+                    h.data["head"] = head            # (filing checks nothing out)
+            if rid is None or (not own and not (h.get(rid).get("source") or {}).get("case")):
+                continue
+            stem = project._run_name(o["name"], "outp")
+            group = [o["path"]] + [f["path"] for f in outs
+                                   if f is not o and f["role"] != "outp"
+                                   and project._run_name(f["name"], f["role"]) == stem
+                                   and abs(f["mtime"] - o["mtime"]) < 7 * 86400]
+            out.setdefault(rid, []).extend(p for p in group if p not in out.get(rid, []))
     return out
 
 

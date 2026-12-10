@@ -1181,16 +1181,7 @@ a history version lateral or vertical (below: proposed, not built).
   where it changes (any orientation, either geometry), as a heatmap in the grid's colour;
   the legend names the grids. Spherical meshes and an FMESH's TR are not drawn / applied.
 
-**Proposed, not built: revisions vs configurations in the history.** Today a lane opens
-when a revision is committed on top of an older one (git's branch); every run of a
-changed deck commits a revision, so depletion steps stack vertically and parameter cases
-(separate files) are not in the history at all. Proposal: vertical = revisions (commits);
-lateral = configurations of one revision, drawn in its row — a study's cases (from the
-revision's own study block), the depletion steps run from it, and named variants saved
-from the editor ("Save as configuration": rods in / rods out). A run of a configuration
-is filed under it, not committed. A named variant is kept as its change from its
-revision and re-applied to the next revision (flagged when it no longer applies).
-Waiting on the user's answers before building.
+**Revisions vs configurations in the history** — proposed here, built as agreed: see *History: revisions and configurations* below.
 
 ## Nuclear data libraries in the Data tab (2026-12-09)
 
@@ -2502,3 +2493,91 @@ targets and string libraries; MX/XS/AWTAB; xLIB normalization; xsdir DATAPATH ru
   not on the Mac; results (FMESH / EEOUT values) are not traced, only geometry; a traced
   lattice read-out names the cell, not the lattice element; standalone HTML exports keep
   the meshed geometry.
+
+## History: revisions and configurations (2026-12-09)
+
+The user's formulation: at a commit, say whether it is a fundamental change (a revision,
+vertical) or a configuration of the same revision (lateral); name every commit; study
+cases and depletion steps are lateral on their own; any configuration can be checked out
+and committed from as a vertical child. Defaults agreed:
+
+1. A configuration committed while a configuration is checked out is another
+   configuration of the same revision, noted *from* the first: one level deep.
+2. Forks stay allowed; a lane is a parallel line of development (no longer "a branch").
+3. Run with changes not committed asks the same question (Run tab), the last answer the
+   default (`settings["hist_choice"]`).
+4. Study cases are not stored: `History.cases(nid)` generates them from the record's
+   text (deck.study.generate, cached by text SHA); a case is committed
+   (`History.case`, source `{"kind": "case", "case": n, "values", "from_sha"}`) when it
+   is clicked, run, or its output is filed. A revision committed from a case freezes it
+   (no study block in the generated deck).
+5. Depletion steps: committed one at a time (`tabs.history.commit_step`, source
+   `{"kind": "step", "step", "of_steps", "run"}`) as configurations of the revision
+   checked out at step 1 (`depletion_base`; a deck with changes not committed refuses),
+   each from the step before; the depletion state keeps `history` = base, run, last.
+6. Editing the study block is an ordinary commit.
+7. A configuration needs a name; a revision left unnamed is named by its summary (the
+   name box's placeholder shows it).
+8. Version 1 files load as they are (records without `kind` are revisions); a file is
+   written as version 2 once it holds a configuration.
+
+Model (`history/store.py`): config ids `r4.2`; fields `kind`, `of` (its revision),
+`parent` (= of: diffs are from the revision), `from` (the record it was committed from,
+when not the revision), `source`. `layout()` lays out revisions only (rows, lanes,
+edges from the parent record; a revision committed from a configuration continues its
+revision's lane when that revision is the lane's tip). `find_case(text)` matches a deck
+to a case of the head's revision (runs) or of any record (File outputs, which now also
+looks at the generated decks' outputs in the folder).
+
+Drawing (`tabs/history.py`): pixel coordinates (the figure's width and height in px, the
+view scrolls). Each revision: point in its lane, two label lines, then its
+configurations under the labels, left to right, wrapped at the view's width
+(`hist-width`, sent by `assets/history_width.js` from a ResizeObserver), one dotted line
+per row of items from the lane. Groups (a study's cases, closed by default; a depletion
+run's steps, open by default) are a stacked chip that toggles (`hist-state.flip`); an
+open group starts its own line. Filled = outputs filed, hollow = none, faint = a case
+not committed; ringed = checked out. The key is an HTML line above the drawing (it
+wraps; Plotly text doesn't). Rejected: configurations on the revision's own row to the
+right (the mock-up) — at the plotter's usual width (~450 px beside the card) half of
+them scrolled out of sight, the ringed one included.
+
+
+## Outside volume without random points (2026-12-09, prototype, not wired in)
+
+The user asked for a way to estimate geometry gaps and the FMESH volume beyond the
+geometry that doesn't rest on a number of rays or points. `geometry/certify.py` does it
+for the FMESH question (universe 0, xyz and full-turn cyl meshes, TR applied):
+
+- **Certified boxes.** Each surface's sense function bounded over a box (planes exactly;
+  quadrics by centre value ± |∇f(m)|·h ± h·|Q|·h, a true bound); cells in three-valued
+  logic; a box undecided with ≤ 4 undecided surfaces tried every way their senses go
+  (Shannon), which settles boxes straddling the boundary between two live cells. Decided
+  boxes give guaranteed lower / upper bounds; undecided ones are split in eight. Each box
+  carries the cells still undecided on it (its parent's), so a level's work follows the
+  boundaries, not the number of cells.
+- **Exact lines.** In an undecided box, along the axis its surfaces cross most steeply, a
+  line's outside length is exact (the surfaces' roots split it into pieces of one sense;
+  each box's outcome is tabulated over its ≤ 10 undecided surfaces once, 2^K ways, and
+  looked up per piece); lengths integrated over the face with 6 × 6 Gauss–Legendre.
+  Planes along the lines (axis-aligned) first cut the box, so the lengths are smooth on
+  each part. Stops when two levels' estimates agree within `tol`. Long cell programs (a
+  void that is the complement of a thousand bodies) are simplified per chunk of nearby
+  columns.
+- **Measured** (tol 1e-4; sampling = today's 40,000 points):
+
+  | case | exact | estimate (error), time | sampling (error), time |
+  |---|---|---|---|
+  | demo core FMESH24, box around r 95 | 1 − π/4 | +1.9e-5, 0.1 s (tol 1e-5: −6e-7, 1.6 s) | −2.3e-4, 0.05 s |
+  | cylinder r 20 partly beyond sphere r 50 | 0.2009469 | +3.0e-5, 0.08 s (1e-5: +9e-7, 0.9 s) | +1.8e-3, 0.01 s |
+  | 64 boxes + spheres, 1 cm dead gaps (130 cells) | 0.19 | exact (planes), 1.3 s | −6.7e-4, 0.06 s |
+  | 1,000-cell deck, void = sphere − 1,000 boxes | — | 0.52129 (Δ 6e-6), 60 s | 0.5210, 0.5 s |
+
+  The certified bracket converges only linearly (at these levels it is wide, e.g.
+  [0.16, 0.29]); the estimate converges far faster. Cost grows with boundary area and,
+  in the last case, with the length of one cell's program.
+- **Not wired in yet** (the user decides): the FMESH warning still samples. Next steps
+  offered: use it for the warning with a box budget; per-voxel outside fractions (same
+  octree, each voxel its own region); gaps — the same predicate with "any cell" for
+  "live cell", universe by universe (a filled cell's universe analysed in its window,
+  a lattice element once per distinct window × its count), whose decided gap boxes are
+  certified gap locations and whose decided volume a certified lower bound.

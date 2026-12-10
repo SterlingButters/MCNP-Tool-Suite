@@ -634,24 +634,44 @@ TIPS.update({
               "deviation.",
     "vol-use": "Write the estimate as VOL for the ticked cells.",
     # boundaries
-    "hist-on": "The open deck's history, drawn in the plotter: every revision committed, "
-               "top to bottom, branches beside the line they left, what changed from each "
-               "one's parent. On for a deck with none, it starts one (foo.mcnph beside "
+    "hist-on": "The open deck's history, drawn in the plotter: revisions top to bottom "
+               "(fundamental changes; a fork is a parallel line of development), each "
+               "revision's configurations along its row (the same revision set up another "
+               "way: named variants, a parameter study's cases, depletion steps), what "
+               "changed in each. On for a deck with none, it starts one (foo.mcnph beside "
                "foo.i; the deck as it is becomes r1).",
     "hist-start": "Start this deck's history: foo.mcnph beside it, the deck as it is r1.",
-    "hist-msg": "What changed, in a few words: the next commit's message.",
-    "hist-commit": "Take the editor's deck as a new revision on the one checked out (after "
-                   "an older one: a branch). foo.i is saved with it. Running a deck with a "
-                   "history commits it on its own when it has changed.",
-    "hist-file": "Outputs of this deck lying in its folder are filed under the revision "
-                 "that made them, found by comparing their input echo with each revision; "
-                 "moved into foo.history/<revision>/ and recorded with their SHA-256.",
-    "hist-dirty-commit": "Commit the changes (the message box's text, if any), then check "
-                         "the revision out.",
-    "hist-dirty-drop": "Throw the changes away and check the revision out.",
+    "hist-msg": "The commit's name: what changed, in a few words (rods out, 4.2 % "
+                "enrichment). Left blank, a new revision is named by what changed in the "
+                "deck; a configuration needs one.",
+    "hist-commit": "A fundamental change: the editor's deck becomes a new revision under "
+                   "the one checked out (under a configuration: from it; under an older "
+                   "revision: a fork). foo.i is saved with it.",
+    "hist-commit-cfg": "The same revision set up another way (rods in / rods out, another "
+                       "source): the editor's deck becomes a configuration of the checked-"
+                       "out revision, drawn in its row. It needs a name. Any configuration "
+                       "can be checked out and committed from as a new revision.",
+    "hist-file": "Outputs lying in the deck's folder are filed under the revision or "
+                 "configuration that made them, found by comparing their input echo with "
+                 "each one (and with a study's cases: a case found is committed as a "
+                 "configuration); moved into foo.history/<id>/ and recorded with their "
+                 "SHA-256.",
+    "hist-dirty-commit": "Commit the changes as a new revision (named by the box above, or "
+                         "by what changed), then check out what was clicked.",
+    "hist-dirty-cfg": "Commit the changes as a configuration of the checked-out revision "
+                      "(named by the box above), then check out what was clicked.",
+    "hist-dirty-drop": "Throw the changes away and check out what was clicked.",
     "hist-dirty-cancel": "Keep the changes; check nothing out.",
-    "hist-comment": "Notes on the checked-out revision (kept in foo.mcnph).",
+    "hist-comment": "Notes on the checked-out revision or configuration (kept in "
+                    "foo.mcnph).",
     "hist-comment-save": "Keep the comment.",
+    "run-hist-name": "The commit's name: blank for a revision names it by what changed; a "
+                     "configuration needs one.",
+    "run-hist-rev": "The changes are a fundamental change: commit them as a new revision, "
+                    "then run (the run's outputs are filed under it).",
+    "run-hist-cfg": "The changes are the same revision set up another way: commit them as a "
+                    "configuration of it, then run.",
+    "run-hist-cancel": "Don't run.",
     "grid-on": "Draw the mesh grids over the deck: each FMESH tally, the MESH card (the "
                "weight-window generator's mesh) and the weight-window file the Variance "
                "Reduction tab names — in 3-D as lines on each mesh's outer faces (cut with "

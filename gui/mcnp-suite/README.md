@@ -963,42 +963,69 @@ each file is checked by its content. Several runs in one folder: pick one.
 
 ## Deck history
 
-A deck's revisions, kept beside it and drawn in the plotter. The switch is in the project
-browser (**History**, for the deck open in the editor); turned on for a deck with none it
-starts one: `foo.mcnph` beside `foo.i`, the deck as it is r1.
+A deck's revisions and their configurations, kept beside it and drawn in the plotter. The
+switch is in the project browser (**History**, for the deck open in the editor); turned on
+for a deck with none it starts one: `foo.mcnph` beside `foo.i`, the deck as it is r1.
 
+- **Revisions and configurations.** Every commit is named and is one of two kinds, chosen
+  when it is made:
+  - a **revision** (`r4`, **New revision ↓**): a fundamental change, committed under
+    whatever is checked out. Committing under an older revision starts a fork: a
+    parallel line of development in its own lane.
+  - a **configuration** (`r4.2`, **Configuration of r4 →**): the same revision set up
+    another way — rods in / rods out, another source. It needs a name. Committed while a
+    configuration is checked out, it is another configuration of the same revision
+    (noted *from r4.1*); configurations are one level deep. Any configuration can be
+    checked out and committed from as a new revision (its child).
+  A revision left unnamed is named by what changed (the box's placeholder shows it).
+- **A parameter study's cases** (Parameterization) are configurations of the revision
+  whose text holds the study, drawn without being stored: a chip *9 cases ▸* opens them.
+  Clicking a case commits it as a configuration (`case 4: MOX_2`, the generated deck)
+  and checks it out; so does running it or filing an output of it (Generate's decks run
+  elsewhere are matched by their echo). A revision committed from a case freezes it.
+- **Depletion steps** (Bateman › Irradiate the deck): with a history, step 1's deck and
+  each next one are committed as configurations of the revision checked out when
+  depletion started (each *from* the step before) and written to `foo.i`; the deck must
+  have no changes not committed at step 1.
 - **What is kept**: `foo.i` stays the deck MCNP reads; `foo.mcnph` (JSON) holds every
-  committed text (zlib-packed when long), which revision is checked out, and per revision
-  its message, comment and filed outputs. Which revision `foo.i` is, is worked out by
-  comparing texts (line ends, trailing spaces and trailing blank lines don't count) and
-  shown in the editor head (`foo.i · r7`, `r7 + changes`) and the drawer.
-- **The drawing**: revisions top to bottom, oldest first; a revision goes on in its
-  parent's lane, and one committed after checking out an older revision branches beside
-  it. Each row: id, message, outputs filed, when, and what changed from its parent said
-  in MCNP's terms — `+2 cells`, `F4 energy bins changed`, `−F5`, `+M2`,
+  committed text (zlib-packed when long), which record is checked out, and per record its
+  name, comment, filed outputs, and for a configuration its revision, what it came from
+  and its source (named, case, step). Which record `foo.i` is, is worked out by comparing
+  texts (line ends, trailing spaces and trailing blank lines don't count) and shown in
+  the editor head (`foo.i · r7`, `r7.2 (rods out) + changes`) and the drawer. History
+  files from before configurations read as they are: their branches are forks.
+- **The drawing**: revisions top to bottom, oldest first, one lane per line of
+  development. Each revision: its point, id, name, outputs filed, when, and what changed
+  from its parent in MCNP's terms — `+2 cells`, `F4 energy bins changed`, `−F5`, `+M2`,
   `source changed`, `NPS 1e6 → 1e7` (cards compared by number and by their entries:
-  spacing, keyword case, comments and line breaks don't count). The checked-out one is
-  ringed and marked `◀ foo.i`; revisions committed by a run are diamonds; changes not
-  committed are a hollow point under it. **Clicking** a revision checks it out: `foo.i`
-  and the editor get its text (with changes not committed you are asked first: commit
-  them, discard them, or cancel).
-- **Commit** (with a message) takes the editor's deck as a new revision on the
-  checked-out one and saves `foo.i`.
-- **The card** beside the drawing is the checked-out revision: its comment (editable),
-  its outputs (each checked against its SHA-256: ✓, changed, missing), what changed from
-  its parent and every line of it, and the changes not committed yet.
-- **Runs**: running a deck with a history (Run tab, here or on a cluster) commits it
-  first if it has changed (*Run 2026-11-26 14:02*), and the run's outputs — the files the
-  project browser counts as this deck's, written since the run started — are moved into
-  `foo.history/<revision>/` and recorded with their SHA-256.
+  spacing, keyword case, comments and line breaks don't count); under it, its
+  configurations left to right, in lines as wide as the view: named ones (teal), study
+  cases (green), depletion steps (amber; a run's steps behind a chip, open), filled once
+  outputs are filed, hollow before, faint for a case not committed yet. The checked-out
+  record is ringed (`◀ foo.i`, or `◀ foo.i is r4.2` on its revision); revisions committed
+  by a run are diamonds; changes not committed are a hollow point at the bottom.
+  **Clicking** a revision or configuration checks it out: `foo.i` and the editor get its
+  text (with changes not committed you are asked first: commit them as a revision or a
+  configuration, discard them, or cancel).
+- **The card** beside the drawing is the checked-out record: what it is (a revision and
+  what it came from; a configuration, of which revision, from what, its case's values or
+  its depletion step), its comment (editable), its outputs (each checked against its
+  SHA-256: ✓, changed, missing), what changed from its revision (or its parent) and every
+  line of it, and the changes not committed yet.
+- **Runs**: Run (MCNP, here or on a cluster) of a deck with changes not committed asks
+  first — a new revision, or a configuration of the checked-out revision (the last answer
+  is the default) — then runs; a deck that is a record (or a study case) runs as it. The
+  run's outputs — the files the project browser counts as this deck's, written since the
+  run started — are moved into `foo.history/<id>/` and recorded with their SHA-256.
 - **File outputs**: MCNP's printed output echoes its input deck (`    12-       line`);
-  the echo of each of the deck's outputs in its folder is compared with the revisions,
-  and the outputs that match one — with the files of the same run (same name, other
-  roles) — are filed under it.
+  the echo of each output in the deck's folder is compared with the records and the
+  study cases, and the outputs that match one — with the files of the same run (same
+  name, other roles) — are filed under it.
 
-Code: `history/store.py` (the file, revisions, layout, outputs, echo matching),
-`history/diff.py` (what changed), `tabs/history.py` (the view; runs: `before_run`,
-`after_run`, called by `tabs/run.py`).
+Code: `history/store.py` (the file, records, cases, layout, outputs, echo matching),
+`history/diff.py` (what changed), `tabs/history.py` (the view; runs: `run_question`,
+`commit_for_run`, `before_run`, `after_run`, called by `tabs/run.py`; depletion:
+`depletion_base`, `commit_step`, called by `tabs/bateman.py`).
 
 ## Built-in documentation
 

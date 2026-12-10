@@ -175,8 +175,21 @@ def panel():
             html.Div([html.Button("Run", id="run-go", className="primary"),
                       html.Button("Stop", id="run-stop", disabled=True),
                       html.Span(id="run-status", className="muted")], className="row top-gap"),
+            html.Div([
+                html.Span(id="run-hist-text"),
+                dcc.Input(id="run-hist-name", type="text", className="grow hist-msg",
+                          placeholder="Name"),
+                html.Button("New revision", id="run-hist-rev",
+                            title="a fundamental change: a new revision under the "
+                                  "checked-out one"),
+                html.Button("Configuration", id="run-hist-cfg",
+                            title="the same revision set up another way: beside it in the "
+                                  "history; it needs a name"),
+                html.Button("Cancel", id="run-hist-cancel"),
+            ], id="run-hist", className="row hist-dirty warn", style=HIDE),
             html.Pre(id="run-log", className="log", style=HIDE),
             dcc.Store(id="run-job"), dcc.Store(id="run-request"), dcc.Store(id="run-active"),
+            dcc.Store(id="run-again"),
             dcc.Interval(id="run-poll", interval=700, disabled=True),
         ),
         section(
@@ -435,10 +448,57 @@ def plan_view(text, efile, ww_path, exe, what, where, cmd, _env, _kept, _sched, 
     return rows, card_preview(text_, title="What Run does"), running, None
 
 
+@callback(Output("run-again", "data"), Output("run-hist", "style"),
+          Output("run-hist-text", "children"), Output("run-hist-name", "placeholder"),
+          Output("run-hist-rev", "className"), Output("run-hist-cfg", "className"),
+          Output("run-hist-cfg", "children"),
+          Input("run-go", "n_clicks"), State("run-what", "value"), State("editor", "value"),
+          State("editor-file", "data"), prevent_initial_call=True)
+def ask(_n, what, text, efile):
+    """Run: an MCNP run of a deck whose history it isn't in yet asks first whether its
+    changes are a new revision or a configuration of the checked-out revision (the last
+    answer is the default); otherwise it goes ahead (run-again)."""
+    from . import history
+    saved = _deck_state(efile, text)[1] is None          # (else go says why it can't run)
+    q = history.run_question((efile or {}).get("path"), text) \
+        if what == "mcnp" and saved else None
+    if q is None:
+        return time.time(), HIDE, no_update, no_update, no_update, no_update, no_update
+    head, rev, what_ = q
+    last = settings.get("hist_choice") or "revision"
+    name = os.path.basename((efile or {}).get("path"))
+    return (no_update, {}, f"{name} has changes since {head} not committed: commit them as",
+            f"Name (blank for a revision: “{what_[:60]}”)" if what_ else "Name",
+            "primary" if last == "revision" else "", "primary" if last == "config" else "",
+            f"Configuration of {rev}")
+
+
+@callback(Output("run-again", "data", allow_duplicate=True),
+          Output("run-hist", "style", allow_duplicate=True),
+          Output("run-hist-text", "children", allow_duplicate=True),
+          Output("run-hist-name", "value"),
+          Input("run-hist-rev", "n_clicks"), Input("run-hist-cfg", "n_clicks"),
+          Input("run-hist-cancel", "n_clicks"), State("run-hist-name", "value"),
+          State("editor", "value"), State("editor-file", "data"), prevent_initial_call=True)
+def answer(_r, _c, _x, name, text, efile):
+    """The changes committed as chosen (remembered as the next default), then the run."""
+    from . import history
+    trig = ctx.triggered_id
+    if trig == "run-hist-cancel":
+        return no_update, HIDE, no_update, no_update
+    config = trig == "run-hist-cfg"
+    try:
+        history.commit_for_run((efile or {}).get("path"), text, name, config)
+    except ValueError as e:
+        return no_update, no_update, html.Span(f"✕ {e}", className="err"), no_update
+    settings.put("hist_choice", "config" if config else "revision")
+    return time.time(), HIDE, no_update, ""
+
+
 @callback(Output("run-job", "data"), Output("run-request", "data"),
           Output("run-poll", "disabled"), Output("run-status", "children"),
           Output("run-stop", "disabled"), Output("run-active", "data"),
-          Input("run-go", "n_clicks"), Input("run-stop", "n_clicks"),
+          Input("run-again", "data"), Input("run-stop", "n_clicks"),
           State("run-what", "value"), State("run-where", "value"), State("editor", "value"),
           State("editor-file", "data"), State("ww-path", "value"),
           State("run-mcnp", "value"), State("xsdir-key", "data"), State("run-cmd", "value"),
@@ -484,12 +544,13 @@ def go(_go, _stop, what, where, text, efile, ww_path, exe, xs, cmd, *rest):
 
 
 def run_mcnp_local(job, command, folder, env, datapath, deck_path=None, text=None):
-    """MCNP here; a deck with a history is committed first if it has changed, and the
-    run's outputs are filed under its revision (tabs.history)."""
+    """MCNP here; for a deck with a history, the run is of the record its text is (Run
+    asked about changes not committed), and its outputs are filed under it
+    (tabs.history)."""
     from . import history
     _h, rid = history.before_run(deck_path, text)
     if rid:
-        job.log(f"history: this run is of {rid}")
+        job.log(f"history: this run is of {_h.label(rid)}")
     started = time.time()
     r = runner.run_local(job, command, folder, env, datapath)
     if rid:
@@ -499,7 +560,7 @@ def run_mcnp_local(job, command, folder, env, datapath, deck_path=None, text=Non
 
 def run_mcnp_cluster(job, cfg, name, files, command, folder, deck_path=None, text=None):
     """MCNP on the cluster: its new files come back next to the deck (and, for a deck with
-    a history, are filed under the revision it ran)."""
+    a history, are filed under the record it ran)."""
     from . import history
     _h, rid = history.before_run(deck_path, text)
     started = time.time()
