@@ -69,7 +69,7 @@ def test_the_core_and_its_cells():
 
 def test_tallies_written_replaced_and_removed():
     t = reactor.tallies(LATTICE)
-    assert t.count(reactor.START) == 1 and reactor.has_tallies(t)
+    assert t.count(reactor.START) == 1 and reactor.START in t
     assert "fc14 reactor core flux" in t and "f14:n (1)" in t and "sd14 1" in t
     assert "e14 6.25e-07 100" in t
     assert "f24:n (10)" in t and "f34:n (11)" in t and "f44:n (12 32)" in t

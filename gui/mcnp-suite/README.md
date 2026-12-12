@@ -35,9 +35,11 @@ left half); clicking any tab brings the panel back. Drag the handle between the 
 between editor and plotter, to resize (double-click or Home resets to half; arrow keys move
 it; sizes are remembered per browser). Tabs switch in the browser, without a round trip.
 
-The rail holds the tabs, top to bottom: Geometry, Materials, Source, Tallies, Modifiers,
-Responses, Physics, Deterministic Solve, Variance Reduction, Parameterization, Reports,
-Run, Outputs; a tab's name shows on hover.
+The rail holds the tabs, top to bottom: Geometry, Materials, Data, Source, Bateman,
+Tallies, Modifiers, Responses, Physics, Deterministic Solve, Variance Reduction,
+Parameterization, Reports, Run, Outputs, MCNP Manual, and at the foot Theme; a tab's name
+shows on hover. The status bar under the editor counts the deck's tallies and materials
+and its errors and warnings (hover for them), and says what the last action did.
 
 **Project browser**: the folder button at the left of the editor's header opens it as a
 drawer over the left half (« closes it). Type a folder; its `*.i` decks are listed, each
@@ -694,7 +696,8 @@ Folding the panel keeps what is shown.
   array, a fill with a universe that has no cells — each with the universe it is in. The
   table lists them largest first: an estimate of the volume (the length of line inside
   it: mean 4 V / S per line, S the box's area — Crofton), the thinnest piece found (how
-  thin it is), how many lines crossed it and a point in it. In the plotter, inside the
+  thin it is), what found it (**Found by**: how many lines crossed it, and / or the full
+  check below) and a point in it. In the plotter, inside the
   see-through (Solids) or ghosted (Ray trace) cells, each problem shows as its shape — a
   translucent shell from points on a grid around where the lines found it, classified the
   same way (when it is thick enough for that grid) — and as the pieces of line inside it
@@ -712,8 +715,13 @@ Folding the panel keeps what is shown.
   classifier through the domain's instances. When it is done (ten minutes at most) its
   findings are merged in: "the lines missed N problems; the full check found them in the
   meantime" (Found by: full check only) or that they missed nothing, and its volumes
-  replace the lines' estimates. Stop stops both. Code: `geometry/check.py`,
-  `geometry/certcheck.py`, `geometry/certify.py`, `tabs/geometry_check.py`.
+  replace the lines' estimates. Stop stops both. What it guarantees: a box's verdict is
+  certain (true bounds, not samples), so *no problems and nothing unresolved* proves the
+  geometry has no gap and no overlap, and anything it could have missed lies in the
+  unresolved spots, whose total volume it gives; the derivation, the convergence
+  measured and the limits are in the design notes (*The deterministic check: the
+  mathematics*). Code: `geometry/check.py`, `geometry/certcheck.py`,
+  `geometry/certify.py`, `tabs/geometry_check.py`.
 - **Geometry › Highlighted regions**: parts of space drawn over the deck, each in its
   colour with the volume it takes up inside the deck's bounds — a macrobody (`RPP −5 5 −5
   5 0 20`, `SPH 0 0 10 3`, `RCC 0 0 0 0 0 30 4`, BOX, RHP / HEX, REC, TRC, ELL, WED, ARB)
@@ -1219,7 +1227,9 @@ What is read from the deck:
   (sheet) sources need voxels, extrapolation and the
   secondary-photon analysis aren't done, and the solve runs here (MPI shares out
   directions, which a tet mesh's sweeps couple). With voxels: a rectangular mesh, fitted
-  to the cells that hold material. Every voxel
+  when the tab first opens (and on **Fit to the deck's materials**) to the real-world cells that hold material or
+  are filled — the union of their surfaces' extents, read from the cards, rounded out to
+  whole cm. Every voxel
   is sampled at s³ points with mcnpviz's CSG locator. A voxel holding several cells gets
   the volume-fraction mixture of their materials. Cells of zero importance, and anything
   outside every cell, become a black absorber. **Repeated structures** (U / FILL with or
@@ -1495,32 +1505,72 @@ page never reports, it shows after 15 s anyway.
     pip install pytest playwright && playwright install chromium
     python -m pytest tests/gui                            # the app in a real browser
 
-`tests/test_desktop.py` also launches the desktop window headless (Qt offscreen,
-software WebGL) when pywebview's Qt backend is installed, and closes it.
+**Unit tests** (`tests/`, ~580, a minute and a half): every engine module — the deck's
+reading and edits, tallies and their units, materials and tables, sources and sampling,
+the geometry (transforms, lattices and zones, boundaries, volumes, regions, grids, the
+line check, the full check and its mathematics), runs and their files, the history,
+depletion, nuclear data and its libraries, the Deterministic Solve (forward, CADIS, the
+cluster job script run on its own) — and the pieces of the interface that are plain
+Python (views that send only what changed, table queries, themes, help texts: a control,
+column or section without one fails). Tests needing data that isn't in the repository
+(ACE tables, a U-235 run) skip themselves. `tests/test_desktop.py` also launches the
+desktop window headless (Qt offscreen, software WebGL) when pywebview's Qt backend is
+installed, and closes it.
 
-`tests/gui` starts the app on a free port with a throw-away library and project folder
-and drives it in headless Chromium: the three panes and the fold, both splitters (drag,
-limits, double-click, keys, remembered sizes), the drawer, a small window, every tab, the
-editor (typing, folding, Open, Save), the Tallies table (add, dropdown picks, ticked rows,
-filter, sort), Materials (library filter, composition filter, user copies, into the deck),
-Modifiers / Responses (new binning, E722 import), the Bateman tab's deck irradiation
-(the S_N plan from the Run tab, step 1's deck, an MCTAL, the next step's deck), Source
-(distributions, a decay source
-added to the deck with its confirm, surface source preview / write / SSR link), source points in the plotter (the suite's
-sample, the count, the cut, MCNP's own points from a stand-in MCNP, its errors), Physics / VR cards, the project browser (tree, guard, save to disk), Outputs
-and Geometry (deck replace with confirm / cancel, CAD), distributions (equation, presets,
-library, SDEF fields), the Data tab (a new material on the chart of nuclides, a nuclide's
-data, the cells' cross sections), the Bateman tab (an
-inventory, its views, kept as a decay source and as a material),
-collisions, the new-tally picker and stray modifiers, dependents / renumbering, KSRC,
-repeated structures (pins, lattices, drag and drop, fill), the Run tab (here, and on a
-stand-in cluster), boundary conditions, transformations, volumes, the MT card, tally
-details and BURN, tooltips and folding sections. `test_deck_sync.py` checks the deck and the tabs both ways: hand edits of
-the deck reaching each tab's controls (the open tab at once, closed ones when opened) and
-the controls no other test drives writing the deck. A test fails if a callback returns
-an HTTP error, the page throws, the console logs an error, or the server prints a
+**Browser tests** (`tests/gui`, ~165, about 45 minutes here) start the app on a free port
+with a throw-away library and project folder and drive it in headless Chromium: the
+three panes and the fold, both splitters (drag, limits, double-click, keys, remembered
+sizes), the drawer, a small window, every tab, the editor (typing, folding, Open, Save),
+the Tallies table (add, dropdown picks, ticked rows, filter, sort; a tally inside
+repeated structures, level by level), Materials (library filter, composition filter,
+user copies, into the deck), Modifiers / Responses (new binning, E722 import, attenuators,
+special treatments), the Bateman tab (an inventory, its views, kept as a decay source and
+as a material; the deck's irradiation: the S_N plan from the Run tab, step 1's deck, an
+MCTAL, the next step's deck), Source (distributions with their presets — the bias's too
+—, a decay source added to the deck with its confirm, the arbitrary source's variables,
+joint tables and file), source points in the plotter (the suite's sample, the count, the
+cut, MCNP's own points from a stand-in MCNP, its errors), Physics / VR cards, the project
+browser (tree, guard, save to disk), Outputs (a run, its tallies, convergence, rebinning,
+the reactor's numbers, weight windows from FMESH, its deck into the editor), Geometry
+(deck replace with confirm / cancel, CAD, meshing and both mesh downloads, cut-plane
+presets, a cell hidden from the legend, the plotter's views), the Data tab (a new material
+on the chart of nuclides, a nuclide's data, the cells' cross sections; the nuclear data
+libraries: update, install, the XSDIR order, new rules reviewed, All shown), the history
+(revisions, configurations, study cases, runs), Parameterization from placeholders to the
+zip of decks, overlaps and gaps (the lines, the full check merged in, what the lines
+missed, Stop), the grids and the exact FMESH share, collisions, the new-tally picker and
+stray modifiers, dependents / renumbering, KSRC, repeated structures (pins and their
+rings, lattices, picking and filling, axial zones at temperatures, zone copies rebuilt
+after a hand edit), the Run tab (here, on a stand-in cluster, the command kept), boundary
+conditions, transformations, volumes, the MT card, tally details and BURN, tooltips and
+folding sections. `test_deck_sync.py` checks the deck and the tabs both ways: hand edits
+of the deck reaching each tab's controls (the open tab at once, closed ones when opened)
+and the controls no other test drives writing the deck. A test fails if a callback
+returns an HTTP error, the page throws, the console logs an error, or the server prints a
 traceback. Set `MCNP_SUITE_PYTHON` to run the app with another interpreter than pytest's
-(e.g. a venv that has Dash but not Playwright). It skips itself when Playwright is missing.
+(e.g. a venv that has Dash but not Playwright). They skip themselves when Playwright is
+missing.
+
+**Finding what isn't tested.** Line coverage, the browser tests' server and the worker
+processes included:
+
+    COVERAGE_PROCESS_START=.coveragerc python -m pytest tests      # parallel = true in it
+    coverage combine && coverage report
+
+(with `[run] parallel = true`, `source = mcnp_suite`, `sigterm = true` in the file;
+coverage's own `.pth` starts it in every Python process). And the callbacks no browser test
+sets off:
+
+    MCNP_SUITE_CALLBACK_LOG=/tmp/cb.log python -m pytest tests/gui
+    python tools/callback_gaps.py /tmp/cb.log
+
+On 2026-12-12 the browser tests set off 335 of the 359 server callbacks. Of the suite's
+own, all but eight: *Select all* of six Tallies tables (one function, made per table and
+tested on Binning), PIKMT's copy of the deck (it needs photon production tables) and the
+libraries' Cancel (one `jobs.cancel`). The rest are mcnpviz's controls in the Results and
+weight-window views and cut planes 2 and 3's presets (the same code as plane 1's), tested
+in mcnpviz. Line coverage of the engine modules is 80–100 % (numba kernels and
+per-platform desktop code aren't traced).
 
 ## Architecture
 
@@ -1531,8 +1581,12 @@ Table edits reach `dispatch` through `data_timestamp` (user edits only), so the 
 graph stays acyclic. Geometry results reach the editor the same way: a conversion job
 leaves the new deck in the `geo-converted` store and `dispatch` merges it into the editor
 text. Long work (conversion, meshing, building the deck's solids, sampling) runs in
-threads; OpenCASCADE shapes and meshes stay on the server (`jobs.STORE`), the page only
-holds their keys.
+threads (`jobs.start`); OpenCASCADE shapes and meshes stay on the server (`jobs.STORE`),
+the page only holds their keys. Long numerical work that would hold Python's interpreter
+lock — the full geometry check, the FMESH's exact share outside the geometry — runs in a
+process of its own (`jobs.start_process` → `python -m mcnp_suite.worker`: the arguments
+go in as a pickle on stdin, progress comes back line by line on stdout, the result as a
+pickle in a file; Stop kills the process), so the page stays responsive meanwhile.
 
     tab edits ──► dispatch ──► editor.value ──► deck-model (revision) ──► view-<tab> ──► open tab
                      ▲
@@ -1555,7 +1609,11 @@ editor shares that thread, so the time goes there, not to the server. So an edit
 as few callbacks as possible:
 - the editor reports its text after a 500 ms pause (`ui/editor.DEBOUNCE_MS`), and
   everything an edit changes outside the open tab — the deck's revision, its name (●), the
-  study's cases, a renumbered tally's modifiers — is one callback (`app.deck_changed`);
+  study's cases, a renumbered tally's modifiers, the status bar's counts — is one callback
+  (`app.deck_changed`);
+- a closed tab's view set off by anything but its view store (a library changed, a
+  background result arrived) draws nothing: its store is cleared instead, so it draws
+  when the tab opens (`ui/drawn.closed`);
 - a view sends only what changed (`ui/drawn.changed`, or `@drawn.view` on a callback: a
   digest per output, kept in the browser): a redraw that changes nothing re-renders nothing
   and sets off nothing chained (the Materials, Geometry and Tallies views; a table the
@@ -1594,32 +1652,43 @@ parameters once (`deck.cardio`), however many views ask.
       app.py            the shell: layout, rail, the writer (dispatch), save, plotter switching
       tabs/             one module per tab; a tab's sections are <tab>_<section>.py
         __init__.py     the rail (tab, label, module) and the tabs that write through dispatch
-        geometry.py     + geometry_lattices.py, geometry_bounds.py, geometry_refs.py, source_points.py (plotter layer)
-        materials.py    + materials_cells.py, materials_new.py, materials_xs.py
-        source.py       + source_distributions.py, source_ksrc.py, source_arbitrary.py
-        bateman.py      the Bateman tab (inventory, time, views, keep)
+        geometry.py     + geometry_lattices (repeated structures, axial zones), _bounds
+                        (boundary conditions), _check (overlaps and gaps), _regions
+                        (highlighted), _grids (FMESH / MESH / WW grids), _transforms,
+                        _volumes, _refs (cells and surfaces), source_points (plotter layer)
+        materials.py    + materials_cells (assignments), materials_burn (BURN, ACT)
+        data.py         + data_xs, data_nuclide (the views), data_libraries (nuclear data)
+        source.py       + source_distributions, source_ksrc, source_arbitrary
+        bateman.py      the Bateman tab (inventory, time, views, keep; irradiate the deck)
         tallies.py + tally_assign.py (what applies to each tally)   modifiers.py (Modifiers + Responses)
         physics.py   variance_reduction.py
-        deterministic.py   parameterization.py   reports.py   run.py
+        deterministic.py   parameterization.py   reports.py   run.py   manual.py
         outputs.py      + outputs_reactor.py, outputs_ww.py
+        history.py      the deck's history (drawn in the plotter)
         cards.py        the card blocks and per-cell tables Source / Physics / VR / Reports share
       deck/             syntax (text), model (reading), edit (edits) re-exported as `deck`;
                         cardio, cardspec, refs, reports, study
-      geometry/         cad, mesh, umesh, lattices, axial, boundaries, views, slices, tritrace
-      source/           sdef, functions, sampling, mcnp_sample, distributions, equations,
-                        decay, inventory (Bateman solves), depletion (deck irradiation
-                        steps), ksrc, arbitrary, rssa, generic,
-                        joint (tables, Rosenblatt)
-      tallies/          tallycheck, units, reactions, tallyrows, edit, collisions,
-                        special (FT configurations), details (FS SD SF CF FQ TF),
+      geometry/         cad, mesh, umesh, views, slices, tritrace (the plotter's drawings);
+                        lattices, axial, unfold, transforms, boundaries, bcview, volumes,
+                        regions, grids; check (lines), certify + certcheck (the full check)
+      source/           sdef, sdefedit, functions, sampling, mcnp_sample, distributions,
+                        equations, dependent, cellsample, decay, inventory (Bateman
+                        solves), depletion (deck irradiation steps), ksrc, adjoint,
+                        arbitrary, rssa, generic, rng, joint (tables, Rosenblatt)
+      tallies/          tallycheck, units, reactions, definitions, tallyrows, edit, chains,
+                        collisions, special (FT configurations), details (FS SD SF CF FQ TF),
                         attenuators, rebin
-      materials/        matdb, nuclide_chart
-      runs/             runner, runfiles, project, mctal, wwgen, deterministic, reactor
-      ui/               widgets (sections, tables, fields …), plots, themes, theme_editor,
-                        editor (the only DashCodeMirror6 import), project_browser,
-                        drawn (views send only what changed)
-      nucdata/          elements, ident, xsdir, ace, resolve, xsview, libraries
-      library.py  jobs.py  settings.py  siblings.py  desktop.py
+      materials/        matdb, nuclide_chart, burn, act, temperature
+      runs/             runner, cluster, runfiles, project, mctal, convergence, wwgen,
+                        deterministic + dxsolve + meshjob (jobs that also run on a cluster),
+                        reactor
+      history/          store (revisions, configurations, study cases), diff (summaries)
+      ui/               widgets (sections, tables, fields …), tablequery, plots, themes,
+                        theme_editor, editor (the only DashCodeMirror6 import),
+                        project_browser, drawn (views send only what changed), help
+      nucdata/          elements, ident, xsdir, ace, resolve, xsview, thermal,
+                        nuclide_data, libraries (nd_manager's port)
+      library.py  jobs.py  worker.py  settings.py  siblings.py  desktop.py
 
 Each package's `__init__.py` lists its modules. The packages under `tabs/` and `ui/` are
 the only ones that import Dash; everything else is plain Python (text in, text out for
@@ -1977,4 +2046,15 @@ report rounds to 0.000000 are left off the M card. Library M cards carry the nam
 `$` comment and a `c PNNL-15870 Rev. 2, #n` line above, so the panel can tell a material
 is already in the deck.
 
-`data/responses/demo_unit.json` is a flat placeholder.
+`data/responses/`: `mcnp_appendix_f.json` (the 38 dose-function listings of the MCNP 6.3
+manual's Appendix F.1, parsed by `tools/build_responses.py`), `openmc_icrp.json`
+(OpenMC's ICRP-116 and ICRP-74 tables, MIT) and `demo_unit.json`, a flat placeholder.
+
+`data/decay/` (see its README.md): `chains.json.gz` (ENDF/B-VIII.0 decay sublibrary:
+3,820 nuclides, their modes, branchings and daughters), `yields.json.gz` (ENDF/B-VIII.0
+neutron-induced and spontaneous fission yields), `branching.json.gz` (isomeric
+branching, MF8 / MF9 / MF10 of the neutron sublibrary), `states.json.gz` (levels, spin
+and parity, mode Q values, mean decay energies), all from `tools/build_endf.py` and NNDC's
+ENDF/B-VIII.0 files; `lines.json.gz` (emission lines from UKAEA decay_2012 via
+actigamma, `tools/build_decay.py`) and `sf.json` (spontaneous-fission Watt spectra and
+yields, the manual's Listing 5.29).

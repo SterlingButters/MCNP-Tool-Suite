@@ -56,6 +56,12 @@ def test_new_from_an_equation_saved_and_used_by_sdef(app):
     app.pick("dl-sp-preset", "Maxwell fission spectrum")
     assert app.prop("dl-sp-eq", "value") == r"\sqrt{E}e^{-E/a}"
     assert app.prop("dl-sp-params", "data") == [{"name": "a", "value": 1.2895}]
+    # a preset for the bias (SB) too: its own equation and parameters
+    app.radio("dl-sb-from", "equation")
+    app.pick("dl-sb-preset", "Maxwell fission spectrum")
+    assert app.prop("dl-sb-eq", "value") == r"\sqrt{E}e^{-E/a}"
+    assert app.prop("dl-sb-params", "data") == [{"name": "a", "value": 1.2895}]
+    app.radio("dl-sb-from", "none")
     for id, v in (("dl-count", "8"), ("dl-name", "Maxwell test")):
         f = app.page.locator(f"#{id}")
         f.fill(v)

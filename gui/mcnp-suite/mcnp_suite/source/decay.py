@@ -472,8 +472,8 @@ def above(em: Emission, binning: dict) -> float:
     return r / em.rate if em.rate else 0.0
 
 
-def emissions(atoms: dict[str, float], particles=("p",), positron_annihilation: bool = True,
-              min_rate_fraction: float = 0.0, e_min: float = 0.001) -> dict[str, Emission]:
+def emissions(atoms: dict[str, float], particles=("p",), min_rate_fraction: float = 0.0,
+              e_min: float = 0.001) -> dict[str, Emission]:
     """Emission rates (per second) of the selected particles from these atoms.
 
     Photons: gamma + x-rays (511 keV annihilation photons included unless positrons are
@@ -756,33 +756,6 @@ def written_block(text: str) -> list[str]:
 def emitter_mass(atoms: dict[str, float]) -> float:
     """Grams of these atoms."""
     return sum(N * mass_u(n) for n, N in atoms.items()) / N_A
-
-
-def cell_geometry(text: str, cell: int, resolution: int = 64):
-    """(bounding box ((x0,x1),(y0,y1),(z0,z1)), estimated volume cm³) of a cell, from the
-    deck's CSG on a grid (mcnpviz.csg); the box is padded by one grid step so CEL rejection
-    never misses a corner. None when mcnpviz is missing or the cell can't be drawn."""
-    try:
-        from mcnpviz import csg
-    except Exception:                                    # noqa: BLE001
-        return None
-    try:
-        model = csg.MCNPModel.from_string(text)
-        b = model.guess_bounds(pad=0.02)
-        mesh = csg.cell_mesh(model, int(cell), bounds=b, resolution=resolution)
-    except Exception:                                    # noqa: BLE001
-        return None
-    if mesh is None:
-        return None
-    V, F = np.asarray(mesh[0], float), np.asarray(mesh[1], int)
-    if not len(V):
-        return None
-    step = max(b[1] - b[0], b[3] - b[2], b[5] - b[4]) / resolution
-    lo, hi = V.min(0) - step, V.max(0) + step
-    tri = V[F]
-    vol = abs(float(np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])).sum()) / 6)
-    box = tuple((float(f"{a:.6g}"), float(f"{c:.6g}")) for a, c in zip(lo, hi))
-    return box, vol
 
 
 def source_distributions(text: str) -> set[int]:

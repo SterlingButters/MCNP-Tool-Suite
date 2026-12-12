@@ -15,11 +15,24 @@ from __future__ import annotations
 import math
 import re
 
-from ..tabs.materials_cells import filters
 
+# one clause of the table's filter_query: {column} op value (Dash writes the value in
+# quotes when it holds spaces; op carries an s / i prefix for the case)
+_CLAUSE = re.compile(r'\{(\w+)\}\s+[si]?(contains|datestartswith|>=|<=|!=|=|>|<)\s+'
+                     r'("(?:[^"\\]|\\.)*"|\S+)')
 UNITS = {"ns": 1e-9, "us": 1e-6, "µs": 1e-6, "ms": 1e-3, "s": 1.0, "min": 60.0, "m": 60.0,
          "h": 3600.0, "d": 86400.0, "y": 3.15576e7, "a": 3.15576e7}
 _NUM = re.compile(r"^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*([a-zµ]*)\s*$")
+
+
+def filters(query: str) -> dict:
+    """{column: (op, text)} of what is typed in the table's filter row."""
+    out = {}
+    for col, op, val in _CLAUSE.findall(query or ""):
+        if val.startswith('"'):
+            val = re.sub(r'\\(.)', r"\1", val[1:-1])
+        out[col] = (op, val.strip())
+    return out
 
 
 def _number(text: str, time: bool):

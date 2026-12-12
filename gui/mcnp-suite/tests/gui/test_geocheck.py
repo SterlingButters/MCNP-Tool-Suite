@@ -144,6 +144,36 @@ def test_what_the_lines_missed_is_said_when_the_full_check_finds_it(app, tmp_pat
     assert not app.errors
 
 
+def test_stop_stops_both_checks(app):
+    """Stop while the lines run: what they found by then is shown, the full check is
+    stopped too, and the section says so."""
+    app.set_editor(MISSED)
+    app.tab("Geometry")
+    app.page.locator("#chk-section").scroll_into_view_if_needed()
+    f = app.page.locator("#chk-lines")
+    f.fill("200000")
+    f.press("Enter")
+    app.page.locator("#chk-go").click()
+    app.page.wait_for_function("() => /lines/.test(document.querySelector('#chk-status')"
+                               ".innerText)", timeout=30000)
+    assert app.page.locator("#chk-stop").is_visible()
+    app.page.locator("#chk-stop").click()
+    for _ in range(120):
+        app.wait_idle()
+        if app.prop("chk-result", "data") and not app.page.locator("#chk-stop").is_visible():
+            break
+        time.sleep(0.5)
+    summary = app.page.locator("#chk-summary").inner_text()
+    assert "stopped" in summary and "of 200,000" in summary, summary
+    assert app.page.locator("#chk-full-status").inner_text() == \
+        "Full check stopped: only what the lines found is listed."
+    assert not (app.prop("chk-result", "data") or {}).get("full")
+    f.fill("2000")
+    f.press("Enter")
+    app.wait_idle()
+    assert not app.errors
+
+
 def test_grids_drawn_over_the_deck(app):
     """Grids on: the deck's FMESH and MESH card drawn as lines and named in the read-out."""
     app.set_editor(GAP.replace("nps 10", "fmesh4:n geom=xyz origin=-6 -6 -6 imesh=6 iints=6 "

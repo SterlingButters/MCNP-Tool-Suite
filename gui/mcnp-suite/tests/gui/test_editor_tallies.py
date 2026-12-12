@@ -356,3 +356,68 @@ def test_block_delimiters_stay_when_folded(app):
     assert app.page.locator(".cm-foldPlaceholder").first.inner_text() == "⋯ 3 lines"
     assert delims.count() == 3 and delims.first.is_visible()
     assert app.editor_text() == deck
+
+
+LATTICE = """chains
+1 0 -1 fill=1 imp:n=1 $ the box holds the lattice
+2 0 1 imp:n=0
+10 0 -10 11 -12 13 lat=1 u=1 imp:n=1
+     fill=-1:1 -1:1 0:0 2 2 2 2 2 2 2 2 2
+20 1 -1 -20 u=2 imp:n=1 $ pin
+21 0 20 u=2 imp:n=1 $ water
+
+1 rpp -1.5 1.5 -1.5 1.5 -5 5
+10 px 0.5
+11 px -0.5
+12 py 0.5
+13 py -0.5
+20 cz 0.3
+
+m1 1001 1
+sdef
+nps 10
+"""
+
+
+def test_a_tally_inside_repeated_structures(app):
+    """New tally › inside repeated structures: each level offers only the cells that hold
+    the one before; a lattice's elements narrow it; the bin is written as MCNP's chain."""
+    app.set_editor(LATTICE)
+    if app.side_title() != "Tallies":
+        app.tab("Tallies")
+    app.radio("rs-mode", "inside repeated structures")
+    assert app.visible("#rs-builder") and not app.visible("#tally-on")
+    assert {o["value"] for o in app.prop("rs-0", "options")} == {10, 20, 21}
+    assert not app.visible("#rs-row-1")
+    app.pick("rs-0", "cell 20")
+    assert app.visible("#rs-row-1")
+    assert [o["value"] for o in app.prop("rs-1", "options")] == [10]      # the lattice
+    app.pick("rs-1", "cell 10")
+    assert app.visible("#rs-el-1")                                       # lattice: elements
+    assert [o["value"] for o in app.prop("rs-2", "options")] == [1]
+    app.pick("rs-2", "cell 1")
+    assert app.page.locator("#rs-preview").inner_text() == "(20 < 10 < 1)"
+    assert "1 bin" in app.page.locator("#rs-count").inner_text()
+    el = app.page.locator("#rs-el-1")
+    el.fill("0 0 0")
+    el.press("Enter")
+    app.wait_idle()
+    assert app.page.locator("#rs-preview").inner_text() == "(20 < 10[0 0 0] < 1)"
+    el.fill("a b")
+    el.press("Enter")
+    app.wait_idle()
+    assert app.page.locator("#rs-count").inner_text().startswith("✕")
+    el.fill("-1:1 0 0")                                      # a range needs all three
+    el.press("Enter")
+    app.wait_idle()
+    assert app.page.locator("#rs-count").inner_text().startswith("✕")
+    el.fill("-1:1 0:0 0:0")
+    el.press("Enter")
+    app.wait_idle()
+    app.page.locator("#add-tally").click()
+    app.wait_idle()
+    text = app.editor_text()
+    assert re.search(r"^F\d+:p \(20 < 10\[-1:1 0:0 0:0\] < 1\)\s*$", text, re.M), text
+    app.radio("rs-mode", "cells / surfaces")
+    assert not app.visible("#rs-builder") and app.visible("#tally-on")
+    assert not app.errors

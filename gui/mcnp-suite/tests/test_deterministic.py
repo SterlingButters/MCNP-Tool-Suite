@@ -353,3 +353,32 @@ def test_a_deck_s_tet_mesh_solved_as_it_is(xsdir, tmp_path):
     # (the estimate is the adjoint flux at the source point: with the block's response as
     # a volume adjoint source and only qr2x2 that flux has ray effects of its own, ±20 %)
     assert Path(ww).exists() and c["estimate"] == pytest.approx(f4["value"], rel=0.25)
+
+
+def test_the_solve_as_a_cluster_job(xsdir, tmp_path):
+    """The Run tab's cluster jobs copy runs/dxsolve.py and a pickle of the problem to the
+    job folder and run ``python dxsolve.py job.pkl`` there (no suite, no Dash): its
+    result is the same solve's."""
+    import pickle
+    import shutil
+    import subprocess
+    import sys
+    from mcnp_suite.runs import dxsolve
+    s = small("cadis", [4])
+    b = D.build(DECK, s, xsdir, log=lambda m: None, cache=str(tmp_path / "c"))
+    here = D.run(b, s, log=lambda m: None, ww_path=str(tmp_path / "here.ww"))
+    job = tmp_path / "job"
+    job.mkdir()
+    with open(job / "dx_job.pkl", "wb") as fh:
+        pickle.dump(dxsolve.job(b, s, "there.ww"), fh)
+    shutil.copy(dxsolve.__file__, job / "dxsolve.py")
+    ordinates = Path(__file__).resolve().parents[3] / "ordinates"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ordinates)] + sys.path)}
+    r = subprocess.run([sys.executable, "dxsolve.py", "dx_job.pkl"], cwd=job, env=env,
+                       capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert "solving on 1 rank(s)" in r.stdout and "done in" in r.stdout
+    with open(job / "dx_result.pkl", "rb") as fh:
+        there = pickle.load(fh)
+    assert there["ranks"] == 1 and (job / "there.ww").exists()
+    assert there["estimate"] == pytest.approx(here["estimate"], rel=1e-9)

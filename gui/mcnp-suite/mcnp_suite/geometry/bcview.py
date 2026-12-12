@@ -56,12 +56,13 @@ def _as_plane(s) -> Optional[Tuple[np.ndarray, float]]:
 
 
 def read(text: str) -> List[Boundary]:
-    """The surfaces with a boundary condition (mcnpcsg reads the cards as MCNP does)."""
+    """The surfaces with a boundary condition (mcnpcsg reads the cards as MCNP does; the
+    model the other views of this edit read)."""
     from ..siblings import ensure_path
     ensure_path()
-    from mcnpcsg import MCNPModel
+    from . import csg_model
     try:
-        m = MCNPModel.from_string((text or "") + "\n")
+        m = csg_model(text or "")
     except Exception:                                   # noqa: BLE001 - the deck mid-edit
         return []
     out = []

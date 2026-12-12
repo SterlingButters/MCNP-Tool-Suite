@@ -99,15 +99,6 @@ def test_cards_and_replacement():
     assert again.count("SDEF") == 1
 
 
-def test_cell_geometry_estimate():
-    g = decay.cell_geometry(DECK, 1)
-    if g is None:
-        pytest.skip("mcnpviz not available")
-    box, vol = g
-    assert vol == pytest.approx(4188.79, rel=0.03)
-    assert all(lo < -10 and hi > 10 for lo, hi in box)
-
-
 def test_age_runs_on_the_bateman_package():
     import sys
     decay.age({"Cs-137": 1e20}, 3600.0)

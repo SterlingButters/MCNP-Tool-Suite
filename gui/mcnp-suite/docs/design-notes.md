@@ -2646,3 +2646,266 @@ approach for FMESH and geometry)". Yes: lines (and points) find only what they c
   table's ⚠, and the status bar says when it turned a warning on ("the quick estimate from
   points missed that") or off ("only 0.49 % outside after all"). Spherical meshes and a
   part of a turn keep the sampled share ("about, from points").
+
+## The deterministic check: the mathematics (2026-12-12)
+
+What `geometry/certify.py` and `geometry/certcheck.py` compute, and what their answers
+guarantee. Notation: a box is $B = [m-h,\, m+h]$ (centre $m$, half-widths $h \in
+\mathbb{R}^3_{>0}$); a surface is the zero set of its sense function $f_s$ (MCNP's sense:
+negative where $f_s < 0$); a cell is a Boolean formula over the senses of its surfaces
+(the ray tracer's postfix program, every TR folded into the coefficients).
+
+### 1. The question, as a key per point
+
+In a domain (a universe in the window where it is used, §8) every point $x$ gets a key:
+
+- *cover* (gaps and overlaps): $0$ when exactly one cell of the domain holds $x$; *gap*
+  when none does; *overlap* $(a, b)$ when two or more do, $a < b$ the two smallest ids
+  (stored as $1 + a\cdot 10^8 + b$);
+- *outside* (FMESH): $1$ when $x$ is in no live cell of universe 0 (or in one of zero
+  importance for the mesh's particle), else $0$; the mesh's own region (its box, or the
+  cylinder and two planes of an RZT mesh) is one more cell the box must be in.
+
+The answer is $V_k = \operatorname{vol}\{x \in R : \text{key}(x) = k\}$ for every $k \neq 0$,
+and, for the check, whether any $V_k > 0$ at all.
+
+### 2. Each surface bounded over a box
+
+*Plane* $f = n\cdot x - d$: the range over $B$ is exact,
+$$f(B) = \big[\, n\cdot m - d - \textstyle\sum_i |n_i| h_i,\;\; n\cdot m - d + \sum_i |n_i| h_i \,\big].$$
+
+*Quadric* $f = x^\top Q x + g\cdot x + k$ (the GQ coefficients, $Q$ symmetric): Taylor's
+expansion about $m$ ends at second order, so for $|\delta_i| \le h_i$
+$$f(m+\delta) = f(m) + \nabla f(m)\cdot\delta + \delta^\top Q\,\delta,\qquad \nabla f(m) = 2Qm + g,$$
+$$|\nabla f(m)\cdot\delta| \le \textstyle\sum_i |\nabla_i f(m)|\, h_i,\qquad |\delta^\top Q\delta| \le \sum_{ij} |Q_{ij}|\, h_i h_j .$$
+So $f(m) \pm r$ with $r = |\nabla f(m)|\cdot h + h^\top |Q|\, h$ is a true (if not tight)
+range. A surface whose range excludes 0 has one sense on all of $B$ (T or F); otherwise it
+is undecided (U). A range touching 0 within $10^{-12}$ of its size counts as decided (a
+surface lying on a box face). Since the range's width is $\approx 2\,|\nabla f|\cdot h$, a
+surface stays undecided only in boxes within about that distance of it: the undecided
+boxes form a shell of thickness $O(h)$ around the surfaces. One-sheet cones and tori
+aren't bounded (always U): boxes on them are split to the floor of §7.
+
+### 3. Three-valued logic
+
+The senses are combined in Kleene's logic (AND: F if either is F, T if both are T, else
+U; OR dually; NOT swaps T and F, keeps U). It is *sound*: if a formula is T (F) over $B$,
+it is true (false) at every point of $B$, because every U stands for "either" and the
+connectives are monotone in that order. So a box where every cell is decided has one key
+everywhere. A cell with a long program (a void that is the complement of a thousand
+bodies) is first *simplified* per chunk of nearby boxes: the primitives with one sense on
+the whole chunk are put in and absorbed (`x AND F = F`, `x OR F = x`, …), leaving a few
+terms.
+
+### 4. Shannon expansion, and which sign patterns exist
+
+A box left undecided with $K \le 4$ undecided surfaces is tried every way: for each of
+the $2^K$ sign patterns $\sigma \in \{+,-\}^K$ the cells are evaluated with those senses
+put in (now two-valued) and the key computed. Every point of $B$ realises one pattern, so
+if all patterns that *can occur in B* give the same key, $B$ has that key everywhere. This
+decides a box that straddles the boundary between two cells (inside one on each side)
+although neither cell alone is decided on it.
+
+The catch is "can occur": a pattern that no point of $B$ has must not be counted, or a box
+between two concentric spheres would always look like it might hold "inside the small
+one, outside the big one". Patterns are ruled out by *pairwise implications* between
+surfaces of one shape: two planes with parallel normals, or two quadrics with
+proportional quadratic parts ($Q_i = \alpha Q_j$: concentric spheres, coaxial cylinders,
+offset copies). Then
+$$\gamma = f_i - \alpha f_j$$
+is linear (planes: constant), so its range over $B$ is exact (§2). If $\gamma > 0$ on $B$
+then $f_i > \alpha f_j$ there, and
+
+- $\alpha > 0$: wherever $f_j \ge 0$, $f_i > 0$ — the pattern ($i$ negative, $j$
+  positive) is impossible;
+- $\alpha < 0$: wherever $f_j \le 0$, $f_i > 0$ — ($i$ negative, $j$ negative) is
+  impossible;
+
+and symmetrically for $\gamma < 0$ (with $i$ positive). For spheres of radii $r_1 < r_2$
+about one centre, $\alpha = 1$ and $\gamma = r_2^2 - r_1^2 > 0$ everywhere: inside the
+small one and outside the big one never happens. Without this, a test deck left 71,000
+boxes undecided. The test is sufficient, not complete (three surfaces can exclude a
+pattern no two of them exclude); a pattern kept wrongly only keeps a box undecided, so
+it costs splitting, never a wrong key.
+
+### 5. Exact line integration in an undecided box
+
+An undecided box with $K \le 10$ undecided surfaces is integrated along lines parallel to
+one axis $a$: the axis its surfaces cross most steeply,
+$$a = \arg\max_{c}\ \sum_s \frac{|\partial_c f_s(m)|}{|\nabla f_s(m)|}\, h_c .$$
+On the line $x(t) = (y, t)$ ($y$ the two other coordinates) each $f_s$ is a polynomial of
+degree $\le 2$ in $t$, so its roots are found exactly. The $\le 2K$ roots in $[m_a-h_a,\,
+m_a+h_a]$ cut the line into pieces on each of which every sense is constant, hence the
+key is constant; it is read from the box's table of all $2^K$ patterns (built once per
+box; impossible patterns by §4 entered as 0). The length of key $k$ on the line,
+$L_k(y)$, is therefore exact, and
+$$V_k(B) = \int_{\text{face}} L_k(y)\, dy \;\approx\; \sum_{p,q=1}^{6} w_p w_q\, L_k(y_{pq})$$
+(6 × 6 Gauss–Legendre on the face). The rule is exact for polynomials of degree $\le 11$
+in each variable; its error comes only from where $L_k$ is not smooth over the face:
+
+- a plane *parallel* to the lines crosses the face ($L_k$ jumps): removed exactly — the box
+  is first cut into parts at every axis-aligned plane that runs along its lines, and
+  each part is integrated on its own;
+- a root leaving the box through an end face, two surfaces meeting, or a quadric's two
+  roots merging (a silhouette, where $\partial_a f = 0$; $L_k$ has a square-root edge
+  there). Choosing the steepest axis keeps silhouettes out of most boxes. These are
+  curves on the face, so they lie in a vanishing fraction of the undecided boxes as the
+  boxes shrink.
+
+The estimate at a level is the decided volume plus the line volumes of the undecided
+boxes (a box with more than 10 undecided surfaces counts half its volume, as unknown); it
+stops when two levels agree within the tolerance. The decided volume alone is a
+certified lower bound and adding every undecided box an upper bound.
+
+### 6. Convergence, measured
+
+The bracket's width is the volume of the undecided shell, $\approx \text{area}\times h$:
+it halves per level (first order). The estimate's error falls 4–7× per level here, about
+second order or better (`outside_volume`, tolerance 1e-7):
+
+| level | boxes | bracket (TR'd cylinder in a sphere) | estimate error | boxes | bracket (demo core FMESH) | estimate error |
+|---|---|---|---|---|---|---|
+| 2 | 64 | 0.64 | +8.6e-4 | 64 | 0.75 | −8.4e-4 |
+| 3 | 256 | 0.38 | −8.0e-4 | 384 | 0.44 | +1.1e-4 |
+| 4 | 1,216 | 0.19 | −6.6e-5 | 1,792 | 0.23 | −2.2e-5 |
+| 5 | 4,800 | 0.10 | +3.0e-5 | 7,680 | 0.12 | +1.9e-5 |
+| 6 | 21,120 | 0.053 | +8.8e-7 | 31,744 | 0.062 | −1.7e-6 |
+| 7 | 87,808 | 0.027 | +9.3e-7 | 129,024 | 0.031 | −6.1e-7 |
+| 8 | | | | 520,192 | 0.016 | +8.4e-9 |
+
+(exact shares 0.2009469 and $1 - \pi/4$). The stopping test (two levels within tol) is a
+heuristic, not a bound: the errors' signs alternate, so the change between levels has
+been larger than the error left in every case measured.
+
+### 7. What the full check guarantees
+
+`certcheck.check_domain` runs §2–5 per domain with the *cover* key and refines by need,
+not by a tolerance alone. After each level, an undecided box is split again when
+
+1. it has more than 10 undecided surfaces (no table, no lines), or
+2. its table (§5, possible patterns only) admits a problem key that has not been
+   *confirmed* yet (found on a decided box or a line piece somewhere), or one whose
+   total volume still moved by more than 1 % since the previous level,
+
+and is *unresolved* when it needs splitting but is already smaller than $2\times10^{-6}$ of
+the domain's diagonal (or the time or box budget is spent). Hence, when the check ends:
+
+- every decided box's key is certain (§2–4, up to floating-point rounding);
+- in every other box, each problem key that could occur there has been found elsewhere
+  and its volume has settled;
+- so **no problems and nothing unresolved proves the domain has no gap and no overlap**;
+  a problem the check didn't report can only lie in the unresolved boxes, whose total
+  volume is reported — an upper bound on whatever it might be. Lines can't give that:
+  a problem no line crosses is simply not seen.
+
+A problem's volume is its decided boxes plus its line volumes in the boxes left
+unsplit; "settled" (two levels within 1 %) is again a heuristic stop, measured within
+0.2 % on the test decks (shell overlap 0.3141 for 0.31410; gap shell 0.6286 for
+0.62857; a lattice miss of 80 exactly).
+
+Every reported problem is also *witnessed*: a point of it (a box or piece centre) is
+carried through the domain's instance maps and classified by mcnpcsg's Classifier — the
+same code the lines use — so a report never rests on the bounds alone.
+
+### 8. Domains: why checking a universe once is enough
+
+A point's cells in a filled cell's universe depend only on the point in that universe's
+coordinates, and only points inside the filling cell are reached. So the cover question
+for universe $u$ placed through cell $c$ is the question for $u$ alone over the region
+$W = T^{-1}(c)$ (the window: $c$'s region carried back through TRCL and the fill
+transformation $T$), and every placement with the same $(u, W)$ asks the same question.
+The check therefore takes, as domains: universe 0 in the check box; each filled cell's
+universe in its window; each lattice's element universes in element 0's window, grouped
+by (universe, element transformation), with a count. A domain's box is first shrunk to
+$W$'s exact extent per axis (branch and bound on the same box bounds). A problem's volume
+is its volume in the domain times the share of its instances that are reached, times the
+count. The lattice cell itself is checked against its fill array: a point inside the
+lattice cell but beyond the array's elements is a *lattice miss* (LAT=1: the array's
+planes; LAT=2: each element's hexagon).
+
+### 9. Limits
+
+Floating point: ranges within $10^{-12}$ of 0 count as decided. Tori and one-sheet cones
+are never decided by §2, so the boxes along them end unresolved. The pairwise test of §4
+misses exclusions that need three surfaces (more splitting, never a wrong key). Cost
+grows with the boundaries' area over $h^2$ and with the length of the programs; the
+1,000-cell deck takes 30 s, a 130-cell deck 1.6 s.
+
+## Optimization sweep and test gaps (2026-12-12)
+
+The user: "As we do incrementally, do an optimization sweep of the codebase. This time also
+look for gaps in testing. Please also update the README for all the changes we've made."
+
+**Measured** (the 1,000-cell deck, `perf26.py`: each tab opened, then an edit, server time
+per callback): the page itself settles in ~7 s here (was ~10); what stood out:
+
+- *Deterministic Solve, first open: 16 s.* Its mesh box default located a 48³ grid of
+  points, and on a deck whose void is the complement of a thousand bodies every point in
+  the void tries every body (~450 µs a point). Scanning slabs from the outside in didn't
+  help (the material starts in the first slabs; the cost is the points between the
+  bodies), nor did evaluating only the material cells point-wise (Python per cell). The
+  box now comes from the cards: the union of the extents of the surfaces the real-world
+  material (or filled) cells are made of, padded as before by 1/47 of the model — 0.1 s,
+  the same boxes on the test decks give or take that padding. mcnpviz's
+  `Tracer.locate` also runs large point sets in chunks on several threads (its kernel
+  holds no GIL; 27 → 11 s for 110,000 random points on two cores; answers equal).
+- *The Tallies tab's tables at page load and on every library change, with the tab
+  closed* (0.2–0.8 s each): they took `mod-lib` and `xsdir-key` as inputs. Now a closed
+  tab's view set off by anything but its view store clears that store and draws nothing
+  (`ui/drawn.closed`); the tab draws when it opens. Found on the way: raising
+  PreventUpdate after `set_props` drops the `set_props` too (Dash sends nothing for a
+  prevented callback), so the view returns `no_update` for every output instead.
+- *The status bar's "N tallies · M materials" was only counted while the Tallies tab was
+  open* (it was an output of the Tallies view): stale on every other tab. It is now part
+  of `app.deck_changed`, which runs on every edit.
+- *The boundaries layer parsed the deck again at each edit*: it reads the shared model
+  (`geometry.csg_model`).
+- *Grids*: the quick share outside the geometry and the exact job were keyed by the whole
+  deck, so changing NPS or a tally re-sampled and started another process. They are
+  keyed by what they depend on (`grids.text_key`: the geometry as drawn and the FMESH /
+  MESH cards).
+
+**Cleaned**: dead names (`deck.model._RESPONSE_TAG`, `_TAGS`, `source.sdef._NUMBER`), an
+unused parameter (`decay.emissions(positron_annihilation=)`), `decay.cell_geometry` (its
+volume estimate went with the old decay source; Geometry › Volumes makes it) and
+`reactor.has_tallies` (a one-liner only a test used); the repeated-structures editor's
+two copies of "sample a box at 7³ points" are one (`lattices._box_hits`); the table
+filter-row parser moved from a tab into `ui/tablequery` (ui no longer imports a tab). No
+dead CSS rule or help text was found (the checker resolves the ids made in f-strings).
+
+**Test gaps.** Unit tests ran under coverage (`COVERAGE_PROCESS_START`, so the worker
+processes count too) and the browser tests' server logged every callback request (a
+test-only `.pth` hook around Flask's `wsgi_app`, `MCNP_CB_LOG`): which server callbacks no
+browser test ever sets off. New unit tests: `test_tablequery` (the Data views' filter
+row, number and time comparisons, menus, natural sorting, pages), `test_regions`
+(highlighted regions: macrobodies, expressions, volumes, errors, the cache),
+`test_grids` (a weight-window file's mesh, part-turn meshes and their cut faces, an edit
+that keeps the exact shares), `test_temperature` (library temperatures and S(α,β) mixing
+from an xsdir, MT0 pairs written once, the loaded xsdir used), `test_deterministic`
+(the solve's cluster job script run on its own: the same estimate).
+
+The callbacks no browser test set off (`tools/callback_gaps.py`, from the test server's
+log: `MCNP_SUITE_CALLBACK_LOG`) were 21 of the suite's own and 18 of mcnpviz's on the
+first run. New browser tests for them: a study from placeholders to the zip of decks
+(`test_study.py`), Stop on both geometry checks, a tally inside repeated structures level
+by level, a run's deck into the editor, the nuclear data libraries' new rules (Use / Keep)
+and All shown, a pin's extra ring, zone copies rebuilt after a hand edit of their base,
+a discrete variable's Add a value, the bias's equation preset, the Run command kept
+across pages, both mesh downloads, the cut-plane presets, a cell hidden from the plotter's
+legend. The test helper `App.prop` reads pattern-matching ids too.
+
+Bugs the new tests found:
+- *Parameterization*: right after Define, Remove stayed disabled for the placeholder just
+  defined (its state was worked out from the deck before the edit); it is worked out again
+  at every edit.
+- *Data › Nuclear data libraries*: All shown ticked the rows but Download / Install stayed
+  disabled — they read the ticked ids, and Dash doesn't derive ids from ticks a callback
+  sets; it sets both now.
+- *Tallies*: the closed-tab gate above, first written with PreventUpdate, lost its
+  `set_props` (four browser tests caught the stale tables).
+
+After them: 335 of the 359 server callbacks set off (163 browser tests, 578 unit tests).
+Left untested, on purpose: *Select all* of the other six Tallies tables (one function,
+made per table, tested on Binning), PIKMT's deck copy (needs photon production tables),
+the libraries' Cancel (one `jobs.cancel`, tested in the jobs tests), and the Results /
+weight-window views' camera, export and trace controls (mcnpviz's; tested there).

@@ -1466,26 +1466,36 @@ def _fitted(text: str, half: float, z0: float, z1: float):
     return half, z0, z1
 
 
+def _box_hits(text: str, half: float, z0: float, z1: float, skip=()) -> Tuple[dict, int]:
+    """How many of a box's 7³ sample points each real-world cell holds (a box at the
+    origin, ``half`` cm either side of the z axis from ``z0`` to ``z1``; cells in ``skip``
+    left out), and the number of points."""
+    import numpy as np
+    from ..siblings import ensure_path
+    ensure_path()
+    from mcnpcsg.evaluate import PointEval
+
+    from . import csg_model
+    model = csg_model(text)
+    g = np.linspace(-0.999, 0.999, 7)
+    X, Y, Z = np.meshgrid(half * g, half * g, z0 + (z1 - z0) * (g + 1) / 2, indexing="ij")
+    ev = PointEval(model, X.ravel(), Y.ravel(), Z.ravel())
+    hits = {}
+    for c in model.cells.values():
+        if c.universe == 0 and not c.dead and c.ast is not None and c.id not in skip:
+            k = int(np.asarray(ev.cell_region(c), bool).sum())
+            if k:
+                hits[c.id] = k
+    return hits, X.size
+
+
 def _box_in_world(text: str, half: float, z0: float, z1: float) -> bool:
     """Whether a box at the origin lies in the world: every sample point (7³) in a live
     cell of the real world."""
     try:
-        import numpy as np
-        from ..siblings import ensure_path
-        ensure_path()
-        from mcnpcsg.evaluate import PointEval
-
-        from . import csg_model
-        model = csg_model(text)
-        g = np.linspace(-0.999, 0.999, 7)
-        X, Y, Z = np.meshgrid(half * g, half * g, z0 + (z1 - z0) * (g + 1) / 2, indexing="ij")
-        ev = PointEval(model, X.ravel(), Y.ravel(), Z.ravel())
         dead = {c["id"] for c in D.parse(text)["cells"] if c.get("imp0")}
-        n = 0
-        for c in model.cells.values():
-            if c.universe == 0 and not c.dead and c.ast is not None and c.id not in dead:
-                n += int(np.asarray(ev.cell_region(c), bool).sum())
-        return n >= X.size
+        hits, n = _box_hits(text, half, z0, z1, skip=dead)
+        return sum(hits.values()) >= n
     except Exception:                            # noqa: BLE001 - can't tell: as it is
         return True
 
@@ -1504,24 +1514,9 @@ def fill_new_box(text: str, u: int, half: float, z0: float, z1: float,
     if half <= 0 or z1 <= z0:
         raise ValueError("the box needs a half-width above 0 and a top above its bottom")
     _check_cells_can_be_added(text)
-    import numpy as np
-    from ..siblings import ensure_path
-    ensure_path()
-    from mcnpcsg.evaluate import PointEval
-
-    from . import csg_model
-    model = csg_model(text)
-    g = np.linspace(-0.999, 0.999, 7)
-    X, Y, Z = np.meshgrid(half * g, half * g, z0 + (z1 - z0) * (g + 1) / 2, indexing="ij")
-    ev = PointEval(model, X.ravel(), Y.ravel(), Z.ravel())
-    hit, n_in = [], 0
-    for c in model.cells.values():
-        if c.universe == 0 and not c.dead and c.ast is not None:
-            k = int(np.asarray(ev.cell_region(c), bool).sum())
-            if k:
-                hit.append(c.id)
-                n_in += k
-    if n_in < X.size:
+    hits, size = _box_hits(text, half, z0, z1)
+    hit = list(hits)
+    if sum(hits.values()) < size:
         raise ValueError("part of the box is outside the world (or in no cell): make the "
                          "box smaller or the world bigger")
     parsed = {c["id"]: c for c in D.parse(text)["cells"]}

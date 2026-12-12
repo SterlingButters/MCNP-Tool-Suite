@@ -240,11 +240,14 @@ def _draw(secs, text, preview, xs_key, selected, items, last, force) -> list:
 @callback(*_draw_outputs(ON_TALLIES), Output("ta-drawn", "data"),
           Input("view-Tallies", "data"), Input("mod-lib", "data"), Input("xsdir-key", "data"),
           Input("ta-refresh", "data"), State("editor", "value"), State("study-preview", "value"),
+          State("panel-tabs", "data"),
           *[State(tid(s), "selected_row_ids") for s in ON_TALLIES],
           *[State(f"{tid(s)}-item", "value") for s in ON_TALLIES],
           State("ta-drawn", "data"), prevent_initial_call=True)
-def draw_tallies(_view, _lib, xs_key, _refresh, text, preview, *rest):
-    """The Tallies tab's tables."""
+def draw_tallies(_view, _lib, xs_key, _refresh, text, preview, active, *rest):
+    """The Tallies tab's tables (a library changed while it is closed: when it opens)."""
+    if drawn.closed("Tallies", active, "view-Tallies"):
+        return (no_update,) * (len(_draw_outputs(ON_TALLIES)) + 1)
     n = len(ON_TALLIES)
     return _draw(ON_TALLIES, text, preview, xs_key, rest[:n], rest[n:2 * n], rest[-1],
                  ctx.triggered_id == "ta-refresh")

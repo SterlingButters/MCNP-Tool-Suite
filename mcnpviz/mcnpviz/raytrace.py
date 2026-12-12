@@ -1008,6 +1008,9 @@ def _locate_points(P, root, ptype, pdata, cinfo, prog, csurf, ustart, ulen, ucel
         out[i] = leaf
 
 
+LOCATE_CHUNK = 8192                    # points located per task (several threads)
+
+
 # =============================================================================== camera
 @dataclass
 class Camera:
@@ -1132,14 +1135,26 @@ class Tracer:
         return 1e-9 * max(float(scale), 1e-6)
 
     # ---------------------------------------------------------------- queries
-    def locate(self, x, y=None, z=None) -> np.ndarray:
-        """Innermost cell id at each point (``csg.GAP`` where there is none)."""
+    def locate(self, x, y=None, z=None, threads: Optional[int] = None) -> np.ndarray:
+        """Innermost cell id at each point (``csg.GAP`` where there is none). Many points
+        are located in chunks on several threads (the kernel holds no GIL; the neighbour
+        hints it shares are only hints, as in ``render``)."""
         P = np.asarray(x, float).reshape(-1, 3) if y is None else \
             np.stack([np.ravel(x), np.ravel(y), np.ravel(z)], 1).astype(float)
+        P = np.ascontiguousarray(P)
         out = np.full(P.shape[0], -1, np.int64)
         c = self.c
-        _locate_points(np.ascontiguousarray(P), c.root, *c.arrays(), self._none, self._nbr,
-                       c.stack, out)
+        args = (c.root, *c.arrays(), self._none, self._nbr, c.stack)
+        nthreads = max(1, threads or (os.cpu_count() or 1)) if HAVE_NUMBA else 1
+        if nthreads == 1 or P.shape[0] < 2 * LOCATE_CHUNK:
+            _locate_points(P, *args, out)
+        else:
+            with _WARM:                                  # compile once, not once per thread
+                _locate_points(P[:1], *args, out[:1])
+            edges = range(0, P.shape[0], LOCATE_CHUNK)
+            with ThreadPoolExecutor(nthreads) as pool:
+                list(pool.map(lambda i: _locate_points(P[i:i + LOCATE_CHUNK], *args,
+                                                       out[i:i + LOCATE_CHUNK]), edges))
         return np.where(out >= 0, c.cid[np.maximum(out, 0)], csg.GAP)
 
     def segments(self, origin, direction, tmax: float, scale: Optional[float] = None,

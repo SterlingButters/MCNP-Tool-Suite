@@ -25,6 +25,13 @@ argument them (State); ``always`` names outputs sent every time.
 A table the user types in, drawn by such a view, is reset by its edit's callback writing
 ``[]`` to the digests (``Output("x-drawn", "data", allow_duplicate=True)``): the next
 redraw sends everything, so a refused edit doesn't stay on screen.
+
+``closed`` keeps a closed tab's view from drawing when something other than its view
+store sets it off (a library changed, a background result came): the store is cleared
+instead, so the view draws when the tab opens.
+
+    if drawn.closed("Tallies", active, "view-Tallies"):
+        return (no_update,) * n             # (not PreventUpdate: it would drop the clearing)
 """
 from __future__ import annotations
 
@@ -33,6 +40,19 @@ import hashlib
 import json
 
 from dash import ctx, dcc, no_update
+
+
+def closed(tab: str, active, view: str) -> bool:
+    """In a view of the tab labelled ``tab`` (its view store ``view``): True when it was
+    set off by anything but that store while the tab is closed (``active``: the tab open)
+    — then nothing is to be drawn now, and the store is cleared so the tab draws when it
+    opens. The caller returns ``no_update`` for every output (raising PreventUpdate would
+    drop the clearing with the rest of the response)."""
+    from dash import set_props
+    if ctx.triggered_id == view or active == tab:
+        return False
+    set_props(view, {"data": None})
+    return True
 
 
 def store(id: str):

@@ -1,6 +1,7 @@
 """geometry/grids.py: the deck's FMESH and MESH grids and a weight-window file's, drawn as
 lines on their faces (cut by planes) and as cell boundaries in a slice."""
 import numpy as np
+import pytest
 
 from mcnp_suite.geometry import grids as G
 
@@ -97,6 +98,12 @@ def test_a_mesh_beyond_the_geometry_is_warned_about():
     assert abs(f14.beyond - 0.2009) < 0.01 and "outside the geometry" in f14.warning
 
 
+def _variant(note):
+    """TR_DECK with a comment in its cell block: another deck as far as the grids' cache
+    goes (a comment after the data block isn't: the geometry and meshes are the same)."""
+    return TR_DECK.replace("1 0 -1 imp:n=1", f"c {note}\n1 0 -1 imp:n=1")
+
+
 def _exact(text):
     import time
     for _ in range(600):
@@ -109,7 +116,7 @@ def _exact(text):
 def test_the_quick_share_then_the_exact_one():
     """At once from points ("≈"), then exactly from the background job; a spherical mesh
     keeps the points' share (no exact one for it)."""
-    text = TR_DECK + "c the quick, then the exact\n"
+    text = _variant("the quick, then the exact")
     f4, f14, mesh = G.from_deck(text)
     assert f14.exact is None and f14.short_warning.startswith("⚠ ≈ ")
     assert "the exact share follows" in f14.warning
@@ -120,11 +127,14 @@ def test_the_quick_share_then_the_exact_one():
     assert "exactly" in f14.warning and f4.exact is True and f4.beyond == 0
     assert mesh.geometry == "sph" and mesh.exact is False and mesh.quick is None
     assert not G.flips(text)
+    # an edit the grids don't depend on (NPS) keeps them, exact shares and all
+    other = text.replace("nps 1", "nps 7")
+    assert G.exact_state(other) == "done" and G.from_deck(other)[1].exact is True
 
 
 def test_a_warning_the_points_missed_or_raised_for_nothing(monkeypatch):
     """The exact share turns a warning on (the points missed it) or off: said by flips."""
-    text = TR_DECK + "c points that missed\n"
+    text = _variant("points that missed")
     monkeypatch.setattr(G, "outside", lambda model, g, n=0: 0.0)     # every point inside
     f4, f14, mesh = G.from_deck(text)
     assert not f14.warning
@@ -132,7 +142,61 @@ def test_a_warning_the_points_missed_or_raised_for_nothing(monkeypatch):
     fl = G.flips(text)
     assert [n for n, *_ in fl] == ["FMESH14:n"] and fl[0][1] == 0.0 and fl[0][2] > 0.2
     monkeypatch.setattr(G, "outside", lambda model, g, n=0: 0.3)     # every share too big
-    text = TR_DECK + "c points that warned for nothing\n"
+    text = _variant("points that warned for nothing")
     G.from_deck(text)
     assert _exact(text) == "done"
     assert sorted(n for n, *_ in G.flips(text)) == ["FMESH4:n"]      # (MESH: sph, kept)
+
+
+def test_a_weight_window_files_mesh(tmp_path):
+    """The Variance Reduction tab's .ww file: its mesh as a grid (rectangular and
+    cylindrical); anything else is not drawn."""
+    from mcnp_suite.siblings import ensure_path
+    ensure_path()
+    from mcnpviz import wwio
+    e = (np.array([-4.0, 0, 4]), np.array([-2.0, 2]), np.array([0.0, 1, 2, 3]))
+    m = wwio.WWMesh("w", "t", "xyz", e, np.zeros(3), np.array([0, 0, 1.0]),
+                    np.array([1.0, 0, 0]),
+                    {1: wwio.WWParticle(1, np.array([100.0]), np.array([]),
+                                        np.ones((1, 1, 6)))})
+    wwio.write(m, tmp_path / "a.ww")
+    g = G.from_ww(str(tmp_path / "a.ww"))
+    assert g.kind == "ww" and g.geometry == "xyz" and g.shape == (2, 1, 3)
+    assert np.allclose(g.edges[0], [-4, 0, 4]) and g.name == "a.ww"
+    c = wwio.WWMesh("w", "t", "cyl", (np.array([0.0, 1, 2]), np.array([0.0, 5]),
+                                       np.array([0.0, 0.5, 1.0])),
+                    np.array([0.0, 0, -1]), np.array([0, 0, 1.0]), np.array([1.0, 0, 0]),
+                    {1: wwio.WWParticle(1, np.array([100.0]), np.array([]),
+                                        np.ones((1, 1, 4)))})
+    wwio.write(c, tmp_path / "c.ww")
+    gc = G.from_ww(str(tmp_path / "c.ww"))
+    assert gc.geometry == "cyl" and gc.shape == (2, 1, 2)
+    assert np.allclose(gc.origin, [0, 0, -1])
+    (tmp_path / "not.ww").write_text("hello\n")
+    assert G.from_ww(str(tmp_path / "not.ww")) is None
+    assert G.from_ww(None) is None and G.from_ww(str(tmp_path / "none.ww")) is None
+
+
+def test_wedges_are_drawn_with_their_cut_faces():
+    """A cylindrical or spherical mesh over part of a turn: its lines include the two half
+    planes where θ stops, and a point in the missing part is in no cell of it."""
+    old = "fmesh14:n geom=cyl origin=0 0 -60 imesh=20 jmesh=120 kmesh=1 kints=4"
+    deck = TR_DECK.replace(old,
+                           "fmesh14:n geom=cyl origin=0 0 -60 imesh=20 iints=2 jmesh=120 "
+                           "kmesh=0.25 kints=2")
+    full = G.from_deck(TR_DECK, check=False)[1]
+    part = G.from_deck(deck, check=False)[1]
+    assert part.edges[2][-1] == pytest.approx(0.25)
+    assert full.edges[2][-1] == pytest.approx(1.0)
+    Pp, Sp = G.lines(part)
+    assert len(Sp) > 0
+    ang = np.mod(np.arctan2(Pp[:, 1], Pp[:, 0]), 2 * np.pi)
+    assert ang.max() <= np.pi / 2 + 1e-6                     # nothing beyond a quarter turn
+    # the cut face at θ = 0: lines on the +x half plane, out to each radius
+    on = (np.abs(Pp[:, 1]) < 1e-9) & (Pp[:, 0] > 1e-6)
+    assert set(np.round(Pp[on, 0], 6)) >= {10.0, 20.0}
+    i = G.index(part, np.array([[10.0, 1.0, 0.0], [-10.0, 1.0, 0.0]]))
+    assert i[0] >= 0 and i[1] == -1
+    sph = G.from_deck(TR_DECK, check=False)[2]               # θ 0…0.5 turn of a sphere
+    Ps, Ss = G.lines(sph)
+    assert len(Ss) > 0 and np.all(np.linalg.norm(Ps, axis=1) <= 30 + 1e-6)

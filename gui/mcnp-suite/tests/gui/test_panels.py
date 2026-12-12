@@ -660,6 +660,11 @@ def test_arbitrary_source_variables_write_and_link(app, tmp_path):
         app.wait_idle()
     assert [r["key"] for r in app.prop("ss-vars", "data")][-3:] == ["k10", "k11", "k12"]
     ssv_choice(app, "k10", "dist", "Discrete")                    # R = 2
+    n0 = len(app.prop(_pid(type="ssv-rows", k="k10"), "data") or [])
+    app.page.locator(f"[id='{_pid(type='ssv-addrow', k='k10')}']").click()   # Add a value
+    app.wait_idle()
+    added = app.prop(_pid(type="ssv-rows", k="k10"), "data")
+    assert len(added) == n0 + 1 and added[-1] == {"value": "", "p": "1"}
     app.page.evaluate(f"dash_clientside.set_props({_pid(type='ssv-rows', k='k10')}, "
                       "{data: [{value: 2, p: 1}]})")
     app.wait_idle()

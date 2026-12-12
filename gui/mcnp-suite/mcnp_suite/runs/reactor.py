@@ -154,10 +154,6 @@ def _strip(text: str) -> str:
     return "\n".join(lines[:a] + lines[b + 1:])
 
 
-def has_tallies(text: str) -> bool:
-    return START in (text or "")
-
-
 def tallies(text: str) -> str:
     """The deck with the reactor tallies (replacing any it has)."""
     text = _strip(text or "")

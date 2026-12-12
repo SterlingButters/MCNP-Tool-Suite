@@ -247,9 +247,10 @@ def study_cases(text, preview, shown) -> tuple:
 @callback(Output("ph-expr", "style"), Output("ph-define", "disabled"),
               Output("ph-undefine", "disabled"),
               Input("ph-where", "value"), Input("ph-table", "selected_row_ids"),
-              State("editor", "value"), prevent_initial_call=True)
-def study_define_state(where, sel, text):
-    """What the Define and Remove buttons can do for the picked placeholder."""
+              State("editor", "value"), Input(VIEW, "data"), prevent_initial_call=True)
+def study_define_state(where, sel, text, _view):
+    """What the Define and Remove buttons can do for the picked placeholder (again after
+    each edit: Define makes Remove possible)."""
     name = (sel or [None])[0]
     defined = bool(name) and name in study.parse(text or "").names
     return ({"display": "block"} if where == "derived" else HIDE), not name, not defined

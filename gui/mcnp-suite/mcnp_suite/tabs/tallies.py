@@ -284,7 +284,7 @@ def _issue_md(issues) -> str:
 @callback(
     Output("tally-table", "data"), Output("tally-table", "selected_rows"),
     Output("tally-table", "tooltip_data"), Output("tally-table", "dropdown_data"),
-    Output("summary", "children"), Output("tally-cards", "children"),
+    Output("tally-cards", "children"),
     Output("tally-on", "options"), Output("tally-on", "value", allow_duplicate=True),
     Output("tally-on", "placeholder"), Output("tally-on", "style"),
     Output("tally-at", "style"), Output("mesh-fields", "style"),
@@ -293,19 +293,22 @@ def _issue_md(issues) -> str:
     Input("tally-refresh", "data"), Input("tally-table", "active_cell"),
     Input("tally-type", "value"), Input("grid-exact", "data"),
     State("editor", "value"), State("study-preview", "value"), State("tally-on", "value"),
-    State("rs-mode", "value"), State("tally-drawn", "data"), prevent_initial_call=True)
+    State("rs-mode", "value"), State("panel-tabs", "data"), State("tally-drawn", "data"),
+    prevent_initial_call=True)
 def draw(_view, _lib, key, _refresh, cell, ttype, _exact, text, preview, picked, rs_mode,
-         last):
+         active, last):
     """The tab's views: the tallies table, the clicked tally's cards and the new tally's
     cells or surfaces. A click redraws its own part; an edit all of it, sending only what
     changed (``drawn``)."""
+    if drawn.closed("Tallies", active, VIEW):
+        return (no_update,) * 13
     fired = set(ctx.triggered_prop_ids)
     if fired == {"grid-exact.data"}:             # an FMESH's exact share: its warning only
         return drawn.changed([*_table(deck_model(text, preview), text, key),
                               *[no_update] * 8], last)
     whole = bool(fired - {"tally-table.active_cell", "tally-type.value"})   # an edit
     model = deck_model(text, preview)
-    out = [*(_table(model, text, key) if whole else [no_update] * 5),
+    out = [*(_table(model, text, key) if whole else [no_update] * 4),
            _cards(cell, text) if whole or "tally-table.active_cell" in fired else no_update,
            *(_entities(model, ttype, picked, rs_mode)
              if whole or "tally-type.value" in fired else [no_update] * 7)]
@@ -365,12 +368,18 @@ def _table_rows(model, key) -> list:
         state = "" if t["in_deck"] else " · kept out of the deck (c ~ comment cards)"
         tips.append({"units": {"value": tip, "type": "markdown"},
                      "tally": {"value": where + state, "type": "text"}})
-    nt, nm = len(rows), len(model["materials"])
+    return [rows, ticked, tips, tallyrows.dropdowns(model["tallies"], model, check, OWN)]
+
+
+def summary(model) -> str:
+    """The status bar's count of the deck's tallies and materials (drawn at every edit,
+    whichever tab is open: ``app.deck_changed``)."""
+    if not model["ok"]:
+        return "No data block yet"
+    nt, nm = len(model["tallies"]), len(model["materials"])
     out = sum(1 for t in model["tallies"] if not t["in_deck"])
-    summary = (f"{nt} tall{'y' if nt == 1 else 'ies'}" + (f" ({out} kept out)" if out else "")
-               + f" · {nm} material{'' if nm == 1 else 's'}" if model["ok"] else "No data block yet")
-    return [rows, ticked, tips, tallyrows.dropdowns(model["tallies"], model, check, OWN),
-            summary]
+    return (f"{nt} tall{'y' if nt == 1 else 'ies'}" + (f" ({out} kept out)" if out else "")
+            + f" · {nm} material{'' if nm == 1 else 's'}")
 
 
 def _cards(cell, text):

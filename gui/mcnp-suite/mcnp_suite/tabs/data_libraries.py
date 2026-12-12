@@ -337,11 +337,15 @@ def settings(data, dl, flags, _r, _c, repos, codes, rev):
 
 
 @callback(Output("nd-libs", "selected_rows", allow_duplicate=True),
+          Output("nd-libs", "selected_row_ids", allow_duplicate=True),
           Input("nd-all", "n_clicks"), State("nd-libs", "derived_virtual_indices"),
-          prevent_initial_call=True)
-def all_shown(_n, shown):
-    """Tick every library the filter shows (a column's filter, then this: --all)."""
-    return list(shown or [])
+          State("nd-libs", "data"), prevent_initial_call=True)
+def all_shown(_n, shown, rows):
+    """Tick every library the filter shows (a column's filter, then this: --all); the
+    ids too (Dash doesn't derive them from ticks a callback sets, and the buttons read
+    them)."""
+    shown = [i for i in (shown or []) if i < len(rows or [])]
+    return shown, [rows[i]["id"] for i in shown]
 
 
 @callback(*[Output(b, "disabled") for b in BUTTONS], Output("nd-cancel", "style"),

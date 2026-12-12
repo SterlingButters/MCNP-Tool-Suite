@@ -1,12 +1,14 @@
 # Decay data
 
-Written by `tools/build_decay.py` (lines, SF) and `tools/build_endf.py` (chains, yields); read by `mcnp_suite/source/decay.py`.
+Written by `tools/build_decay.py` (lines, SF) and `tools/build_endf.py` (chains, yields, branching, states); read by `mcnp_suite/source/decay.py` and `mcnp_suite/nucdata/nuclide_data.py`.
 
 | file | what | source | terms |
 |---|---|---|---|
 | `lines.json.gz` | emissions per decay for 1913 radionuclides: gamma, x-ray (incl. 511 keV annihilation photons), discrete electrons (conversion, Auger), β⁻ end points, EC/β⁺ transition energies, alphas, delayed neutrons; MeV | UKAEA **decay_2012** (the FISPACT-II decay library), as packaged in `actigamma` (`actigamma/data/lines_decay_2012.min.json`) | actigamma: Apache-2.0 |
 | `chains.json.gz` | half-lives, decay modes, daughters and branching fractions (incl. SF) of 3820 nuclides (3560 radioactive), ground states and isomers (m, n = first, second) | **ENDF/B-VIII.0** decay sublibrary (NNDC, 2018), read by `tools/build_endf.py` with the `bateman` package's ENDF-6 reader | ENDF/B: public |
 | `yields.json.gz` | fission product yields, independent and cumulative, per fissioning nuclide: neutron-induced (31 nuclides, at their tabulated incident energies) and spontaneous (9) | **ENDF/B-VIII.0** nfy and sfy sublibraries, read with `bateman.endf.read_nfy` (adapted from OpenMC, MIT) | ENDF/B: public |
+| `branching.json.gz` | isomeric branching of neutron reactions: for 100 targets, the fraction of each reaction's residuals left in each state, by incident energy | **ENDF/B-VIII.0** neutron sublibrary, MF8 (final states), MF9 (multiplicities) and MF10 (production cross sections, as fractions of MF3), read by `tools/build_endf.py` | ENDF/B: public |
+| `states.json.gz` | every state's level energy (MF1 MT451 ELIS), spin and parity, each decay mode's Q value and the mean decay energies (light, electromagnetic, heavy) | **ENDF/B-VIII.0** decay sublibrary, `tools/build_endf.py --states` | ENDF/B: public |
 | `sf.json` | spontaneous fission of the 18 nuclides MCNP's `PAR=SF` knows: Watt *a* (MeV), *b* (1/MeV), SF neutron yield (n/s/g), ν̄ | MCNP 6.3.2 manual (LA-UR-26-23119 Rev. 1), Listing 5.29 (PRINT Table 38) | — |
 
 Rebuild:

@@ -1,4 +1,5 @@
 """Project browser, Outputs, Geometry loading, cut planes."""
+import base64
 import re
 from pathlib import Path
 
@@ -243,6 +244,15 @@ def test_mesh_cad_parts_and_replace_geometry(app, tmp_path):
     assert app.prop("geo-show", "value") == "mesh" and app.visible("#geo-mesh-style-grp")
     app.radio("geo-mesh-style", "Wireframe")
     app.radio("geo-mesh-style", "Solid")
+    # the mesh as a file: Abaqus (what MCNP embeds) and VTK (ParaView)
+    for button, ext, head in (("#geo-dl-inp", ".inp", b"*Heading"), ("#geo-dl-vtk", ".vtk",
+                                                                      b"# vtk DataFile")):
+        app.page.locator(button).click()
+        app.wait_idle()
+        d = app.prop("geo-download", "data")
+        assert d["filename"].endswith(ext), d["filename"]
+        body = base64.b64decode(d["content"]) if d.get("base64") else d["content"].encode()
+        assert body.lstrip().startswith(head), body[:60]
     assert app.visible("#geo-mesh-use")
     assert app.prop("geo-mesh-where", "value") == "replace"
     assert any(o["value"] == "0" or o["value"] == 0
@@ -316,6 +326,34 @@ def test_cut_planes(app):
     assert bar.locator("input").count() >= 1
     planes = app.prop("geo-planes", "data")
     assert isinstance(planes, list) and planes
+    # the presets: plane 1 across x, then turned over
+    app.page.locator("#geo-p1-x").click()
+    app.wait_idle()
+    assert [float(app.prop(f"geo-p1-n{a}", "value")) for a in "xyz"] == [1, 0, 0]
+    app.page.locator("#geo-p1-flip").click()
+    app.wait_idle()
+    assert [float(app.prop(f"geo-p1-n{a}", "value")) for a in "xyz"] == [-1, 0, 0]
+    app.page.locator("#geo-p1-z").click()
+    app.wait_idle()
+    assert [float(app.prop(f"geo-p1-n{a}", "value")) for a in "xyz"] == [0, 0, 1]
+    app.page.locator(".stage-drawer summary").click()
+
+
+def test_a_cell_hidden_from_the_legend(app):
+    """A click on a cell in the plotter's legend hides it (and a second shows it)."""
+    for _ in range(60):
+        items = app.page.locator("[id*='\"type\":\"geo-item\"']")
+        if items.count():
+            break
+        app.page.wait_for_timeout(500)
+    items.first.click()
+    app.wait_idle()
+    hidden = app.prop("geo-hidden", "data")
+    assert hidden and len(hidden) == 1
+    items.first.click()
+    app.wait_idle()
+    assert not app.prop("geo-hidden", "data")
+    assert not app.errors
 
 
 def test_render_switch(app):
@@ -365,6 +403,27 @@ def test_weight_windows_from_fmesh_and_link(app):
     assert "SWITCHN" in app.status()
     assert "✓" in app.page.locator("#ww-link-status").inner_text()
     assert app.page.locator("#ww-link").is_disabled()
+
+
+def test_a_runs_deck_into_the_editor(app):
+    """The plotter's Results view: the run's own deck (beside its outputs) opens in the
+    editor, named as the file it came from."""
+    app.set_editor("placeholder\n")
+    if app.side_title() != "Outputs":
+        app.tab("Outputs")
+    run = app.server["dir"] / "wwrun"
+    app.page.locator("#out-path input, input#out-path").first.fill(str(run))
+    app.page.locator("#out-open").click()
+    app.wait_idle(800)
+    assert app.prop("stage-view", "data") == "results"
+    assert app.prop("out-3d-geo", "value") == "input"
+    btn = app.page.locator("#out-3d-to-editor")
+    assert not btn.is_disabled()
+    btn.click()
+    app.settle_editor()
+    assert app.editor_text().startswith("Point source in water")
+    assert "point.i" in app.page.locator("#filename-label").inner_text()
+    assert not app.errors
 
 
 def test_weight_windows_need_a_tally(app):

@@ -68,3 +68,65 @@ def test_zone_temperatures():
 
 
 import re  # noqa: E402
+
+
+def _xs_rows():
+    """An xsdir with H-1 and O-16 at 293.6 / 600 / 900 K and light water's S(α,β) at
+    293.6 and 600 K (the temperatures as MCNP's xsdir gives them: kT in MeV)."""
+    kt = {k: T.KT(k) for k in (293.6, 600.0, 900.0)}
+    rows = ["atomic weight ratios", "    1001 0.999167", "    8016 15.8575", "directory"]
+    for za, awr in (("1001", 0.999167), ("8016", 15.8575)):
+        for lib, k in (("80c", 293.6), ("81c", 600.0), ("82c", 900.0)):
+            rows.append(f" {za}.{lib} {awr} f 0 1 1 100 0 0 {kt[k]:.6E}")
+    return rows + [f" lwtr.20t 0.999170 lwtr 0 1 1 100 0 0 {kt[293.6]:.6E}",
+                   f" lwtr.22t 0.999170 lwtr 0 1 1 100 0 0 {kt[600.0]:.6E}", ""]
+
+
+def _xs():
+    from mcnp_suite.nucdata import xsdir
+    return xsdir.Xsdir("\n".join(_xs_rows()))
+
+
+def test_temperatures_and_thermal_tables_from_the_xsdir():
+    xs = _xs()
+    assert T.temps_for(1001, "80c", xs) == pytest.approx({"80c": 293.6, "81c": 600.0,
+                                                          "82c": 900.0}, rel=1e-4)
+    assert T.temps_for(1001, "zz", xs) == {}
+    out, n = T.ensure(DECK, 2, 450.0, xs)                  # water at 450 K
+    comp = {c["target"] + "." + c["suffix"] for mm in deck.parse(out)["materials"]
+            if mm["id"] == n for c in mm["components"]}
+    assert {"1001.80c", "1001.81c", "8016.80c", "8016.81c"} <= comp
+    mt = [ln for ln in out.splitlines() if ln.lower().startswith(f"mt{n} ")]
+    assert mt and "lwtr.20t" in mt[0] and "lwtr.22t" in mt[0]
+    mt0 = [ln for ln in out.splitlines() if ln.lower().startswith("mt0")]
+    assert mt0 and "lwtr.20t 1001.80c" in mt0[0] and "lwtr.22t 1001.81c" in mt0[0]
+    # the same again: MT0's pairs aren't written twice
+    again, _ = T.ensure(out, 2, 450.0, xs)
+    assert again.lower().count("lwtr.22t 1001.81c") == 1
+
+
+def test_without_an_xsdir_the_base_thermal_table_is_kept_and_said():
+    items, pairs, notes = T._sab(["lwtr.20t"], 450.0, None)
+    assert items == ["lwtr.20t"] and pairs == [] and "no xsdir" in notes[0]
+    one = T._sab(["poly.20t"], 450.0, _xs())
+    assert one[0] == ["poly.20t"] and "one temperature only" in one[2][0]
+
+
+def test_the_loaded_xsdir_is_used_when_none_is_given(tmp_path):
+    """Materials › Nuclear data's xsdir (``use_xsdir``) is what ``ensure`` looks the
+    temperatures and the S(α,β) tables up in; a missing one is as none."""
+    p = tmp_path / "xsdir"
+    p.write_text("\n".join(_xs_rows()))
+    T.use_xsdir(str(p))
+    try:
+        out, _ = T.ensure(DECK, 2, 450.0)
+        assert "lwtr.22t" in out and "mt0" in out.lower()
+    finally:
+        T.use_xsdir(None)
+    out, _ = T.ensure(DECK, 2, 450.0)
+    assert "lwtr.22t" not in out and "mt0" not in out.lower()
+    T.use_xsdir(str(tmp_path / "missing"))
+    try:
+        assert T.ensure(DECK, 2, 450.0)[0] == out
+    finally:
+        T.use_xsdir(None)

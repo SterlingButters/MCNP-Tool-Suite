@@ -12,8 +12,6 @@ from collections import OrderedDict
 
 from . import syntax
 
-_RESPONSE_TAG = re.compile(r"response\s*=\s*(.+?)\s*$", re.I)
-_TAGS = {"E": "bins", "T": "bins", "C": "bins", "FM": "fm", "DE": "response"}
 
 
 def _tag(card, key: str) -> str | None:

@@ -18,6 +18,7 @@ from dash.exceptions import PreventUpdate
 
 from .. import deck
 from ..ui import drawn, widgets
+from ..ui.tablequery import filters
 from ..ui.widgets import HIDE, SHOW, table
 from .parameterization import deck_model
 
@@ -102,22 +103,6 @@ def cell_rows(text: str) -> list:
 
 def _numbers(s: str) -> list:
     return [int(abs(float(x))) for x in re.findall(r"[-+]?\d+", s or "")]
-
-
-# one clause of the table's filter_query: {column} op value (Dash writes the value in
-# quotes when it holds spaces; op carries an s / i prefix for the case)
-_CLAUSE = re.compile(r'\{(\w+)\}\s+[si]?(contains|datestartswith|>=|<=|!=|=|>|<)\s+'
-                     r'("(?:[^"\\]|\\.)*"|\S+)')
-
-
-def filters(query: str) -> dict:
-    """{column: (op, text)} of what is typed in the table's filter row."""
-    out = {}
-    for col, op, val in _CLAUSE.findall(query or ""):
-        if val.startswith('"'):
-            val = re.sub(r'\\(.)', r"\1", val[1:-1])
-        out[col] = (op, val.strip())
-    return out
 
 
 def _in_numbers(x, op: str, text: str) -> bool:

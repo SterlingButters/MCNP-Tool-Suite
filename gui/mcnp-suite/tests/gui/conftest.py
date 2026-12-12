@@ -188,8 +188,12 @@ def server(workdir):
                         str(pdf)], check=True)
     env["MCNP_MANUAL"] = str(pdf)
     log = open(workdir / "server.log", "w")
+    # MCNP_SUITE_CALLBACK_LOG: every callback request logged (tools/callback_gaps.py)
+    hook = ("import sys; sys.path.insert(0, 'tools'); import callback_gaps; "
+            f"callback_gaps.install({os.environ['MCNP_SUITE_CALLBACK_LOG']!r}); "
+            if os.environ.get("MCNP_SUITE_CALLBACK_LOG") else "")
     proc = subprocess.Popen(
-        [py, "-c", f"from mcnp_suite.app import app; app.run(port={port}, debug=True, "
+        [py, "-c", hook + f"from mcnp_suite.app import app; app.run(port={port}, debug=True, "
                    "use_reloader=False, dev_tools_disable_version_check=True, "
                    # (callback errors still show as HTTP errors and server tracebacks;
                    # the prop-type checks and the debug menu cost ~3 s per page load,
@@ -255,7 +259,8 @@ class App:
             self.page.wait_for_timeout(ms)
 
     def prop(self, id: str, name: str):
-        """A component's prop as Dash holds it (string ids)."""
+        """A component's prop as Dash holds it (a string id, or a pattern-matching id
+        as a dict or its JSON)."""
         return self.page.evaluate(PROP_JS, [id, name])
 
     def editor_text(self) -> str:
@@ -340,6 +345,22 @@ IDLE_JS = """() => {
 
 PROP_JS = """([id, name]) => {
     const s = window.store.getState();
+    if (typeof id === 'string' && id.startsWith('{')) id = JSON.parse(id);
+    if (typeof id === 'object') {               // a pattern-matching id: walk the layout
+        const want = JSON.stringify(Object.keys(id).sort().map(k => [k, id[k]]));
+        const seen = new Set(), stack = [s.layout];
+        while (stack.length) {
+            const n = stack.pop();
+            if (!n || typeof n !== 'object' || seen.has(n)) continue;
+            seen.add(n);
+            const i = n.props && n.props.id;
+            if (i && typeof i === 'object' &&
+                JSON.stringify(Object.keys(i).sort().map(k => [k, i[k]])) === want)
+                return n.props[name];
+            for (const v of Object.values(n.props || n)) if (v && typeof v === 'object') stack.push(v);
+        }
+        return undefined;
+    }
     const path = s.paths.strs[id];
     if (!path) return undefined;
     let node = s.layout;

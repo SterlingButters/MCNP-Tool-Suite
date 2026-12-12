@@ -114,7 +114,7 @@ def simplify(prog, prims, s, cols):
                 stack.append(a)
         else:
             b, a = stack.pop(), stack.pop()
-            absorb, neutral = (F, T) if tok == -1 else (T, F)
+            absorb = F if tok == -1 else T
             if isinstance(a, int) and isinstance(b, int):
                 stack.append(T if (a and b if tok == -1 else a or b) else F)
             elif isinstance(a, int):

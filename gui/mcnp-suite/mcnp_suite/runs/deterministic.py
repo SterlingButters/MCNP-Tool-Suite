@@ -73,26 +73,45 @@ def defaults(text: str = "") -> dict:
     return s
 
 
-def material_box(text: str, n: int = 48):
-    """The box around the cells that hold material (rounded out to whole cm), from a
-    coarse look at the deck: the outer void and the graveyard are left out."""
-    from mcnpviz import raytrace
+def material_box(text: str):
+    """The box around the real-world cells that hold material or are filled (rounded out
+    to whole cm, with a little room): the union of the extents of the surfaces they are
+    made of (and of the cells they name with #), so the outer void and the graveyard are
+    left out. Read from the cards alone: a grid of located points cost seconds on a deck
+    whose void is the complement of a thousand bodies."""
+    from mcnpcsg.expr import ast_refs
     m = _model(text)
+    sids: set = set()
+    seen: set = set()
+    todo = [c.ast for c in m.cells.values() if c.universe == 0 and not c.dead
+            and c.ast is not None and (c.mat or c.is_filled)]
+    while todo:
+        refs, crefs = set(), set()
+        ast_refs(todo.pop(), refs, crefs)
+        sids |= refs
+        for cid in crefs - seen:
+            seen.add(cid)
+            other = m.cells.get(cid)
+            if other is not None and other.ast is not None:
+                todo.append(other.ast)
+    lo, hi = np.full(3, math.inf), np.full(3, -math.inf)
+    for sid in sids:
+        sf = m.surfaces.get(sid)
+        e = sf.main_extent() if sf is not None and sf.supported else None
+        if e is None:
+            continue
+        for k in range(3):
+            v = [x for x in e[k] if math.isfinite(x)]
+            if v:
+                lo[k], hi[k] = min(lo[k], min(v)), max(hi[k], max(v))
+    if not (np.isfinite(lo).all() and np.isfinite(hi).all()) or np.any(hi <= lo):
+        return None
+    # padded by 1/47 of the model's size (and kept inside it), so a source on the edge of
+    # the material is inside the mesh
     b = m.guess_bounds(pad=0.0)
-    if not all(math.isfinite(v) for v in b):
-        return None
-    ax = [np.linspace(b[2 * k], b[2 * k + 1], n) for k in range(3)]
-    Z, Y, X = np.meshgrid(ax[2], ax[1], ax[0], indexing="ij")
-    P = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1)
-    ids = raytrace.Tracer(m).locate(P)
-    solid = {c.id for c in m.cells.values() if c.mat and not c.dead}
-    hit = np.isin(ids, list(solid))
-    if not hit.any():
-        return None
-    step = [(b[2 * k + 1] - b[2 * k]) / (n - 1) for k in range(3)]
-    lo = [math.floor(max(P[hit, k].min() - step[k], b[2 * k])) for k in range(3)]
-    hi = [math.ceil(min(P[hit, k].max() + step[k], b[2 * k + 1])) for k in range(3)]
-    return [float(v) for v in lo], [float(v) for v in hi]
+    step = [(b[2 * k + 1] - b[2 * k]) / 47 for k in range(3)]
+    return ([float(math.floor(max(lo[k] - step[k], b[2 * k]))) for k in range(3)],
+            [float(math.ceil(min(hi[k] + step[k], b[2 * k + 1]))) for k in range(3)])
 
 
 def apply_preset(settings: dict, mode: str) -> dict:

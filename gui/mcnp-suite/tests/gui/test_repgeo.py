@@ -70,6 +70,16 @@ def test_pins_lattice_pick_and_fill(app):
     app.page.locator("#rg-new-pin").click()
     app.wait_idle()
     assert app.visible("#rg-pin-form") and not app.visible("#rg-lat-form")
+    # another ring, just outside the outermost radius (before the last, open region)
+    app.page.locator("#rg-pin-addrow").click()
+    app.wait_idle()
+    more = app.prop("rg-pin-rows", "data")
+    assert len(more) == 5 and more[-1]["name"] == "coolant"
+    rs = [r["r"] for r in rows if r.get("r") not in (None, "")]
+    assert more[-2]["r"] == round(max(rs) * 1.15, 4)
+    app.page.locator("#rg-pin-rows td.dash-delete-cell").nth(3).click()   # and away again
+    app.wait_idle()
+    assert app.prop("rg-pin-rows", "data") == rows
     _fill(app, "rg-pin-name", "fuel pin")
     assert "cz 0.4096" in app.page.locator("#rg-pin-card").inner_text()
     app.page.locator("#rg-pin-write").click()
@@ -269,6 +279,18 @@ def test_axial_zones(app):
     assert "zones 2, 3: 900 K" in app.page.locator("#rg-msg").inner_text()
     assert [r["T"] for r in app.prop("rg-zones", "data")] == [None, 900, 900, None]
     assert "900 K" in app.page.locator("#rg-board").inner_text()
+    assert not app.visible("#rg-stale")
+    # the base changed by hand (the coolant's density): its zone copies are stale until
+    # rebuilt from it
+    app.set_editor(app.editor_text().replace("12  3 -1.0  11       u=8",
+                                             "12  3 -0.9  11       u=8"))
+    app.wait_idle()
+    assert app.visible("#rg-stale")
+    app.page.locator("#rg-rebuild").click()
+    app.settle_editor()
+    app.wait_idle()
+    assert "Zone copies rebuilt from the base" in app.page.locator("#rg-msg").inner_text()
+    assert not app.visible("#rg-stale")
     # move a plane (zone 2 now ends at 2), split zone 3, merge it back
     _cell_in(app, "rg-zones", "hi", 1, 2)
     assert "zone 2 now ends at 2 cm" in app.page.locator("#rg-msg").inner_text()

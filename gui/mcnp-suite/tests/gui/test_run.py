@@ -95,3 +95,26 @@ def _run_here_and_on_a_server(app, tmp_path):
     assert "copied back: ball.o" in app.page.locator("#run-log").inner_text()
     assert (tmp_path / "ball.o").read_text() == "outp\n"
     assert not app.errors
+
+
+def test_the_command_is_kept(app):
+    """MCNP's command line as typed is kept in the settings: a new page starts with it."""
+    if app.side_title() != "Run":
+        app.tab("Run")
+    box = app.page.locator("#run-cmd")
+    box.fill("{mcnp} i={input} tasks 4")
+    box.press("Enter")
+    app.wait_idle()
+    try:
+        app.page.reload()
+        app.page.wait_for_selector(".cm-content")
+        app.wait_idle(500, 60000)
+        assert app.prop("run-cmd", "value") == "{mcnp} i={input} tasks 4"
+    finally:
+        if app.side_title() != "Run":
+            app.tab("Run")
+        box = app.page.locator("#run-cmd")
+        box.fill("")
+        box.press("Enter")
+        app.wait_idle()
+    assert not app.errors

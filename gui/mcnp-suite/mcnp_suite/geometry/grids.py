@@ -206,8 +206,8 @@ def _model(text: str):
 def from_deck(text: str, check: bool = True) -> List[Grid]:
     """The deck's FMESH tallies and its MESH card, as grids (cards that can't be read are
     left out); with ``check``, each one's part beyond the geometry (``outside``). Cached
-    per deck text."""
-    key = hashlib.sha1(f"{check}\0{text}".encode()).hexdigest()
+    by what they depend on (``text_key``)."""
+    key = f"{check}:{text_key(text)}"
     if key in _CACHE:
         _CACHE.move_to_end(key)
         return _exact_applied(_CACHE[key], text) if check else _CACHE[key]
@@ -253,8 +253,19 @@ _LOCK = threading.Lock()                             # (callbacks run side by si
 
 
 def text_key(text: str) -> str:
-    """The deck's key for its exact shares."""
-    return hashlib.sha1((text or "").encode()).hexdigest()
+    """The deck's key for its grids and their shares beyond the geometry: what they
+    depend on — the geometry as drawn (cells, surfaces, TR, IMP … ``views.drawn_text``)
+    and the FMESH and MESH cards — so editing anything else (NPS, the source, a tally)
+    neither samples again nor starts another exact job."""
+    from ..deck import cardio
+    try:
+        from .views import drawn_text
+        geo = drawn_text(text or "")
+    except Exception:                                # noqa: BLE001 - mid-edit: all of it
+        geo = text or ""
+    cards = [f"{h} {' '.join(c.tokens)}" for h, c in cardio.data_cards(text or "").items()
+             if h.upper().startswith("FMESH") or h.upper() == "MESH"]
+    return hashlib.sha1(f"{geo}\0{chr(10).join(cards)}".encode()).hexdigest()
 
 
 def refine(report, text: str) -> dict:

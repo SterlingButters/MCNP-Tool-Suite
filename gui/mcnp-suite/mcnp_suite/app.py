@@ -303,12 +303,13 @@ def revision(text, preview) -> str:
           Output("filename-label", "title"), Output("study-preview", "options"),
           Output("study-preview", "value"), Output("card-edit", "data", allow_duplicate=True),
           Output("message", "children", allow_duplicate=True), Output("tally-base", "data"),
+          Output("summary", "children"),
           Input("editor", "value"), Input("study-preview", "value"),
           Input("filename", "data"), Input("editor-file", "data"),
           State("filename-label", "children"), State("filename-label", "title"),
           State("study-preview", "options"), State("tally-base", "data"),
-          prevent_initial_call="initial_duplicate")
-def deck_changed(text, preview, name, efile, label, title, cases, tally_base):
+          State("summary", "children"), prevent_initial_call="initial_duplicate")
+def deck_changed(text, preview, name, efile, label, title, cases, tally_base, counted):
     """Everything an edit changes outside the open tab, in one callback (each callback an
     edit sets off costs the browser, and while one that can reach the editor is in flight
     the browser rechecks everything downstream of it):
@@ -318,7 +319,8 @@ def deck_changed(text, preview, name, efile, label, title, cases, tally_base):
     - its name, with ● while the editor holds unsaved changes;
     - the study's cases to preview (``parameterization.study_cases``);
     - modifier cards left behind by a tally renumbered in the editor
-      (``tallies.stray_modifiers``).
+      (``tallies.stray_modifiers``);
+    - the status bar's count of tallies and materials (``tallies.summary``).
 
     Whatever is as it was comes back as ``no_update``."""
     efile = efile or {}
@@ -331,15 +333,16 @@ def deck_changed(text, preview, name, efile, label, title, cases, tally_base):
     shown = [no_update if a == b else a for a, b in zip(shown, (label, title))]
     fired = set(ctx.triggered_prop_ids)
     if fired and not fired & {"editor.value", "study-preview.value"}:
-        return no_update, *shown, *[no_update] * 5      # only the name or the file changed
+        return no_update, *shown, *[no_update] * 6      # only the name or the file changed
     opts, pv = no_update, no_update
     strays = (no_update,) * 3
     if not fired or "editor.value" in fired:
         opts, pv = parameterization.study_cases(text, preview, cases)
         strays = tallies.stray_modifiers(text, tally_base)
     preview = preview if pv is no_update else pv
-    parameterization.deck_model(text, preview)
-    return {"rev": revision(text, preview)}, *shown, opts, pv, *strays
+    count = tallies.summary(parameterization.deck_model(text, preview))
+    return ({"rev": revision(text, preview)}, *shown, opts, pv, *strays,
+            no_update if count == counted else count)
 
 
 # A tab draws only while it is open: its views take ``view-<tab>`` as their trigger (and

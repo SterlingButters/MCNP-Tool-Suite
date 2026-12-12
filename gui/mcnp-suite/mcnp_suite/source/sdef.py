@@ -46,7 +46,6 @@ BUILTIN = {-2: ((1.2895,), {"ERG"}), -3: ((0.965, 2.29), {"ERG"}),
            -41: ((None, 0.0), {"TME", "X", "Y", "Z"})}
 _TOKEN = re.compile(r"\(|\)|<|\[|\]|=|[^\s=()<\[\]]+")
 _DIST = re.compile(r"^[dD](\d+)$")
-_NUMBER = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
 
 
 @dataclass

@@ -95,3 +95,50 @@ def test_profile_delete_asks_first(app, server):
     app.wait_idle()
     assert "spare" not in json.loads((cfg / "config.json").read_text())["profiles"]
     assert app.prop("nd-profile", "value") != "spare"
+
+
+def test_new_rules_reviewed_and_all_shown(app, server):
+    """A code's new xsdir rules (its support file changed) wait after Update, listed, for
+    Use the new rules / Keep the current; All shown ticks what the table's filter shows."""
+    root = server["dir"] / "nd2"
+    repo, prof = nd_repo.build(root)
+    cfg = server["dir"] / "config" / "lanl-nd-manager"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "config.json").write_text(json.dumps(
+        {"version": "1.0.0", "profile": "two", "profiles": {"two": prof}}))
+    app.page.reload()
+    app.page.wait_for_selector(".cm-content")
+    app.wait_idle(500, 60000)
+    if app.side_title() != "Data":
+        app.tab("Data")
+    app.page.locator("#nd-section").scroll_into_view_if_needed()
+    app.page.locator("#nd-update").click()
+    _done(app)
+    assert not app.visible("#nd-pending")
+    # the support file changes: another table left out
+    sup = json.loads((repo / "support.json").read_text())
+    sup["date"] = "2026-01-01"
+    sup["directories"]["xsdir_mcnp6.3"]["exclusion list"]["Lib80x"].append(
+        {"identifier": r"^8016\.80c", "reason": "test"})
+    (repo / "support.json").write_text(json.dumps(sup))
+    for button, said in (("#nd-keep", "The current rules kept."),
+                         ("#nd-accept", "New rules kept: Write XSDIR to apply them.")):
+        app.page.locator("#nd-update").click()
+        _done(app)
+        assert app.visible("#nd-pending")
+        pend = app.page.locator("#nd-pending").inner_text().lower()   # (heading in caps)
+        assert "mcnp: new xsdir rules (2026-01-01)" in pend and "8016" in pend, pend
+        app.page.locator(button).click()
+        app.wait_idle()
+        assert said in app.page.locator("#nd-msg").inner_text()
+        assert not app.visible("#nd-pending")
+    # All shown: what the filter leaves (production only), then everything
+    app.page.locator("#nd-libs .dash-filter input").first.fill("Lib8")
+    app.page.keyboard.press("Enter")
+    app.wait_idle()
+    app.page.locator("#nd-all").click()
+    app.wait_idle()
+    shown = len(app.prop("nd-libs", "derived_virtual_data"))
+    assert len(app.prop("nd-libs", "selected_rows")) == shown >= 2
+    assert not app.page.locator("#nd-download").is_disabled()
+    assert not app.errors
