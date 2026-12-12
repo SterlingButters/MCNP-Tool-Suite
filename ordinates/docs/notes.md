@@ -98,6 +98,16 @@ from the source block): the lateral kernel would fix that. Edge-on finite shield
 of reach of a slab template. Not yet in ordinates' API or the suite (needs the slab
 adjoint's face flux per direction, $\bar T$ as DE/DF on an FMESH).
 
+Two geometries (§17.1, user's next idea): free field from S_N + a vehicle's response
+function $A(E,\Omega)$ from an adjoint S_N of the vehicle, folded. This is VCS / MASH's
+decomposition (they used adjoint Monte Carlo for the vehicle). Measured: with the
+uncollided parts exact on both sides (target ray-traced + first-collision source;
+free-field rays rebuilt from the emission density), the vehicle's $A$ is within a few per
+cent per direction (worst +13 % at 1 cm cells, first order) and the folded responses within
+6 % (vehicle) and 4 % (free field). Plain S_N for the vehicle: up to 24 % on the fold.
+Missing in the API: per-direction leakage of a solution, a volume first-collision source,
+angular flux at a point by rays.
+
 ## Open items
 
 1. **Suite hookup**: deck → grid materials, materials → `Library`, SDEF → `Source`,

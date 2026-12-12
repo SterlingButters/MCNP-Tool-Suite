@@ -1248,3 +1248,51 @@ ranking the biasing uses matches a real shield; the magnitude, read as a dose es
 is high where the field peaks within a few mean free paths of the shield (assumption 2),
 which per-voxel normalisation removes from the windows. The windows were made with an S_N
 forward 17–23 % high on 5 cm cells, which did not matter.
+
+### 17.1 Two geometries: a free field and a vehicle's response function
+
+The slab template generalises to any shield: a vehicle with a target region inside it and
+a real response there (silicon dose, say). Two separate problems:
+
+* **The vehicle** (in vacuum): its *response function* $A(E,\Omega)$, the response inside per
+  unit fluence of a plane wave travelling along $\Omega$ at energy $E$ (a fluence-to-dose
+  coefficient for this vehicle, by direction). By reciprocity
+  $A(E,\Omega)=\int_{\text{hull, entering}}|\Omega\cdot\mathbf n|\,\psi^\dagger(\mathbf r,E,\Omega)\,dA$,
+  i.e. the adjoint flux leaving the hull along $-\Omega$, per direction: one adjoint solve
+  gives $A$ at every ordinate. Better: $A=A_{unc}+A_{coll}$ with
+  $A_{unc}(E,\Omega)=\int_{\text{target}}r(E)\,e^{-\tau(\mathbf r\to\text{hull along }-\Omega)}\,dV$ by ray
+  tracing (any direction, exact) and $A_{coll}$ from an S_N solve with the target's
+  first-collision source.
+* **The free field** (the placement space, no vehicle): $\psi(\mathbf r,E,\Omega)$. Uncollided part
+  exact (a beam from each point source); collided part rebuilt at any point and direction
+  along the ray from the converged emission density,
+  $\psi_{coll}(\mathbf r,\Omega)=\int_0^\infty\eta(\mathbf r-s\Omega,\Omega)\,e^{-\tau(s)}\,ds$, so it has no
+  ray effects at the point.
+
+Response of the vehicle placed at $\mathbf r$: $R(\mathbf r)=\int dE\int d\Omega\;\psi(\mathbf r,E,\Omega)\,A(E,\Omega)$.
+Orientation unknown: $\bar R=\int\phi\,\bar A\,dE$ with $\bar A=\frac1{4\pi}\int A\,d\Omega$ (the vehicle's
+isotropic-field coefficient), which is the DE/DF of §17 again; the biasing follows
+unchanged. Assumed: the vehicle does not change the field around it, and the field is
+uniform over the vehicle (atmosphere: a vehicle much smaller than its distance to the
+source and than a mean free path of air; under water neither holds, and the coupling has
+to be done over the hull surface, resolved in position, with the vehicle's reflection back
+into the water accounted for). This is the decomposition of ORNL's VCS (DOT + adjoint
+MORSE) and MASH (DORT + adjoint MORSE), which used S_N for the free field and adjoint Monte
+Carlo for the vehicle.
+
+**Checks** (`examples/phantom_shield/check4_vehicle.py`, `check5_freefield.py`; synthetic
+4 groups): a 60 × 40 × 40 cm vehicle (2 cm steel skin, steel engine block and floor, a
+10 × 10 cm porthole, a 6 cm target in line with it), against Monte Carlo plane waves.
+
+| check | result |
+|---|---|
+| empty vehicle: $A=r\,V_{\text{target}}$ for every direction | S_N exact; MC 0.994 ± 1.6 % |
+| $A$ per direction (24 of qr8x8's, 2 cm cells), fast group | plain S_N median 0.9–2.8 %, worst +18 %; with first-collision split median 0.6–0.8 %, worst +3.5 % |
+| … next group (deep penetration of steel) | plain median 3–15 %, worst +52 %; split median 1.2–8 %, worst +24 %; 1 cm cells: median 1.6 %, worst +13 % (first order: halves with the cells) |
+| folded with free fields (beam + lobe + isotropic), three beam directions | split: 0.99–1.06 (qr4x4 and qr8x8); plain: 0.94–1.24 at every quadrature order (the error is the uncollided adjoint's numerical spreading, not the angle) |
+| free field: S_N field (FCS, 20 cm cells) folded with $A$, rebuilt rays, 0.6–2.2 mean free paths from the source | 1.02–1.04 of Monte Carlo, qr4x4 as good as qr8x8 |
+
+So with the uncollided parts done exactly on both sides, S_N gives $A$ and the folded
+response to a few per cent on these problems; the remaining error is the cell size (first
+order). Real use adds multigroup data error (resonance windows, the response's energy
+structure), anisotropic scattering, and thin skins that need tets.
