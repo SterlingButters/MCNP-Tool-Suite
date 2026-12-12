@@ -83,6 +83,21 @@ block Krylov 464.
   duplicate them). Not run through MCNP here.
 - MCNP voxel sources: `TR=Dn` + `ERG=FTR=Dm` (one level of dependence, nothing on POS).
 
+## Phantom shields (2026-12-12)
+
+User's request: converge, in a run without a shield, the parts of the spectrum that would
+contribute most to a response behind a shield that could be *anywhere* (not a thin
+attenuator: buildup included). Method in `math.md` §17: the shield is a response of the
+unshielded field. A 1-D slab adjoint gives $T(E,\mu)$; averaging orientations gives the
+energy response $\bar T(E)=\tfrac12\int\mu T\,d\mu$; FW-CADIS on $\bar T\phi$ per voxel.
+Validated in `examples/phantom_shield` (numbers in §17): exact in a laterally uniform
+field; ranking of incident energies and angles matches a real shield; FOM ×30 over flux
+FW-CADIS and ×2900 over analog behind a wall in a thermal room. As a dose estimate it is
+high where the field peaks within a few mean free paths (up to ×1.75 for 10 cm steel 2 cm
+from the source block): the lateral kernel would fix that. Edge-on finite shields are out
+of reach of a slab template. Not yet in ordinates' API or the suite (needs the slab
+adjoint's face flux per direction, $\bar T$ as DE/DF on an FMESH).
+
 ## Open items
 
 1. **Suite hookup**: deck → grid materials, materials → `Library`, SDEF → `Source`,

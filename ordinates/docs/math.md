@@ -1141,3 +1141,110 @@ in §15, $T\approx T(h/2)+\big(T(h/2)-T(h)\big)$; the error shown is $|T-T(h/2)|
 window ratio is the one set in the tab (5 by default); the WWINP file goes next to the deck
 (`<deck>.cadis.ww` / `<deck>.fwcadis.ww`) with at most the window energy bins asked for;
 secondary photons as in §10.
+
+---
+
+## 17. Phantom shields: the response behind a shield that is not in the model
+
+The aim: in a run *without* any shield, converge the parts of the field (position, energy,
+direction) that would contribute most to a response behind a shield that could be placed
+*anywhere*. The shield enters as a response of the unshielded field, never as material,
+so "anywhere" costs one forward and one adjoint solve. Scripts and the numbers below:
+`examples/phantom_shield`.
+
+**The template and its transfer function.** A template is a stack of layers (materials,
+thicknesses $d$) and a response behind it with weights $r(E')$ per unit flux. Send one
+particle into the front face of the infinite slab at energy $E$ and cosine
+$\mu=\Omega\cdot\mathbf n$ with the inward normal $\mathbf n$. $T(E,\mu)$ is the expected
+response behind the slab caused by that particle and all its progeny (collided particles,
+downscatter, secondaries), per unit area, so that an incoming current density $j$
+(particles/cm²) gives the response $j\,T$. By reciprocity
+
+$$
+T(E,\mu)=\psi^\dagger(0,E,\mu),\qquad \mu>0,
+$$
+
+the slab's adjoint angular flux on its front face, with the response behind as the
+adjoint source: for the flux just behind (void behind), $\psi^\dagger(d,E',\mu)=r(E')/\mu$ on
+the leaving directions (a crossing at cosine $\mu$ adds $1/\mu$ to the flux per unit area);
+for the current out of the back, $\psi^\dagger(d,E',\mu)=r(E')$. One 1-D adjoint solve gives $T$
+for every $E$ and $\mu$. With no scattering $T=r\,e^{-\Sigma_t d/\mu}/\mu$ (flux) or
+$r\,e^{-\Sigma_t d/\mu}$ (current). MCNP's FM attenuator is $e^{-\Sigma_t d}$ applied to the flux:
+no obliquity, no buildup.
+
+**A shield at $\mathbf r$ facing $\mathbf n$.** In the unshielded field $\psi(\mathbf r,E,\Omega)$,
+particles cross a plane through $\mathbf r$ with normal $\mathbf n$ at the rate
+$(\Omega\cdot\mathbf n)\,\psi$ per unit area for $\Omega\cdot\mathbf n>0$, and each would carry
+$T(E,\Omega\cdot\mathbf n)$:
+
+$$
+R(\mathbf r,\mathbf n)=\int dE\int_{\Omega\cdot\mathbf n>0}(\Omega\cdot\mathbf n)\,\psi(\mathbf r,E,\Omega)\,T(E,\Omega\cdot\mathbf n)\,d\Omega .
+$$
+
+Linear in $\psi$: a response of the unshielded field.
+
+**Any orientation.** Average over orientations $\mathbf n$ uniform on the sphere. For a fixed
+$\Omega$, $c=\Omega\cdot\mathbf n$ is uniform on $[-1,1]$ (density $\tfrac12$), so
+
+$$
+\bar R(\mathbf r)=\frac{1}{4\pi}\int R(\mathbf r,\mathbf n)\,d\mathbf n
+=\int dE\int d\Omega\;\psi(\mathbf r,E,\Omega)\int_0^1\tfrac12\,c\,T(E,c)\,dc
+=\int\phi(\mathbf r,E)\,\bar T(E)\,dE,
+\qquad \bar T(E)=\tfrac12\int_0^1\mu\,T(E,\mu)\,d\mu .
+$$
+
+Only the scalar flux remains: $\bar T$ is an energy response function (a DE/DF on an
+FMESH). Checks: no shield, $T=1/\mu$, $\bar T=\tfrac12$ (half the flux arrives from one side);
+no scattering, $\bar T=\tfrac12 r\,E_2(\Sigma_t d)$ (flux) or $\tfrac12 r\,E_3(\Sigma_t d)$ (current),
+$E_n$ the exponential integrals.
+
+**Biasing.** FW-CADIS with every voxel where a shield could go as its own tally:
+
+$$
+q^\dagger(\mathbf r,E)=\frac{\bar T(E)}{\bar R(\mathbf r)},\qquad \bar R(\mathbf r)=\sum_g\bar T_g\,\phi_g(\mathbf r)
+$$
+
+from the forward solve, zero elsewhere (`fw_cadis_source(forward, Tbar x mask)`). The Monte
+Carlo particle density goes as $\phi\phi^\dagger\propto\bar T(E)\phi(\mathbf r,E)/\bar R(\mathbf r)$, the
+contribution of energy $E$ at $\mathbf r$ to the response behind a shield there: every voxel's
+$\bar R$ converges to about the same relative error and, inside each voxel, the part of the
+spectrum that would get through converges best. Several templates: sum their normalised
+sources.
+
+**What it assumes.**
+
+1. The shield does not change the field it sits in (no reflection into the surroundings
+   that comes back).
+2. The incident field is uniform over the area across which the shield spreads particles
+   sideways (a few mean free paths). Exactly, $R=\int j(\mathbf r')\,K(\mathbf r-\mathbf r')\,dA'$ with the
+   slab's lateral kernel $K$, $\int K\,dA=T$; the formula takes $j$ out of the integral.
+3. The shield is a slab wider than that spread, entered through its front face (not
+   edge-on to the field).
+4. Orientations averaged. A known orientation keeps $R(\mathbf r,\mathbf n)$, which is angular: an
+   FMESH cannot bin it and the adjoint would need an anisotropic source.
+
+**Checks** (synthetic 4 groups, 10 cm steel-like template, dose-like weights behind;
+Monte Carlo independent of the S_N code):
+
+| check | result |
+|---|---|
+| $T$, no scattering, vs $e^{-\Sigma_t d/\mu}/\mu$; $\bar T$ vs $\tfrac12E_2$, $\tfrac12E_3$ | $5\times10^{-13}$ |
+| $T$ with scattering vs a slab Monte Carlo (beam in, 16 $(E,\mu)$) | within the MC's error (0.3–3 %); three deep cases at $1.2\times10^8$ histories within 0.8 % |
+| orientation average: $\overline{R(\mathbf n)}$ over 4000 $\mathbf n$ vs $\int\phi\bar T$, two-lobe anisotropic field | 0.001 % |
+| `ordinates`' 3-D sweeps in 1-D, isotropic inflow: response vs $4\pi\psi_b\sum_g\bar T_g$ | 0.05 % |
+| buildup: $T$ / uncollided at normal incidence | ×2.7 (fast) to ×12–20 (lower groups); far more oblique |
+| real shield, laterally uniform field, non-scattering source block | 0.987 ± 0.013 (flux), 0.996 ± 0.010 (current) |
+| … scattering source block (reflection back and forth) | 0.964 ± 0.009, 0.968 ± 0.007 |
+| 3-D, point-like source, wall-to-wall shield, centre of the face | phantom ×1.75 / 1.46 / 1.21 high at 2, 20, 70 cm from the block (10 cm); ×1.21 / 1.12 / 1.08 (3 cm) |
+| … integrated over the whole face (the kernel integrates to $T$) | 0.98 / 1.04 / 1.12 (10 cm), 0.96 / 1.00 / 1.04 (3 cm): reflection and the world's edges |
+| which incident group / cosine carries the response, real vs phantom (3 cm, flat $r$) | group shares within 0.016, cosine shares within 0.005 |
+| finite shield edge-on to the main field | phantom 2 % of the real response (its side faces carry it) |
+| biasing, moderating room (flux behind a 30 cm wall 93 % thermal, $\bar R$ 99.7 % fast), equal time | rel. error of $\bar R$ behind: analog 56 %, flux FW-CADIS 5.4 %, phantom FW-CADIS 1.0 %; FOM 0.064 / 6.2 / 186 |
+| … fast-dominated room | FOM 0.62 / 165 / 241 |
+| unbiased | the two weight-window runs agree on $\bar R$ summed per region to 0.1 % |
+
+So: the transfer function and the orientation average are exact; the energy and angle
+ranking the biasing uses matches a real shield; the magnitude, read as a dose estimate,
+is high where the field peaks within a few mean free paths of the shield (assumption 2),
+which per-voxel normalisation removes from the windows. The windows were made with an S_N
+forward 17–23 % high on 5 cm cells, which did not matter.
