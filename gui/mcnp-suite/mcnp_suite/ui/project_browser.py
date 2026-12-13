@@ -182,22 +182,17 @@ def files_refresh(path, _n, efile, sig):
           State("editor", "value"), State("editor-file", "data"),
           State("filename", "data"), prevent_initial_call=True)
 def files_click(_clicks, text, efile, name):
-    """A deck clicked: opened, or first confirmed when the editor has unsaved changes."""
+    """A deck clicked: opened as a document (``ui.documents``), or switched to when it is
+    open already (its unsaved edits kept)."""
     trig = ctx.triggered_id
     if not isinstance(trig, dict) or not ctx.triggered or not ctx.triggered[0].get("value"):
         raise PreventUpdate                   # buttons (re)rendered, not clicked
     path = trig["path"]
     if not project.is_deck(path):
         raise PreventUpdate                   # only *.i decks open
-    efile = efile or {}
-    dirty = text_hash(text) != efile.get("saved")
-    if efile.get("path") == path and not dirty:
-        raise PreventUpdate                   # already open
-    if dirty:
-        msg = (f"Your edits to {name or 'the open deck'} are not saved.\n\n"
-               f"Open {os.path.basename(path)} and discard them?")
-        return no_update, True, msg, path
-    return read_deck(path), False, no_update, None
+    if (efile or {}).get("path") == path:
+        raise PreventUpdate                   # already the one in the editor
+    return {**read_deck(path), "switch": True}, False, no_update, None
 
 
 @callback(Output("files-open", "data", allow_duplicate=True),

@@ -1248,3 +1248,30 @@ button.wide { width: 100%; justify-content: center; }
 .geo-readouts > .bc-overlay { position: static; transform: none; max-width: 100%; }
 
 .grid-warn { color: var(--warning); font-style: normal; }
+
+/* open documents (ui/documents.py): the others as tabs either side of the active name */
+.doc-tabs { display: flex; gap: 4px; min-width: 0; }
+.editor-head .doc-tab { padding: 2px 8px; font: 12px var(--mono); color: var(--muted);
+                        background: transparent; border: 1px solid var(--line); border-radius: 4px;
+                        white-space: nowrap; max-width: 180px; overflow: hidden;
+                        text-overflow: ellipsis; }
+.editor-head .doc-tab:hover { color: var(--ink); border-color: var(--muted); }
+.doc-active { color: var(--ink); padding: 2px 4px 2px 8px; border-bottom: 2px solid var(--accent);
+              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.editor-head .doc-x { padding: 0 6px; border: 0; background: transparent; color: var(--muted);
+                      font-size: 15px; line-height: 1; }
+.editor-head .doc-x:hover { color: var(--ink); }
+.doc-ph { color: var(--accent); margin-right: 4px; }
+.ds-ph-num > span { white-space: nowrap; }
+.doc-reads { display: flex; gap: 4px; }
+.editor-head .doc-read { padding: 1px 6px; font-size: 11px; color: var(--muted);
+                         background: var(--surface-2, transparent); border: 1px dashed var(--line);
+                         border-radius: 10px; white-space: nowrap; }
+
+/* Geometry › Phantoms (tabs/geometry_phantoms.py) */
+.ph-list { display: flex; flex-direction: column; gap: 4px; }
+.ph-row { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 4px 8px;
+          background: transparent; border: 1px solid var(--line); border-radius: 4px; }
+.ph-row > .muted { flex: 1; text-align: left; }      /* (buttons centre their content) */
+.ph-row:hover { border-color: var(--muted); }
+.ph-row.open { background: color-mix(in srgb, var(--accent) 10%, transparent); }

@@ -49,9 +49,16 @@ and when. Outputs are matched by MCNP's naming (`i=core.i` → `core.io`, `core.
 deck) and by content; ⟲ marks an output older than its deck (the deck changed since that
 run). Only `*.i` decks open in the editor (click); outputs and other files are greyed out
 and do nothing. The folder is re-read every 3 s, so outputs appear as MCNP writes them.
-Unsaved edits are never dropped: the filename shows ●, and switching decks asks first.
 **Save** writes a deck opened here back to its file (a deck from **Open** is downloaded
 instead).
+
+**Open documents**: every deck opened (from the project browser, **Open**, a run's deck, a
+phantom, a READ card's file) is a document; the editor holds the active one and every
+tab works on it. The others are tabs either side of its name in the editor's header (●:
+unsaved changes, ◆: a phantom); click one to switch, and its unsaved edits are kept
+meanwhile. **×** closes the active document (asking first if it has unsaved changes). The
+active deck's `READ FILE=` files are chips beside them: click one to open it as a
+document. Code: `ui/documents.py` (the store and its moves, all through `dispatch`).
 
 **Plotter**: one 3-D view that follows the open tab (there are no view buttons over it):
 - *Model* (every tab but the two below): the editor's deck, redrawn whenever the editor
@@ -790,6 +797,21 @@ Folding the panel keeps what is shown.
   as a tree) and its **Precedents** (what it is built from). **Renumber** changes its
   number everywhere the deck names it, or a range (`from … to … become … onward`); numbers
   another cell / surface already has are refused, and the changed lines are shown first.
+- **Geometry › Add a body**: a macrobody (RPP, BOX, RCC, SPH, TRC; §5.3.4) as a new cell
+  of the open document — the deck or a phantom — with its material, density and name. It
+  is cut out of the cells it overlaps, found by sampling it (11³ points over its box, those
+  inside it), as the lattice tool places a box; a body reaching outside the world
+  (importance 0, or no cell) or into a cell holding a universe is refused, with why. Code:
+  `geometry/bodies.py`.
+- **Geometry › Phantoms**: the phantom library, `phantoms/` in the project folder. A
+  phantom (a vehicle, a shield, a person) is a deck of its own: its cells, its materials
+  and an F4 on its target cells, whose DE / DF is the response there (a Si dose function,
+  say). Each is listed with its cells and its targets; click one to open it as a document
+  and build it here like any geometry (Open CAD or MCNP deck, Add a body). **New phantom**
+  makes an empty one (a void world to add bodies to, the open deck's MODE) and opens it.
+  A phantom keeps its own History: it is meant to be reused by many decks, so each
+  Deterministic Solve records the file and the revision it used. The Deterministic
+  Solve's Phantom mode aims at it (below). Code: `tabs/geometry_phantoms.py`.
 - **Geometry**: loads new geometry. **Open CAD or MCNP deck…** takes an MCNP input (its
   cells and surfaces) or a CAD file. Nothing replaces the deck's geometry without a yes:
   *"You are about to replace your current geometry (N cells, M surfaces) with … Continue?"*.
@@ -1189,6 +1211,30 @@ binned by voxel and group; see *Arbitrary sources*):
   **Window energy bins**: at most that many energy bins per particle in the file (empty:
   one per group); groups are merged where their importance is most alike, so the bins
   stay where it changes.
+- **Phantom**: weight windows that converge what would get into a body — a vehicle, a
+  shield — wherever it might be in this deck, without modelling it there (two geometries:
+  this deck, the *ambient*, and each phantom's own deck; `ordinates/docs/math.md` §17).
+  The **Phantoms** section (instead of Tallies) takes:
+  - *phantoms*: pick one from the library and its target (an F4 of its deck), **Add**;
+    several phantoms, or one with several targets, each converge together;
+  - *Where it could be*: this deck's cells (none picked: anywhere);
+  - *Phantom mesh*: voxels across its longest side and samples per voxel edge (its own
+    mesh, fitted around its cells with material, vacuum around it), and *Its directions*.
+
+  Each phantom gets its response function from one adjoint solve of its deck alone: its
+  response per unit fluence of a plane wave from each direction (the target's uncollided
+  part traced exactly, the rest by S_N with a first-collision source), buildup and all;
+  averaged over directions (any orientation) it is a response function of energy, Ā.
+  Then FW-CADIS over every voxel of the region, one tally per phantom with response Ā,
+  so that in each voxel the part of the spectrum that would reach the target converges
+  best. Written as `<deck>.phantom.ww`. Result: each phantom's Ā against energy, its
+  response by where the radiation comes from (one group, a dot per direction), the map of
+  its would-be response (what it would score if it were there, any orientation, per source
+  particle) on the slice, and which file and History revision of the phantom was used. The
+  tab lists what it assumes: the phantom doesn't change the field around it and the field
+  is uniform over it (air, yes; water, no), any orientation, the S_N's accuracy on the
+  phantom's own deck. Runs on this computer (not a cluster). Code:
+  `runs/deterministic.build_body`, `runs/dxsolve.phantom`, `ordinates.phantom`.
 - **Secondary photons** (CADIS / FW-CADIS of a MODE N P deck; on by default): the
   coupled adjoint already carries the importance of the photons neutrons make into the
   neutron windows (the n→γ production block, transposed); this shows it and uses it.
@@ -1227,7 +1273,7 @@ What is read from the deck:
   (sheet) sources need voxels, extrapolation and the
   secondary-photon analysis aren't done, and the solve runs here (MPI shares out
   directions, which a tet mesh's sweeps couple). With voxels: a rectangular mesh, fitted
-  when the tab first opens (and on **Fit to the deck's materials**) to the real-world cells that hold material or
+  when the tab first opens on a document (and on **Fit to the deck's materials**) to the real-world cells that hold material or
   are filled — the union of their surfaces' extents, read from the cards, rounded out to
   whole cm. Every voxel
   is sampled at s³ points with mcnpviz's CSG locator. A voxel holding several cells gets
@@ -1655,7 +1701,8 @@ parameters once (`deck.cardio`), however many views ask.
         geometry.py     + geometry_lattices (repeated structures, axial zones), _bounds
                         (boundary conditions), _check (overlaps and gaps), _regions
                         (highlighted), _grids (FMESH / MESH / WW grids), _transforms,
-                        _volumes, _refs (cells and surfaces), source_points (plotter layer)
+                        _volumes, _refs (cells and surfaces), _phantoms (Add a body,
+                        the phantom library), source_points (plotter layer)
         materials.py    + materials_cells (assignments), materials_burn (BURN, ACT)
         data.py         + data_xs, data_nuclide (the views), data_libraries (nuclear data)
         source.py       + source_distributions, source_ksrc, source_arbitrary
@@ -1670,7 +1717,8 @@ parameters once (`deck.cardio`), however many views ask.
                         cardio, cardspec, refs, reports, study
       geometry/         cad, mesh, umesh, views, slices, tritrace (the plotter's drawings);
                         lattices, axial, unfold, transforms, boundaries, bcview, volumes,
-                        regions, grids; check (lines), certify + certcheck (the full check)
+                        regions, grids, bodies (Add a body); check (lines), certify +
+                        certcheck (the full check)
       source/           sdef, sdefedit, functions, sampling, mcnp_sample, distributions,
                         equations, dependent, cellsample, decay, inventory (Bateman
                         solves), depletion (deck irradiation steps), ksrc, adjoint,
@@ -1685,7 +1733,8 @@ parameters once (`deck.cardio`), however many views ask.
       history/          store (revisions, configurations, study cases), diff (summaries)
       ui/               widgets (sections, tables, fields …), tablequery, plots, themes,
                         theme_editor, editor (the only DashCodeMirror6 import),
-                        project_browser, drawn (views send only what changed), help
+                        project_browser, documents (the open documents), drawn (views
+                        send only what changed), help
       nucdata/          elements, ident, xsdir, ace, resolve, xsview, thermal,
                         nuclide_data, libraries (nd_manager's port)
       library.py  jobs.py  worker.py  settings.py  siblings.py  desktop.py

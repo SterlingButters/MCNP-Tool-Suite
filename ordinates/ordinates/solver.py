@@ -55,6 +55,7 @@ class Problem:
     fixup: bool = False
     uncollided: Optional[np.ndarray] = None      # (G, cells) flux already accounted for
     planes: Optional[list] = None                # grids: [(axis, node index)] to tally on
+    directions: bool = False                     # grids: keep each direction's leakage
 
 
 @dataclass
@@ -71,6 +72,12 @@ class Solution:
     notes: List[str] = field(default_factory=list)
     iterations: dict = field(default_factory=dict)
     planes: Optional[list] = None   # per tallied plane: (G, 2, 2, faces), see Grid.plane_setup
+    # Problem(directions=True) on a grid: (G, directions, 12) each direction's flows through
+    # the six faces in the final sweep, outflow then inflow, each the integral of
+    # |Omega.n| psi dA (not weighted by the direction's weight). For an adjoint solve the
+    # directions are those of the direction-reversed flux the solver works with
+    # (phantom.leakage_by_direction turns that into importance by direction)
+    directional: Optional[np.ndarray] = None
 
     def scalar(self, collided_only: bool = False) -> np.ndarray:
         """(G, cells) cell-average scalar flux (with the uncollided flux of a
@@ -176,6 +183,12 @@ def solve(problem: Problem, adjoint: bool = False, solver: str = "gmres", tol: f
     count = {"sweeps": 0}
     iters: dict = {}
 
+    dflows = None
+    if p.directions:
+        if mesh.kind == "grid":
+            dflows = np.zeros((G, quad.n, 12))
+        else:
+            notes.append("flows by direction need a grid: not kept")
     ptally = None
     if p.planes and mesh.kind == "grid" and not adjoint:
         ptally = mesh.plane_setup(p.planes)
@@ -183,15 +196,24 @@ def solve(problem: Problem, adjoint: bool = False, solver: str = "gmres", tol: f
 
     def sweep(g, Q, with_boundary, final=False):
         """One sweep of group g; ``final``: the sweep with the converged source, whose
-        surface tallies are kept."""
+        surface tallies (and, if asked, flows by direction) are kept."""
         count["sweeps"] += 1
         b = bnd[g] if (with_boundary and bnd is not None) else None
+        kw = {}
         if final and ptally is not None:
-            out = mesh.sweep(setup, sig_t[mesh.mat, g], Q, b, planes=ptally)
+            kw["planes"] = ptally
+        if final and dflows is not None:
+            kw["directions"] = True
+        if not kw:
+            return mesh.sweep(setup, sig_t[mesh.mat, g], Q, b)
+        out = mesh.sweep(setup, sig_t[mesh.mat, g], Q, b, **kw)
+        if "planes" in kw:
             for k, d in enumerate(ptally["data"]):
                 pdata[k][g] = d
-            return out
-        return mesh.sweep(setup, sig_t[mesh.mat, g], Q, b)
+        if "directions" in kw:
+            dflows[g] = out[3]
+            out = out[:3]
+        return out
 
     def scatter(gf, gt, phi_gf, out):
         t = T[:, :, gf, gt]
@@ -409,4 +431,5 @@ def solve(problem: Problem, adjoint: bool = False, solver: str = "gmres", tol: f
     if low:
         iters["low_order_sweeps"] = low
     return Solution(phi, problem, adjoint, balance, count["sweeps"], time.time() - t0,
-                    bool(converged), ls, notes, iters, pdata if ptally is not None else None)
+                    bool(converged), ls, notes, iters, pdata if ptally is not None else None,
+                    None if dflows is None else np.ascontiguousarray(dflows[order]))

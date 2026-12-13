@@ -31,7 +31,21 @@ OPTIONS = {
             {"value": "fw_cadis", "label": "FW-CADIS: several tallies or a mesh tally",
              "hint": "A forward solve first, then an adjoint whose source is each tally's "
                      "response divided by its forward estimate: all the tallies (or every "
-                     "cell of a mesh tally) converge at a similar rate. Costs two solves."}]},
+                     "cell of a mesh tally) converge at a similar rate. Costs two solves."},
+            {"value": "phantom", "label": "Phantom: a body that could be anywhere",
+             "hint": "Weight windows that converge what would get into a body (a vehicle, a "
+                     "shield, a phantom with a target region and a response) wherever it "
+                     "might be placed in a region of this problem, without modelling it "
+                     "there. The body's own deck gives its response per unit fluence by "
+                     "direction (one adjoint solve of the body alone, buildup and all); "
+                     "averaged over orientations that is a response function of energy, "
+                     "and FW-CADIS over every voxel of the region converges, in each, the "
+                     "part of the spectrum that would reach the target. Assumes the body "
+                     "would not change the field around it and that the field is uniform "
+                     "over it (a body small against its distance to the sources and a mean "
+                     "free path of what surrounds it: air, yes; water, no), and any "
+                     "orientation. The map of its would-be response is an estimate within "
+                     "those assumptions; the windows only steer MCNP."}]},
     "scheme_grid": {
         "label": "Cell scheme (grid)", "default": "sc",
         "hint": "How the flux varies inside a cell of a regular grid.",
@@ -257,6 +271,11 @@ PRESETS = {
                      "first_collision": True, "scheme_grid": "sc"}},
     "fw_cadis": {
         "hint": "As CADIS, for both of its solves.",
+        "settings": {"quadrature": "qr4x4", "pn": 3, "tol": 1e-4, "thermal": "free_gas",
+                     "first_collision": True, "scheme_grid": "sc"}},
+    "phantom": {
+        "hint": "As FW-CADIS for the problem's two solves; the body's own solve takes "
+                "finer directions (its response function is read by direction).",
         "settings": {"quadrature": "qr4x4", "pn": 3, "tol": 1e-4, "thermal": "free_gas",
                      "first_collision": True, "scheme_grid": "sc"}},
 }

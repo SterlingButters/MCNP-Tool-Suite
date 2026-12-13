@@ -267,7 +267,11 @@ def adjoint_source(t: T.Tally, mesh, xs, point_ok: bool = True):
         m = _mask(mesh, t.cells)
         q[:, m] = R[mesh.mat[m]].T / mesh.volume[m].sum()
     elif t.kind == "mesh":
-        q[:] = R[mesh.mat].T / mesh.volume.sum()
+        if t.cells is None:
+            q[:] = R[mesh.mat].T / mesh.volume.sum()
+        else:                                  # a region of the mesh's cells
+            m = _mask(mesh, t.cells)
+            q[:, m] = R[mesh.mat[m]].T / mesh.volume[m].sum()
     elif t.kind == "point":
         c = mesh.cell_index(t.point) if mesh.kind == "grid" else \
             int(mesh.locate(np.asarray(t.point, float)[None])[0])

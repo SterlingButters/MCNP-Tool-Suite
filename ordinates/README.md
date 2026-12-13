@@ -25,6 +25,7 @@ it does not depend on them.
 | `fcs`, `tetfcs` | analytic first-collision source for point sources and point detectors, on grids and on tet meshes (lines followed tet to tet, across gaps; linear per tet) |
 | `cadis` | response, weight-window bounds, biased source; FW-CADIS adjoint sources; tet solutions onto a window grid; energy bins coarsened where importance is alike |
 | `secondary` | coupled n-γ problems: the neutron importance that goes through photons, where a response's photons are born (cells, materials, nuclide reactions, parent energy), PIKMT weights from it |
+| `phantom` | a body that is not in the problem (a vehicle, a shield): its response per unit fluence by direction from one adjoint solve of the body alone (flows by direction; uncollided part traced), averaged over orientations; FW-CADIS windows that converge what would get into it anywhere in a region; the map of its would-be response (docs/math.md §17) |
 | `mcnpio` | WWINP file, WWP card, SB cards for energy and for existing distributions, a mesh source biased in space and energy |
 | `ace`, `collapse`, `library` | read ACE tables and xsdir; collapse neutron and photon tables to any group structure; resonance self-shielding (mixture or lump), unresolved-resonance probability tables, free-gas and S(α,β) thermal scattering; reaction and heating responses; mix materials by atom density; coupled neutron-photon sets |
 | `accel` | DSA, TSA and two-grid (upscatter) acceleration, as Krylov preconditioners or source-iteration corrections |
@@ -64,6 +65,19 @@ print(od.mcnpio.wwp_card("n", 5.0))
 group values; `lib.response("10010.80c", 103, material) * atom_density` is an FM
 reaction. Lower level: `od.solve(od.Problem(...), adjoint=True)`, `od.cadis(...)`,
 `od.mcnpio.mesh_source(...)`.
+
+A body that could be anywhere (docs/math.md §17): its response function on its own grid,
+then windows for the problem that converge what would get into it.
+
+```python
+from ordinates import phantom
+rf = phantom.response_function(body_grid, body_xs, target_mask, dose_per_group, quad="qr8x8")
+rf.isotropic()                      # (G,) response per unit fluence, any orientation
+rf.along((1, 0, 0))                 # (G,) for a plane wave along +x
+w = phantom.windows(grid, xs, src, region_mask, [rf], quad="qr4x4")
+w.write("wwinp")
+R = phantom.map_estimate(w.forward.solution, rf.isotropic(), region_mask)
+```
 
 A tet mesh works the same way: `od.TetMesh(points, tets, mat)` (tetforge's `mesh.points`,
 `mesh.tets` and region numbers) in place of the grid, with `grid=window_grid` for the

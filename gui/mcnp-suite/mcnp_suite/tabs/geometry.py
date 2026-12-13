@@ -41,8 +41,8 @@ from ..geometry import mesh as geometry_mesh
 from ..geometry import slices as geometry_slices
 from ..geometry import views as geometry_views
 from ..ui.widgets import GRAPH_CONFIG, HIDE, TABLE_STYLE, field, num, section, table
-from . import (geometry_bounds, geometry_check, geometry_lattices, geometry_refs,
-               geometry_grids, geometry_regions,
+from . import (geometry_bounds, geometry_check, geometry_lattices, geometry_phantoms,
+               geometry_refs, geometry_grids, geometry_regions,
                geometry_transforms, geometry_volumes, source_points)
 
 TAB = "Geometry"
@@ -201,6 +201,8 @@ def panel():
             ], className="top-gap")], className="fill")),
         dcc.ConfirmDialog(id="geo-confirm", message=""),
         dcc.Store(id="geo-pending"),
+        geometry_phantoms.section_body(),
+        geometry_phantoms.section_library(),
         geometry_lattices.section(),
         geometry_transforms.section(),
         geometry_volumes.section(),
@@ -1274,13 +1276,27 @@ if tracing:
 
 # --------------------------------------------------------------------------- edits
 # (dispatch, the app's single writer, listens to these for this tab and calls ``edit``)
-EDIT_INPUTS = dict(geo=Input("geo-converted", "data"))
-EDIT_STATE = {}
+EDIT_INPUTS = dict(geo=Input("geo-converted", "data"),
+                   geo_body=Input("geo-body-add", "n_clicks"))
+EDIT_STATE = dict(geo_body_kind=State("geo-body-kind", "value"),
+                  geo_body_params=State("geo-body-params", "value"),
+                  geo_body_mat=State("geo-body-mat", "value"),
+                  geo_body_rho=State("geo-body-rho", "value"),
+                  geo_body_name=State("geo-body-name", "value"))
 
 
 def edit(trig, prop, text, v):
-    """The deck with the converted CAD geometry, or the mesh placed in it (dispatch's
-    outputs, by name); None when the edit isn't this tab's."""
+    """The deck with the converted CAD geometry, the mesh placed in it, or a body added
+    (dispatch's outputs, by name); None when the edit isn't this tab's."""
+    if trig == "geo-body-add":
+        if not v.get("geo_body"):
+            return None
+        from ..geometry import bodies
+        new, cid = bodies.add_body(text, v["geo_body_kind"], v["geo_body_params"],
+                                   v["geo_body_mat"], v["geo_body_rho"], v["geo_body_name"])
+        name = (v["geo_body_name"] or "").strip()
+        return {"text": new, "message": f"Added cell {cid}"
+                + (f" ({name})" if name else "") + f": {v['geo_body_kind']}"}
     geo = v["geo"]
     if trig != "geo-converted" or not geo:
         return None

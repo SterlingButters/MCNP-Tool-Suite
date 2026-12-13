@@ -424,11 +424,13 @@ class Grid:
         return dict(ip=ip, slot=slot, count=[int((v >= 0).sum()) for v in ip], data=None,
                     faces=(self.ny * self.nz, self.nx * self.nz, self.nx * self.ny))
 
-    def sweep(self, setup, sig, Q, bval=None, planes=None):
+    def sweep(self, setup, sig, Q, bval=None, planes=None, directions=False):
         """Flux moments for source moments Q[lm, cell] and total cross section sig[cell].
         ``bval``: isotropic incoming angular flux on the six faces (None: none). Returns
         (phi[lm, cell], outflow[6], inflow[6]) with the flows per second. ``planes``: a
-        ``plane_setup`` to fill with this sweep's surface tallies."""
+        ``plane_setup`` to fill with this sweep's surface tallies. ``directions``: also
+        return each direction's flows (n, 12), outflow then inflow per face, each
+        integral of |Omega.n| psi dA (not yet weighted by the direction's weight)."""
         q = setup["quad"]
         phi = np.empty_like(Q)
         flows = np.zeros((q.n, 12))
@@ -451,6 +453,9 @@ class Grid:
             planes["data"] = [tot[a][s] for a, s in planes["slot"]]
         tot = (q.w[:, None] * flows).sum(0)
         parallel.allreduce(phi, tot)                     # (the other ranks' directions)
+        if directions:
+            parallel.allreduce(flows)
+            return phi, tot[:6], tot[6:], flows
         return phi, tot[:6], tot[6:]
 
     def boundary_faces(self):

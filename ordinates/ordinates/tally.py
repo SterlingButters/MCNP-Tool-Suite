@@ -169,9 +169,13 @@ def cell_flux(name, cells, **kw) -> Tally:
     return Tally(name, "cell", cells=np.asarray(cells), **kw)
 
 
-def mesh_flux(name, grid=None, **kw) -> Tally:
-    """A mesh tally (on ``grid``, or the solve's own)."""
-    return Tally(name, "mesh", grid=grid, **kw)
+def mesh_flux(name, grid=None, cells=None, **kw) -> Tally:
+    """A mesh tally (on ``grid``, or the solve's own). ``cells``: a mask (or indices) of
+    the solve's own cells to keep (the rest of the field is 0; FW-CADIS makes each of them
+    its own tally, ``phantom.region_tally``)."""
+    if cells is not None and grid is not None:
+        raise ValueError("cells= picks the solve's own cells: not with another grid")
+    return Tally(name, "mesh", grid=grid, cells=cells, **kw)
 
 
 def surface_current(name, axis, at, window=None, **kw) -> Tally:
@@ -389,6 +393,14 @@ def evaluate(t: Tally, solution, points=None, strengths=None, fission: bool = Tr
             if np.ptp(R, axis=0).max() > 0:
                 notes.append("material responses on a separate mesh use material 0")
             val = R[0][:, None] * phi
+        keep = np.ones(grid.ncell, bool)
+        if t.cells is not None:                 # a region of the solve's own cells
+            keep = np.zeros(grid.ncell, bool)
+            c = np.asarray(t.cells)
+            keep[np.flatnonzero(c.reshape(-1)) if c.dtype == bool else c] = True
+            if not keep.any():
+                raise ValueError(f"tally {t.name}: no cells")
+            val = np.where(keep[None, :], val, 0.0)
         idx, b = xs.groups_of(t.particle)
         val = val[idx] * scale
         if t.ebins is not None and b is not None:
@@ -397,9 +409,9 @@ def evaluate(t: Tally, solution, points=None, strengths=None, fission: bool = Tr
         else:
             fb, edges = val[::-1], (None if b is None else b[::-1])
         tot = fb.sum(0)
-        return TallyResult(t, float((tot * grid.volume).sum() / grid.volume.sum()),
-                           (fb * grid.volume).sum(1) / grid.volume.sum(), edges,
-                           field_total=tot, field_bins=fb, notes=notes)
+        V = np.where(keep, grid.volume, 0.0)
+        return TallyResult(t, float((tot * V).sum() / V.sum()), (fb * V).sum(1) / V.sum(),
+                           edges, field_total=tot, field_bins=fb, notes=notes)
 
     if t.kind in ("current", "surface"):
         if mesh.kind != "grid":

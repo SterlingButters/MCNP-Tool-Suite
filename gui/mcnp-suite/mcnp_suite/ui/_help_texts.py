@@ -2097,3 +2097,57 @@ COLUMNS["nd-repos"] = {
 COLUMNS["nd-codes"] = {
     "name": "The code (its folder in the download path).",
     "path": "Its support file: for each xsdir to write, the tables to leave out and why."}
+
+# ---- phantoms (Geometry › Add a body, Geometry › Phantoms, Deterministic › Phantom mode)
+# and the editor's open documents
+SECTIONS["Add a body"] = (
+    "A macrobody (MCNP 6.3 manual §5.3.4) as a new cell of the open document: the deck, or a "
+    "phantom opened from the phantom library. It is cut out of the cells it overlaps (found "
+    "by sampling it), so nothing ends up in two cells. A body reaching outside the world "
+    "(importance 0, or no cell) or into a cell that holds a universe is refused.")
+SECTIONS["Phantoms"] = (
+    "The phantom library: decks in the project folder's phantoms/ folder. A phantom (a "
+    "vehicle, a shield, a person) is a deck of its own, with its cells, its materials and an "
+    "F4 on its target cells whose DE / DF is the response there (a dose function). It has its "
+    "own History. The Deterministic Solve's Phantom mode aims weight windows at it, wherever "
+    "it might be in the open deck, without modelling it there (ordinates docs/math.md §17).")
+TIPS.update({
+    "geo-body-kind": "The macrobody: RPP (a box along the axes), BOX (any box), RCC "
+                     "(a cylinder), SPH (a sphere), TRC (a truncated cone).",
+    "geo-body-params": "Its numbers, in MCNP's order, separated by spaces (cm).",
+    "geo-body-mat": "Its material: an M card of the open document, or void.",
+    "geo-body-rho": "Its density: negative in g/cm³, positive in atoms/b·cm (none for void).",
+    "geo-body-name": "A name for it: the $ comment on its cell and surface.",
+    "geo-body-add": "Write it into the open document as a new cell, cut out of the cells "
+                    "it overlaps.",
+    "geo-ph-name": "The new phantom's name: its file is phantoms/<name>.i in the project "
+                   "folder.",
+    "geo-ph-new": "Make an empty phantom deck (a void world to add bodies to) and open it "
+                  "as a document.",
+    "geo-ph-open": "Open this phantom as a document (its own History; build it here).",
+    "doc-tab": "Another open document: click to edit it (every tab then works on it). Its "
+               "unsaved changes are kept while you work on the others.",
+    "doc-close": "Close this document (asks first if it has unsaved changes).",
+    "doc-read": "A file this deck READs: open it as a document.",
+    "ds-ph-pick": "A phantom from the phantom library (Geometry › Phantoms).",
+    "ds-ph-target": "Its target: an F4 on its cells. Its DE / DF is the response there "
+                    "(none: the flux).",
+    "ds-ph-add": "Aim at this phantom too (several phantoms: one FW-CADIS tally each, all "
+                 "converging together).",
+    "ds-ph-remove": "Stop aiming at the ticked phantoms.",
+    "ds-ph-region": "The cells of this deck the phantom could be in. None picked: anywhere "
+                    "in the problem (every cell but the importance-0 ones).",
+    "ds-ph-cells": "Voxels across the phantom's longest side: its own mesh, fitted around "
+                   "its cells with material. Finer resolves thin walls; the S_N error is "
+                   "first order in the voxel size.",
+    "ds-ph-sample": "Points per voxel edge for sampling the phantom's cells (s³ per voxel).",
+    "ds-ph-quad": "The directions its response is read in. Finer resolves sharper "
+                  "features (a porthole, a duct); its uncollided part is traced exactly "
+                  "whatever the set.",
+    "ds-ph-show": "Which phantom's response by direction to show.",
+    "ds-ph-group": "Which energy group's response by direction to show.",
+})
+COLUMNS["ds-ph-table"] = {
+    "name": "The phantom (its deck in the phantom library).",
+    "target": "The F4 whose cells are its target.",
+    "response": "The response in the target: its DE / DF, or the flux."}

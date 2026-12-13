@@ -54,29 +54,53 @@ def test_project_tree(app):
     assert app.editor_text() == before
 
 
-def test_project_open_and_guard(app):
+def test_project_open_keeps_each_deck_as_a_document(app):
     open_project(app)
     deck_button(app, "slab.i").click()
     app.settle_editor()
     assert app.editor_text().startswith("Slab test deck")
     assert app.page.locator("#filename-label").inner_text().strip() == "slab.i"
     assert "open" in deck_button(app, "slab.i").get_attribute("class")
-    # an edit, then another deck: asked first; "Cancel" keeps the edit
+    # an edit, then another deck: no question, the edited one waits in its tab
     app.set_editor(app.editor_text().replace("nps  1e6", "nps  2e6"))
     assert "●" in app.page.locator("#filename-label").inner_text()
-    app.answer = False
     deck_button(app, "sphere.i").click()
-    app.page.wait_for_timeout(500)
+    app.settle_editor()
+    assert not app.dialogs
+    assert app.editor_text().startswith("Sphere test deck")
+    tab = app.page.locator(".doc-tab").filter(has_text="slab.i")
+    assert tab.count() == 1 and "●" in tab.inner_text()
+    # back to it (the browser folded: it lies over the editor's head): the edit is still
+    # there, still unsaved
+    app.page.locator("#files-fold").click()
     app.wait_idle()
-    assert app.dialogs and "not saved" in app.dialogs[-1]
+    tab.click()
+    app.settle_editor()
     assert "nps  2e6" in app.editor_text() and app.editor_text().startswith("Slab")
-    # "OK" discards it
-    app.answer = True
+    assert "●" in app.page.locator("#filename-label").inner_text()
+    # the browser's button for an open deck switches to it too
+    app.page.locator("#files-strip").click()
+    app.wait_idle()
     deck_button(app, "sphere.i").click()
-    app.page.wait_for_timeout(500)
     app.settle_editor()
     assert app.editor_text().startswith("Sphere test deck")
-    assert "●" not in app.page.locator("#filename-label").inner_text()
+    app.page.locator("#files-fold").click()
+    app.wait_idle()
+    # closing a document with unsaved changes asks; "Cancel" keeps it
+    app.page.locator(".doc-tab").filter(has_text="slab.i").click()
+    app.settle_editor()
+    app.answer = False
+    app.page.locator("#doc-close").click()
+    app.page.wait_for_timeout(400)
+    app.wait_idle()
+    assert app.dialogs and "unsaved" in app.dialogs[-1]
+    assert app.editor_text().startswith("Slab")
+    app.answer = True
+    app.page.locator("#doc-close").click()
+    app.page.wait_for_timeout(400)
+    app.settle_editor()
+    assert not app.page.locator(".doc-tab").filter(has_text="slab.i").count()
+    assert "slab.i" not in app.page.locator("#filename-label").inner_text()
 
 
 def test_project_save_writes_the_file(app):

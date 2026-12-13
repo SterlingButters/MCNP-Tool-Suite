@@ -322,11 +322,16 @@ def _sab_for(mat_tokens: List[str], targets: List[int]) -> Dict[int, str]:
 
 
 def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
-          cache: Optional[str] = None, samples: Optional[np.ndarray] = None) -> Built:
+          cache: Optional[str] = None, samples: Optional[np.ndarray] = None,
+          role: str = "problem") -> Built:
     """The deck as an S_N problem: a voxel mesh with the materials sampled in it, multigroup
     cross sections collapsed from the ACE tables, the source and the tallies' responses.
     ``samples``: the cells sampled in each voxel by an earlier build of the same geometry
-    and mesh (``Built.samples``; the depletion planner rebuilds with new materials only)."""
+    and mesh (``Built.samples``; the depletion planner rebuilds with new materials only).
+    ``role`` "body": a phantom deck for a phantom solve (``build_body``): places in no cell
+    or in importance-0 cells are vacuum (the body sits in nothing), there is no source, and
+    the particles are ``settings["particles"]`` (the problem's) whatever its MODE says."""
+    body = role == "body"
     import ordinates as od
     from mcnpviz import csg, raytrace
 
@@ -366,7 +371,7 @@ def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
     for c in ids:
         cell = cells.get(int(c))
         if c == csg.GAP or cell is None or cell.dead:
-            kinds[int(c)] = ("kill",)
+            kinds[int(c)] = ("void",) if body else ("kill",)
         elif cell.mat == 0:
             kinds[int(c)] = ("void",)
         else:
@@ -379,7 +384,7 @@ def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
     # ---- materials -> ordinates
     parsed = deck.parse(text)
     mats = {m["id"]: m for m in parsed["materials"]}
-    mode = parsed["mode"] or ["n"]
+    mode = (settings.get("particles") if body else None) or parsed["mode"] or ["n"]
     particle = "p" if mode == ["p"] else "n"
     want_p = "p" in mode
     xs_dir = xsd.load(xsdir_path)
@@ -489,7 +494,9 @@ def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
         grid = od.Grid(grid0.x, grid0.y, grid0.z, mat)
     timings["materials"] = time.time() - t1
 
-    if settings.get("source") == "arbitrary":
+    if body:                                          # (a body has no source of its own)
+        sources, sdef_text = [], ""
+    elif settings.get("source") == "arbitrary":
         sources, sdef_text = _arbitrary(settings.get("arbitrary") or {}, grid, xs, notes)
     elif settings.get("source") == "eigenvalue":      # (KCODE: the fission source itself)
         sources, sdef_text = [], "KCODE: k-eigenvalue"
@@ -515,6 +522,9 @@ def build(text: str, settings: dict, xsdir_path: str, log: Callable = print,
                 reaction_names, wgrid)
     out.samples = samples
     out.combos = combos                   # (("mat", M number, density), ...) per od_mats
+    out.mode = list(mode)
+    dead = {int(c.id) for c in cells.values() if c.dead} | {int(csg.GAP)}
+    out.live = ~np.isin(cell_of, list(dead))        # voxels in a live cell (not outside)
     return out
 
 
@@ -532,6 +542,84 @@ def _with_void_and_kill(xs):
                   xs.particle_bounds, add(xs.heating, np.zeros((2, G))),
                   add(xs.density, np.zeros(2)))
     return out
+
+
+# ============================================================================ phantoms
+BODY_CELLS = 40                    # voxels across a body's longest side (default)
+
+
+def body_targets(text: str) -> List[dict]:
+    """[{value, label, ok, why}] the tallies of a phantom deck that can be its target: an
+    F4 on its cells, whose DE / DF (if any) is the response there."""
+    from .. import deck
+    p = deck.parse(text or "")
+    cards = {(c.name, c.number) for c in _data_cards(text) if c.number is not None}
+    out = []
+    for t in p["tallies"]:
+        if not t["in_deck"]:
+            continue
+        ok, why = True, ""
+        if t["mesh"] or t["type"] != 4:
+            ok, why = False, "the target is an F4 on the phantom's cells"
+        elif _chain(t["on"]):
+            ok, why = False, "a path into a repeated structure: name the cells themselves"
+        resp = ("DE", t["id"]) in cards or ("DE", 0) in cards
+        out.append({"value": t["id"], "ok": ok, "why": why, "tally": t["tally"],
+                    "on": t["on"][:40], "response": "DE / DF" if resp else "flux",
+                    "label": f"{t['tally']} · cells {t['on'][:40]}"
+                             + (" · DE / DF" if resp else " · flux")})
+    return out
+
+
+def build_body(text: str, tally: int, settings: dict, xsdir_path: str,
+               particles: List[str], log: Callable = print,
+               cache: Optional[str] = None) -> Built:
+    """A phantom deck as a body: its own voxel mesh around the cells that hold material
+    (``settings["body_cells"]`` voxels across the longest side), vacuum around it, the
+    problem's groups and particles, and its tally ``tally`` (an F4) as the target."""
+    box = material_box(text)
+    if box is None:
+        raise ValueError("the phantom has no cell with material in it")
+    lo, hi = np.array(box[0], float), np.array(box[1], float)
+    L = hi - lo
+    h = L.max() / max(1, int(settings.get("body_cells") or BODY_CELLS))
+    n = [int(max(1, round(v / h))) for v in L]
+    s = dict(settings, lo=lo.tolist(), hi=hi.tolist(), cells=n,
+             sample=int(settings.get("body_sample") or 2), tallies=[int(tally)],
+             particles=list(particles), source="sdef")
+    b = build(text, s, xsdir_path, log=log, cache=cache, role="body")
+    t = next((t for t in b.tallies if t.kind == "cell"), None)
+    if t is None:
+        raise ValueError(f"tally {tally} of the phantom is not an F4 on its cells "
+                         + ("; ".join(b.notes[-2:]) if b.notes else ""))
+    return b
+
+
+def body_provenance(path: Optional[str], text: str) -> dict:
+    """Which phantom a solve used: its file, its text's SHA and, when it has a History,
+    the revision it is (``r3``) or was changed from (``r3 + changes``)."""
+    import hashlib
+    out = {"path": path, "sha": hashlib.sha1((text or "").encode()).hexdigest()[:12],
+           "revision": None}
+    if path:
+        try:
+            from ..history.store import History
+            h = History.load(path)
+            if h is not None:
+                st, rid = h.status(text)
+                lab = h.label(rid) if rid else None
+                out["revision"] = (lab if st == "clean" else f"{lab} + changes") if lab else None
+        except Exception:                                 # noqa: BLE001 - provenance only
+            pass
+    return out
+
+
+def placement(b: Built, cells: Optional[List[int]]) -> np.ndarray:
+    """The voxels where a body could be: those whose cell is one of ``cells`` (none given:
+    every voxel in a live cell)."""
+    if cells:
+        return np.isin(b.cell_of, [int(c) for c in cells]) & b.live
+    return b.live.copy()
 
 
 # ============================================================================ source
@@ -886,7 +974,8 @@ def ww_path_for(deck_path: Optional[str], folder: Optional[str], mode: str) -> s
     where = os.path.dirname(deck_path) if deck_path else (folder or os.path.join(
         os.path.expanduser("~"), ".cache", "mcnp-suite"))
     os.makedirs(where, exist_ok=True)
-    return os.path.join(where, f"{stem}.{'cadis' if mode == 'cadis' else 'fwcadis'}.ww")
+    kind = {"cadis": "cadis", "phantom": "phantom"}.get(mode, "fwcadis")
+    return os.path.join(where, f"{stem}.{kind}.ww")
 
 
 def cache_dir() -> str:

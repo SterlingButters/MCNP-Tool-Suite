@@ -72,7 +72,9 @@ DRAWN = {"rail", "ssv", "ssv-del", "ssv-rows", "ssv-addrow", "ssv-chip", "ssv-ax
          # drawn in the KCODE card's block (source_ksrc.in_kcode)
          "ks-entries", "ks-mats", "ks-per", "ks-spacing", "ks-go", "ks-write",
          # drawn in the history's card (tabs.history.card)
-         "hist-comment", "hist-comment-save"}
+         "hist-comment", "hist-comment-save",
+         # drawn per open document (ui.documents) and per phantom (tabs.geometry_phantoms)
+         "doc-tab", "doc-read", "geo-ph-open"}
 
 
 def test_sections_have_info(layout):

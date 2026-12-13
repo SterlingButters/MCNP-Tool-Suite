@@ -110,6 +110,82 @@ def run(b, settings: dict, log: Callable = print, ww_path: Optional[str] = None)
     return out
 
 
+def phantom(b, bodies, region, settings: dict, log: Callable = print,
+            ww_path: Optional[str] = None) -> dict:
+    """Weight windows for bodies that could be anywhere in ``region`` (voxel mask of the
+    problem ``b``): each body (name, Built of its deck, provenance) gets its response
+    function from one adjoint solve of its own (``ordinates.phantom``), and FW-CADIS over
+    the region's voxels, one tally per body, converges what would get into them."""
+    import ordinates as od
+    from ordinates import phantom as ph
+    from ordinates import tally as T
+    if _tets(b):
+        raise ValueError("a phantom solve needs the voxel mesh")
+    if not b.sources:
+        raise ValueError("no source")
+    if not bodies:
+        raise ValueError("add a phantom to aim at")
+    region = np.asarray(region, bool)
+    if not region.any():
+        raise ValueError("no voxel of the mesh lies where the phantom could be")
+    t0 = time.time()
+    opts = dict(pn=int(settings["pn"]), scheme=settings["scheme"], solver=settings["solver"],
+                accel=settings.get("accel") or None, tol=float(settings["tol"]),
+                groups="krylov" if settings["solver"] != "si" else "gs")
+    notes = list(b.notes)
+    rfs, out_bodies, sweeps = [], [], 0
+    for name, bb, prov in bodies:
+        t = bb.tallies[0]
+        R = T.response_array(t, bb.xs) * T.energy_weight(t, bb.xs)[None, :]
+        tgt = np.zeros(bb.grid.ncell, bool)
+        c = np.asarray(t.cells)
+        tgt[np.flatnonzero(c) if c.dtype == bool else c] = True
+        log(f"{name}: response function, {bb.grid.nx}×{bb.grid.ny}×{bb.grid.nz} voxels, "
+            f"{settings.get('body_quadrature') or 'qr8x8'}")
+        rf = ph.response_function(bb.grid, bb.xs, tgt, R,
+                                  quad=settings.get("body_quadrature") or "qr8x8", **opts)
+        sweeps += rf.solution.sweeps
+        rfs.append(rf)
+        abar = rf.isotropic()
+        out_bodies.append({
+            "name": name, "abar": abar.tolist(), "bounds": rf.bounds.tolist(),
+            "particles": list(bb.xs.particles or []),
+            "dirs": rf.dirs.astype(np.float32), "weights": rf.weights.astype(np.float32),
+            "A": rf.A.astype(np.float32),
+            "volume": rf.volume, "mesh": f"{bb.grid.nx}×{bb.grid.ny}×{bb.grid.nz} voxels",
+            "target": t.name, "provenance": prov,
+            "notes": [f"{name}: {n_}" for n_ in bb.notes + rf.notes]})
+    log(f"FW-CADIS over {int(region.sum()):,} voxels for {len(rfs)} "
+        f"phantom{'s' if len(rfs) > 1 else ''}: forward, then adjoint")
+    w = ph.windows(b.grid, b.xs, b.sources, region, rfs, [o["name"] for o in out_bodies],
+                   ratio=float(settings["ratio"]), quad=settings["quadrature"], **opts)
+    path = None
+    bins = int(settings["ww_bins"]) if settings.get("ww_bins") else None
+    if ww_path:
+        log("writing the weight windows")
+        path = w.write(ww_path, max_bins=bins)
+    sol = w.adjoint
+    lo = w.cadis.lower
+    pos = lo[lo > 0]
+    phi = _flux_summary(sol)
+    fsol = w.forward.solution
+    phi["fields"] = {}
+    for o, rf in zip(out_bodies, rfs):
+        est = ph.map_estimate(fsol, rf.isotropic(), region)
+        phi["fields"][f"phantom:{o['name']}"] = est.astype(np.float32)
+        o["max"] = float(est.max())
+    phi["fields"]["forward"] = fsol.scalar().sum(0).astype(np.float32)
+    for o in out_bodies:
+        notes += o.pop("notes")
+    return {"mode": "phantom", "path": path, "estimate": None,
+            "sweeps": sweeps + sol.sweeps + fsol.sweeps, "seconds": time.time() - t0,
+            "balance": sol.balance["relative"], "notes": notes + w.notes + sol.notes,
+            "converged": sol.converged, "range": [float(pos.min()), float(pos.max())]
+            if pos.size else None, "covered": float((lo > 0).mean()), "phi": phi,
+            "ww_bins": bins, "imp": importance(w), "bodies": out_bodies,
+            "region": int(region.sum()), "estimate_of": [o["name"] for o in out_bodies]}
+
+
 def secondaries(b, w, opts: dict, log: Callable = print) -> Tuple[dict, dict]:
     """The response's secondary photons (``ordinates.secondary``): its photon part and
     neutron part, where its photons are born (cells, materials, nuclide reactions, the

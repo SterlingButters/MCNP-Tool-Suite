@@ -34,7 +34,6 @@ QUADS = [("qr2x2", "Octant range 2×2 (32 directions)"), ("qr4x4", "Octant range
          ("s12", "Level symmetric S12 (168)"), ("s16", "Level symmetric S16 (288)"),
          ("gc8x8", "Gauss–Chebyshev 8×8 (512)"), ("t8", "Triangular T8 (512)"),
          ("leb29", "Lebedev order 29 (302)")]
-_FITTED: dict = {}
 TALLY_COLUMNS = [{"name": "Tally", "id": "tally"}, {"name": "On", "id": "on"},
                  {"name": "Usable", "id": "why"}]
 RESULT_COLUMNS = [{"name": "Tally", "id": "tally"}, {"name": "Type", "id": "kind"},
@@ -96,6 +95,8 @@ def panel():
             html.Span("voxels", className="muted")], className="ds-axis-row"))
     return html.Div([
         dcc.Store(id="ds-job"), dcc.Store(id="ds-result"),
+        dcc.Store(id="ds-fitted"),          # the deck the mesh was fitted to, in this page
+        dcc.Store(id="ds-geom-seen"),       # the deck whose tet mesh was picked, in this page
         dcc.Interval(id="ds-poll", interval=500, disabled=True),
         section(
             "What to compute",
@@ -111,6 +112,7 @@ def panel():
                                                "value": "arbitrary"}])],
                      className="wwg-row top-gap"),
         ),
+        _phantom_section(),
         section(
             "Tallies",
             html.Div("The deck's tallies the solve estimates (forward) or aims at (CADIS: "
@@ -123,7 +125,7 @@ def panel():
                                            "color": "var(--muted)", "fontStyle": "italic"}]),
             html.Div([html.Button("Select all", id="ds-tally-all"),
                       html.Span(id="ds-tally-note", className="muted")], className="row"),
-            info=H.SECTIONS["ds-tallies"]),
+            info=H.SECTIONS["ds-tallies"], id="ds-tallies-section"),
         section(
             "Mesh",
             dcc.RadioItems(id="ds-geom", value="voxels", inline=True, className="segmented",
@@ -191,6 +193,7 @@ def panel():
                            row_selectable="single", selected_rows=[]), id="ds-table-box",
                      style=HIDE),
             dcc.Graph(id="ds-spectrum", config=GRAPH_CONFIG, style=HIDE),
+            _phantom_results(),
             html.Div([
                 html.Button("Open in Variance Reduction →", id="ds-to-vr",
                             className="primary"),
@@ -206,7 +209,8 @@ def panel():
                                              options=[{"label": a, "value": b}
                                                       for a, b in FIELDS],
                                              style={"minWidth": "240px"}),
-                         hint="the secondary-photon maps of a coupled solve"),
+                         hint="what the slice shows (a coupled solve: the secondary photons "
+                              "too; Phantom: each phantom's would-be response)"),
                      id="ds-field-box", className="top-gap", style=HIDE),
             html.Div([
                 dcc.RadioItems(id="ds-plane", value="z", inline=True, className="segmented",
@@ -230,6 +234,78 @@ MESH_HINT = {
             "the cell its mesh cell is mapped to (MATCELL); around the mesh is vacuum. The "
             "box below is where the flux maps, FMESH tallies and weight windows go. Solved "
             "here, not on a cluster (MPI shares out directions, which a tet mesh couples)."}
+
+
+PH_COLUMNS = [{"name": "Phantom", "id": "name"}, {"name": "Target", "id": "target"},
+              {"name": "Response", "id": "response"}]
+ASSUMPTIONS = [
+    "The phantom doesn't change the field around it (nothing it scatters back comes back), "
+    "and the field is uniform over it: a phantom small against its distance to the sources "
+    "and against a mean free path of what surrounds it. Air, yes; water, no.",
+    "Any orientation: its response is averaged over directions, so a phantom always facing "
+    "one way is weighted as if it could face any.",
+    "Its response function comes from its own deck, buildup and all: its accuracy is the "
+    "S_N's on that deck (first collisions traced exactly, the rest first order in the "
+    "voxel size: refine the phantom mesh to check).",
+    "The would-be-response map is an estimate within these assumptions; the weight windows "
+    "only steer MCNP, which still gives the answers.",
+]
+
+
+def _phantom_section():
+    """What to compute › Phantom: the phantoms (decks of the phantom library) and their
+    targets, where they could be, and their own mesh."""
+    return section(
+        "Phantoms",
+        html.Div("Weight windows that converge what would get into each phantom wherever "
+                 "it might be in this deck. A phantom is a deck of the phantom library "
+                 "(Geometry › Phantoms) with an F4 on its target.", className="muted"),
+        html.Div([
+            dcc.Dropdown(id="ds-ph-pick", placeholder="phantom", className="grow",
+                         options=[]),
+            dcc.Dropdown(id="ds-ph-target", placeholder="its target (F4)", className="grow",
+                         options=[]),
+            html.Button("Add", id="ds-ph-add"),
+        ], className="row top-gap"),
+        table("ds-ph-table", PH_COLUMNS, fit=True, compact=True, page_action="none",
+              row_selectable="multi", selected_rows=[]),
+        html.Div([html.Button("Remove", id="ds-ph-remove"),
+                  html.Span(id="ds-ph-note", className="muted")], className="row"),
+        row("Where it could be", dcc.Dropdown(id="ds-ph-region", multi=True, options=[],
+                                              placeholder="anywhere (every cell)"),
+            hint="the deck's cells it could be in (none picked: every cell of the problem)"),
+        row("Phantom mesh", html.Div([num("ds-ph-cells", 40, min=4, max=200, step=1),
+                                      html.Span("voxels across its longest side",
+                                                className="muted")],
+                                     className="ds-axis-row ds-ph-num"),
+            hint="its own voxel mesh, fitted around its cells with material (vacuum around "
+                 "it)"),
+        row("Its samples", html.Div([num("ds-ph-sample", 2, min=1, max=5, step=1),
+                                     html.Span("per voxel edge", className="muted")],
+                                    className="ds-axis-row ds-ph-num"),
+            hint="s³ points in each of its voxels find its cells"),
+        row("Its directions", dcc.Dropdown(id="ds-ph-quad", value="qr8x8", clearable=False,
+                                           options=[{"label": l, "value": v} for v, l in QUADS]),
+            hint="its response is read in each of these directions: finer resolves sharper "
+                 "features (portholes, ducts)"),
+        html.Div("Assumes", className="subhead top-gap"),
+        html.Ul([html.Li(a) for a in ASSUMPTIONS], className="hint"),
+        id="ds-ph-section", style=HIDE)
+
+
+def _phantom_results():
+    """Result › each phantom's response function: averaged over directions (energy) and by
+    direction (one group)."""
+    return html.Div([
+        html.Div("Phantoms", className="subhead"),
+        html.Div(id="ds-ph-summary"),
+        dcc.Graph(id="ds-ph-abar", config=GRAPH_CONFIG),
+        html.Div([
+            dcc.Dropdown(id="ds-ph-show", clearable=False, className="grow", options=[]),
+            dcc.Dropdown(id="ds-ph-group", clearable=False, className="grow", options=[]),
+        ], className="row"),
+        dcc.Graph(id="ds-ph-angle", config=GRAPH_CONFIG),
+    ], id="ds-ph-results", className="top-gap", style=HIDE)
 
 
 def _secondary_block():
@@ -262,9 +338,15 @@ def _secondary_block():
 # ============================================================================ callbacks
 def _settings(mode, tallies, lo, hi, n, sample, gn, gth, gp, pn, opts, tol, extrap, ratio,
               ww_bins=None, sec=("on",), source="sdef", arbitrary=None, geometry="voxels",
-              folder=None):
+              folder=None, phantoms=None):
     o = {k["key"]: v for k, v in opts}
+    ph = phantoms or {}
     return {"mode": mode, "tallies": list(tallies or []), "lo": [float(v) for v in lo],
+            "bodies": [{"path": r["path"], "name": r["name"], "tally": int(r["tally"])}
+                       for r in ph.get("rows") or []],
+            "region": [int(c) for c in ph.get("region") or []],
+            "body_cells": int(ph.get("cells") or 40), "body_sample": int(ph.get("sample") or 2),
+            "body_quadrature": ph.get("quad") or "qr8x8",
             "geometry": geometry or "voxels", "folder": folder,
             "scheme_tets": o.get("scheme_tets") or "ld",
             "source": source or "sdef",
@@ -283,11 +365,28 @@ def _settings(mode, tallies, lo, hi, n, sample, gn, gth, gp, pn, opts, tol, extr
 def _job(job, text, settings, xsdir_path, ww_path, cfg=None, name="dx"):
     """Build here (cross sections from this computer's tables), solve here or, with
     cluster settings ``cfg``, on the cluster under MPI (runs.dxsolve there)."""
+    from ..runs import dxsolve
     from ..runs.dxsolve import size_text
     b = D.build(text, settings, xsdir_path, log=job.log, cache=D.cache_dir())
     job.log(f"mesh {size_text(b)}, {b.xs.M} materials, {b.xs.G} groups; source: "
             f"{b.sdef_text}")
-    if cfg is None:
+    if settings["mode"] == "phantom":
+        bodies = []
+        for it in settings["bodies"]:
+            try:
+                with open(it["path"], encoding="utf-8", errors="replace") as fh:
+                    btext = fh.read()
+            except OSError as err:
+                raise ValueError(f"phantom {it['name']}: {err}") from None
+            job.log(f"{it['name']}: cross sections and its mesh")
+            bb = D.build_body(btext, it["tally"], settings, xsdir_path, b.mode, log=job.log,
+                              cache=D.cache_dir())
+            bodies.append((it["name"], bb, D.body_provenance(it["path"], btext)))
+        r = dxsolve.phantom(b, bodies, D.placement(b, settings.get("region")), settings,
+                            log=job.log, ww_path=ww_path)
+        for o in r["bodies"]:
+            o["A_key"] = jobs.STORE.put({k: o.pop(k) for k in ("A", "dirs", "weights")})
+    elif cfg is None:
         r = D.run(b, settings, log=job.log, ww_path=ww_path)
     else:
         r = _on_cluster(job, b, settings, ww_path, cfg, name)
@@ -357,7 +456,8 @@ def hint(value, id_):
 
 
 @callback(Output("ds-mode-hint", "children"), Output("ds-extrap-row", "style"),
-          Output("ds-ratio-row", "style"),
+          Output("ds-ratio-row", "style"), Output("ds-ph-section", "style"),
+          Output("ds-tallies-section", "style"),
           *[Output({"type": "ds-opt", "key": k}, "value") for k in
             ("quadrature", "scheme_grid", "thermal")],
           Output("ds-pn", "value"), Output("ds-tol", "value"),
@@ -367,7 +467,9 @@ def mode(m):
     """A mode's preset settings (forward, CADIS, FW-CADIS) and which rows it shows."""
     p = D.apply_preset(D.defaults(), m)
     fw = m == "forward"
+    ph = m == "phantom"
     return (_hint_of("mode", m), SHOW if fw else HIDE, HIDE if fw else SHOW,
+            {} if ph else HIDE, HIDE if ph else {},
             p["quadrature"], p["scheme"], p["thermal"], p["pn"], p["tol"],
             ["on"] if p.get("extrapolate") else [])
 
@@ -404,34 +506,41 @@ def tallies(text, tab, _all, picked, shown, _view):
     return rows, keep, _tally_note(rows, keep)
 
 
+def _deck_key(efile) -> str:
+    """Which deck the editor holds (its file; any untitled deck is one)."""
+    return (efile or {}).get("path") or "untitled"
+
+
 @callback(*[Output(f"ds-{w}-{a}", "value") for w in ("lo", "hi", "n") for a in "xyz"],
-          Output("ds-mesh-note", "children"),
+          Output("ds-mesh-note", "children"), Output("ds-fitted", "data"),
           Input("ds-fit", "n_clicks"), Input(VIEW, "data"),
-          State("editor", "value"), State("ds-result", "data"),
+          State("editor", "value"), State("editor-file", "data"), State("ds-fitted", "data"),
           prevent_initial_call=True)
-def fit(_n, _view, text, result):
-    """Fits the mesh the first time the tab opens, and on the button."""
-    if ctx.triggered_id == VIEW and _FITTED.get("done"):
+def fit(_n, _view, text, efile, fitted):
+    """Fits the mesh when the tab opens on a deck it wasn't fitted to (the first time, or
+    another document since), and on the button."""
+    key = _deck_key(efile)
+    if ctx.triggered_id == VIEW and fitted == key:
         raise PreventUpdate
     s = D.defaults(text or "")
-    _FITTED["done"] = True
     return (*s["lo"], *s["hi"], *s["cells"],
-            f"{int(np.prod(s['cells'])):,} voxels")
+            f"{int(np.prod(s['cells'])):,} voxels", key)
 
 
 @callback(Output("ds-geom", "options"), Output("ds-geom", "value"),
+          Output("ds-geom-seen", "data"),
           Input(VIEW, "data"), State("editor", "value"), State("ds-geom", "value"),
+          State("editor-file", "data"), State("ds-geom-seen", "data"),
           prevent_initial_call=True)
-def geometries(_view, text, geom):
+def geometries(_view, text, geom, efile, seen):
     """The deck's tet mesh can be solved on when it embeds one (picked when it does): when
     the tab opens on a deck it hasn't seen, and at each edit while it is open."""
     tets = D.has_tets(text or "")
+    key = _deck_key(efile)
     opts = [dict(o, disabled=o["value"] == "tets" and not tets) for o in GEOMETRIES]
-    value = "tets" if tets and _FITTED.get("geom") != "seen" else (
+    value = "tets" if tets and seen != key else (
         "voxels" if geom == "tets" and not tets else no_update)
-    if tets:
-        _FITTED["geom"] = "seen"
-    return opts, value
+    return opts, value, key if tets else no_update
 
 
 @callback(Output("ds-mesh-hint", "children"), Output("ds-sample-box", "style"),
@@ -468,7 +577,11 @@ states = [State("ds-mode", "value"), State("ds-tallies", "selected_rows"),
           # the source: the deck's SDEF, or the Sources tab's arbitrary source
           State("ds-source", "value"), State("ss-vars", "data"), State("ss-par", "value"),
           State("ss-rng", "value"), State("ss-rng-fn", "value"), State("ss-seed", "value"),
-          State("ds-geom", "value")]
+          State("ds-geom", "value"),
+          # the phantoms (Phantom mode)
+          State("ds-ph-table", "data"), State("ds-ph-region", "value"),
+          State("ds-ph-cells", "value"), State("ds-ph-sample", "value"),
+          State("ds-ph-quad", "value")]
 
 
 # the mesh, groups and solver options alone: what another tab's S_N solves use (the
@@ -511,7 +624,8 @@ def to_run(n):
           prevent_initial_call=True)
 def go(request, mode_, picked, rows, lx, ly, lz, hx, hy, hz, nx, ny, nz, sample, gn,
        gth, gp, pn, ov, oid, tol, extrap, ratio, ww_bins, sec, text, xkey, efile, folder, jid,
-       source, ss_vars, ss_par, ss_rng, ss_fn, ss_seed, geom):
+       source, ss_vars, ss_par, ss_rng, ss_fn, ss_seed, geom, ph_rows, ph_region, ph_cells,
+       ph_sample, ph_quad):
     """Start the solve the Run tab asked for (Run tab › Deterministic Solve › Run)."""
     if (request or {}).get("kind") != "dx":
         raise PreventUpdate
@@ -528,15 +642,24 @@ def go(request, mode_, picked, rows, lx, ly, lz, hx, hy, hz, nx, ny, nz, sample,
                "folder": os.path.dirname(deck_path) if deck_path else None}
         s = _settings(mode_, tallies_, (lx, ly, lz), (hx, hy, hz), (nx, ny, nz), sample,
                       gn, gth, gp, pn, list(zip(oid, ov)), tol, extrap, ratio, ww_bins, sec,
-                      source, arb, geom, arb["folder"])
+                      source, arb, geom, arb["folder"],
+                      {"rows": ph_rows, "region": ph_region, "cells": ph_cells,
+                       "sample": ph_sample, "quad": ph_quad})
     except (TypeError, ValueError):
         why = "fill in every mesh field in the Deterministic Solve tab"
+    phantom = why is None and s["mode"] == "phantom"
+    if phantom and request.get("cluster"):
+        why = "a phantom solve runs here, not on a cluster (its phantoms' solves come first)"
+    if phantom and geom == "tets":
+        why = "a phantom solve needs the voxel mesh"
+    if phantom and not s["bodies"]:
+        why = "add a phantom in the Deterministic Solve tab (Phantoms)"
     if why is None and geom == "tets" and request.get("cluster"):
         why = ("a tet mesh is solved here, not on a cluster (MPI shares out directions, "
                "which a tet mesh's sweeps couple)")
     if why is None and not xkey:
         why = "no xsdir: load one in the Data tab (Nuclear data libraries)"
-    if why is None and not s["tallies"]:
+    if why is None and not s["tallies"] and not phantom:
         why = "tick a tally in the Deterministic Solve tab"
     if why:                     # a job that fails at once, so the Run tab shows why too
         return jobs.start("deterministic", _refuse, why), False, ""
@@ -602,6 +725,17 @@ def show(r, plane):
         return (html.Div(head, className="muted"), rows, SHOW, [0] if rows else [], HIDE,
                 notes, {"display": "flex"} if phi is not None else HIDE, slice_on, nmax, mid)
     rng = r.get("range")
+    if r["mode"] == "phantom":
+        est = (f"lower bounds {rng[0]:.2e} – {rng[1]:.2e} · windows in "
+               f"{100 * r['covered']:.0f} % of voxel-groups") if rng else \
+            "No windows (the phantoms see no importance)"
+        summary = html.Div([
+            html.Div([f"Weight windows for {', '.join(r['estimate_of'])} anywhere in "
+                      f"{r['region']:,} voxels, written to ",
+                      html.Span(r["path"] or "(not written)", className="mono")]),
+            html.Div(est), html.Div(head, className="muted")])
+        return (summary, [], HIDE, [], {"display": "flex"} if r.get("path") else HIDE,
+                notes, {"display": "flex"} if phi is not None else HIDE, slice_on, nmax, mid)
     summary = html.Div([
         html.Div([f"Weight windows for {', '.join(r['estimate_of'])} written to ",
                   html.Span(r["path"] or "(not written)", className="mono")]),
@@ -672,8 +806,10 @@ def slice_(at, plane, field, r):
     what = {"via": "share of the neutron importance that goes through photons",
             "per_collision": "importance of the photons one neutron collision makes",
             "births": "where the response's photons are born (per cm³)",
-            "forward": "neutron and photon flux per source particle"}.get(
+            "forward": "flux per source particle (all groups)"}.get(
         field, "importance (adjoint flux)" if phi["adjoint"] else "flux per source particle")
+    if field.startswith("phantom:"):
+        what = f"{field[8:]}'s response if it were here (any orientation)"
     fig = go.Figure(go.Heatmap(x=hx, y=hy, z=z, colorscale="Viridis",
                                zmin=0 if linear else None, zmax=1 if linear else None,
                                colorbar=dict(title="" if linear else "log₁₀", thickness=12),
@@ -733,13 +869,23 @@ def bias_source(n, r, text):
 @callback(Output("ds-sec", "style"), Output("ds-sec-summary", "children"),
           Output("ds-pikmt", "children"), Output("ds-field-box", "style"),
           Output("ds-field", "value"), Output("ds-pikmt-msg", "children"),
+          Output("ds-field", "options"),
           Input("ds-result", "data"), prevent_initial_call=True)
 def secondary_view(r):
     """The secondary-photon side of a coupled solve: how the response splits between
-    photons the neutrons make and neutrons themselves, and the PIKMT card."""
+    photons the neutrons make and neutrons themselves, and the PIKMT card (a phantom
+    solve: its maps instead)."""
     sec = (r or {}).get("secondary")
+    if (r or {}).get("mode") == "phantom":
+        names = [o["name"] for o in r.get("bodies") or []]
+        opts = [{"label": f"{n}: response if it were here", "value": f"phantom:{n}"}
+                for n in names] + [{"label": "importance", "value": "importance"},
+                                   {"label": "forward flux", "value": "forward"}]
+        return (HIDE, "", None, {"display": "block"},
+                f"phantom:{names[0]}" if names else "importance", "", opts)
+    opts = [{"label": a, "value": b} for a, b in FIELDS]
     if not sec:
-        return HIDE, "", None, HIDE, "importance", ""
+        return HIDE, "", None, HIDE, "importance", "", opts
     pp, npart = sec.get("photon_part", 0.0), sec.get("neutron_part", 0.0)
     tot = pp + npart
     lines = []
@@ -751,7 +897,7 @@ def secondary_view(r):
     lines += [html.Div(n, className="warn") for n in sec.get("notes", [])]
     card = card_preview(_wrap_pikmt(sec.get("pikmt") or []), limit=12, keep_end=0) \
         if sec.get("pikmt") else html.Div("No photon-production data to bias.", className="muted")
-    return {"display": "block"}, lines, card, {"display": "block"}, "importance", ""
+    return {"display": "block"}, lines, card, {"display": "block"}, "importance", "", opts
 
 
 def _wrap_pikmt(tokens):
@@ -815,3 +961,148 @@ def pikmt_copy(_n, r, text, efile):
         return html.Span(f"✕ {e}", className="err")
     return (f"Wrote {os.path.basename(out)}: run it and {os.path.basename(path)} with the same "
             f"weight windows and compare the photon tally's figure of merit.")
+
+
+# ---- phantoms
+@callback(Output("ds-ph-pick", "options"), Output("ds-ph-region", "options"),
+          Input(VIEW, "data"), Input("files-path", "value"), State("editor", "value"),
+          prevent_initial_call=True)
+def phantom_choices(_view, project, text):
+    """The phantom library's decks, and this deck's cells (where a phantom could be)."""
+    from . import geometry_phantoms
+    from .. import deck
+    lib = [{"label": p["name"], "value": p["path"]}
+           for p in geometry_phantoms.library(project)]
+    try:
+        cells = [{"label": f"{c['id']}" + (f"  {c['name']}" if c.get("name") else ""),
+                  "value": c["id"]} for c in deck.parse(text or "")["cells"]
+                 if not c.get("imp0")]
+    except Exception:                                   # noqa: BLE001 - the deck mid-edit
+        cells = []
+    return lib, cells
+
+
+@callback(Output("ds-ph-target", "options"), Output("ds-ph-target", "value"),
+          Input("ds-ph-pick", "value"), prevent_initial_call=True)
+def phantom_targets(path):
+    """The picked phantom's tallies (only an F4 can be the target)."""
+    if not path:
+        return [], None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            rows = D.body_targets(fh.read())
+    except OSError:
+        return [], None
+    opts = [{"label": r["label"] if r["ok"] else f"{r['tally']}: {r['why']}",
+             "value": r["value"], "disabled": not r["ok"]} for r in rows]
+    ok = [r["value"] for r in rows if r["ok"]]
+    return opts, (ok[0] if ok else None)
+
+
+@callback(Output("ds-ph-table", "data"), Output("ds-ph-table", "selected_rows"),
+          Output("ds-ph-note", "children"),
+          Input("ds-ph-add", "n_clicks"), Input("ds-ph-remove", "n_clicks"),
+          State("ds-ph-pick", "value"), State("ds-ph-target", "value"),
+          State("ds-ph-target", "options"), State("ds-ph-table", "data"),
+          State("ds-ph-table", "selected_rows"), prevent_initial_call=True)
+def phantom_rows(_add, _rm, path, tally, opts, rows, sel):
+    """Phantoms added (one row each: the same deck with another target is another row)
+    and removed."""
+    rows = list(rows or [])
+    if ctx.triggered_id == "ds-ph-remove":
+        keep = [r for i, r in enumerate(rows) if i not in set(sel or [])]
+        return keep, [], ""
+    if not path or tally is None:
+        return no_update, no_update, "Pick a phantom and its target first."
+    lab = next((o["label"] for o in opts or [] if o["value"] == tally), str(tally))
+    name = os.path.splitext(os.path.basename(path))[0]
+    if any(r["path"] == path and int(r["tally"]) == int(tally) for r in rows):
+        return no_update, no_update, f"{name} with that target is in already."
+    base, k = name, 2
+    while any(r["name"] == name for r in rows):
+        name, k = f"{base} ({k})", k + 1
+    parts = lab.split(" · ")
+    rows.append({"path": path, "name": name, "tally": int(tally),
+                 "target": " · ".join(parts[:2]), "response": parts[-1] if len(parts) > 2 else ""})
+    return rows, sel or [], ""
+
+
+@callback(Output("ds-ph-results", "style"), Output("ds-ph-summary", "children"),
+          Output("ds-ph-abar", "figure"), Output("ds-ph-show", "options"),
+          Output("ds-ph-show", "value"), Input("ds-result", "data"), prevent_initial_call=True)
+def phantom_view(r):
+    """Each phantom's response function averaged over directions: what the windows aim
+    at, per unit fluence and energy."""
+    import plotly.graph_objects as go
+    if (r or {}).get("mode") != "phantom":
+        return HIDE, "", no_update, [], None
+    fig = go.Figure()
+    rows = []
+    for o in r["bodies"]:
+        e = np.maximum(np.asarray(o["bounds"], float), 1e-11)        # descending
+        a = np.asarray(o["abar"], float)
+        x = np.repeat(e[::-1], 2)[1:-1]
+        y = np.repeat(a[::-1], 2)
+        fig.add_trace(go.Scatter(x=x, y=y, mode="lines", name=o["name"]))
+        prov = o.get("provenance") or {}
+        rev = prov.get("revision") or f"text {prov.get('sha', '?')} (no History)"
+        rows.append(html.Li([html.B(o["name"]), f" · target {o['target']} · "
+                             f"{o['volume']:.4g} cm³ · {o['mesh']} · {rev} · "
+                             f"largest would-be response here {o.get('max', 0):.3e} per source "
+                             f"particle"], title=prov.get("path") or ""))
+    fig.update_layout(height=260, margin=dict(l=60, r=10, t=30, b=40),
+                      title=dict(text="response per unit fluence, any orientation (Ā)",
+                                 font={"size": 12}),
+                      xaxis=dict(type="log", title="energy (MeV)"),
+                      yaxis=dict(type="log", title="response × cm²"),
+                      legend=dict(orientation="h", y=-0.3), **_paper())
+    opts = [{"label": o["name"], "value": k} for k, o in enumerate(r["bodies"])]
+    return {"display": "block"}, html.Ul(rows, className="plain"), fig, opts, 0
+
+
+@callback(Output("ds-ph-group", "options"), Output("ds-ph-group", "value"),
+          Input("ds-ph-show", "value"), State("ds-result", "data"), prevent_initial_call=True)
+def phantom_groups(k, r):
+    if (r or {}).get("mode") != "phantom" or k is None:
+        raise PreventUpdate
+    o = r["bodies"][int(k)]
+    e = np.asarray(o["bounds"], float)
+    a = np.asarray(o["abar"], float)
+    opts = [{"label": f"group {g + 1}: {e[g + 1]:.3g} – {e[g]:.3g} MeV", "value": g}
+            for g in range(len(a))]
+    return opts, int(np.argmax(a)) if a.size else 0
+
+
+@callback(Output("ds-ph-angle", "figure"), Input("ds-ph-group", "value"),
+          State("ds-ph-show", "value"), State("ds-result", "data"), prevent_initial_call=True)
+def phantom_angle(g, k, r):
+    """The phantom's response by the direction the radiation travels, one group: where it
+    lets radiation in (each dot a direction of its solve)."""
+    import plotly.graph_objects as go
+    if (r or {}).get("mode") != "phantom" or k is None or g is None:
+        raise PreventUpdate
+    o = r["bodies"][int(k)]
+    d = jobs.STORE.get(o.get("A_key"))
+    if d is None:
+        raise PreventUpdate
+    dirs, A = np.asarray(d["dirs"], float), np.asarray(d["A"], float)[int(g)]
+    # where the radiation comes from: the opposite of its travel direction
+    src = -dirs
+    az = np.degrees(np.arctan2(src[:, 1], src[:, 0]))
+    el = np.degrees(np.arcsin(np.clip(src[:, 2], -1, 1)))
+    with np.errstate(divide="ignore"):
+        z = np.where(A > 0, np.log10(np.maximum(A, 1e-300)), np.nan)
+    fig = go.Figure(go.Scatter(
+        x=az, y=el, mode="markers",
+        marker=dict(color=z, colorscale="Viridis", size=7,
+                    colorbar=dict(title="log₁₀", thickness=12)),
+        customdata=A, hovertemplate="from azimuth %{x:.0f}°, elevation %{y:.0f}°"
+                                    "<br>%{customdata:.3e} per unit fluence<extra></extra>"))
+    fig.update_layout(height=300, margin=dict(l=60, r=10, t=30, b=40),
+                      title=dict(text=f"{o['name']}: response per unit fluence by where the "
+                                      f"radiation comes from", font={"size": 12}),
+                      xaxis=dict(title="azimuth (°, from +x towards +y)", range=[-180, 180],
+                                 dtick=90),
+                      yaxis=dict(title="elevation (°)", range=[-90, 90], dtick=45),
+                      **_paper())
+    return fig

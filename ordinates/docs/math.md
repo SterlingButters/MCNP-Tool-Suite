@@ -1296,3 +1296,80 @@ So with the uncollided parts done exactly on both sides, S_N gives $A$ and the f
 response to a few per cent on these problems; the remaining error is the cell size (first
 order). Real use adds multigroup data error (resonance windows, the response's energy
 structure), anisotropic scattering, and thin skins that need tets.
+
+### 17.2 What the code does (`ordinates.phantom`, the suite's Phantom mode)
+
+**Flows by direction.** `Problem(directions=True)` keeps, from each group's final sweep
+(the one with the converged source), every direction's flows through the grid's six
+faces,
+
+$$
+L_{g,n}=\sum_{f}\int_f(\Omega_n\cdot\mathbf n_f)^+\,\psi_{g,n}\,dA ,
+$$
+
+unweighted, so $\sum_n w_nL_{g,n}$ is the group's leakage in the balance (checked to
+round-off). `leakage_by_direction(solution)` returns $L$.
+
+**The body's response function.** The adjoint source is the target response $r_g$ per
+cm³ in the target cells (as for a forward detector response, $\langle r,\phi\rangle$). The
+solver emits it isotropically, $r/4\pi$ per steradian, and works with the
+direction-reversed flux $\tilde\psi(\Omega)=\psi^\dagger(-\Omega)/4\pi$ in that normalisation; so a
+plane wave travelling along $-\Omega_n$ has
+
+$$
+A_g(-\Omega_n)=4\pi\,L_{g,n},\qquad
+\bar A_g=\frac{1}{4\pi}\sum_nw_n\,A_g(-\Omega_n).
+$$
+
+*Check (discrete reciprocity).* An isotropic incoming flux $\psi_b$ on every face of the
+body's grid is a uniform isotropic field; the forward response is then
+$4\pi\sum_g\psi_{b,g}\bar A_g$. The step-characteristic sweep is reciprocal: forward and
+plain adjoint agree to the solver tolerance (509.07 both, `tests/test_phantom.py`).
+
+**First-collision split** (the default). The target's uncollided adjoint across empty
+spaces in the body is where a plain S_N solve smears (ray effects, numerical diffusion):
+it is traced instead,
+
+$$
+A^{unc}_g(\Omega)=\sum_{c\in\text{target}}\ \sum_{k=1}^{K^3}\frac{V_c}{K^3}\,r_{g,c}\,
+\exp\!\big(-\tau_g(\mathbf p_{c,k}\to\text{boundary, along }-\Omega)\big)
+$$
+
+($K^3$ midpoints per target voxel, $K=4$; exact up to that midpoint rule, for any
+direction, the target's self-shielding included), and the collided part comes from an
+adjoint solve with the first-collision source of $P\le64$ points standing for the target
+(each carrying $r\,V$ of the target cells it stands for), read by direction as above:
+$A=A^{unc}+4\pi L^{coll}$. Off the ordinates, `along(u)` traces $A^{unc}(u)$ and
+interpolates the collided part between the four nearest directions (inverse-angle
+weights). Measured on the reciprocity check's box as the voxels halve
+($h=2,1,0.5$ cm): plain 509 / 484 / 471, split 487 / 471 / 464, both towards ≈ 458; the
+split is the closer one at every size.
+
+**The body from its deck** (`runs.deterministic.build_body`): a voxel mesh fitted around
+its cells with material (`material_box`), $N$ voxels across the longest side, $s^3$
+sample points per voxel as for any deck; places in no cell or in importance-0 cells are
+vacuum (the body sits in nothing); the problem's groups and particles (its
+$\bar A$ must share the problem's group bounds: checked); its target is an F4 of its deck,
+the F4's cells the target, its DE / DF (collapsed as §16) the response $r$.
+
+**The problem's side.** The placement region $\mathcal R$ is the voxels whose majority
+cell is one of the picked cells (none picked: every voxel in a live cell). Each body $b$
+is a mesh tally over $\mathcal R$ with response $\bar A_b$ (`region_tally`), and FW-CADIS
+makes every voxel of every body its own tally:
+
+$$
+q^\dagger_g(\mathbf r)=\sum_b\frac{\bar A_{b,g}}{\bar R_b(\mathbf r)}\ \ (\mathbf r\in\mathcal R),\qquad
+\bar R_b(\mathbf r)=\sum_g\bar A_{b,g}\,\phi_g(\mathbf r),
+$$
+
+$\phi$ the forward flux with its uncollided part; the windows and biased source then as
+§10. $\bar R_b$ is also what the tab maps: the body's response if it were at $\mathbf r$, any
+orientation, per source particle.
+
+**Provenance.** Each body's file, the SHA-1 of the text solved (12 hex digits) and, when
+the deck has a History, the revision it is (`r3`) or was changed from (`r3 + changes`).
+
+**Not done.** A fixed orientation (an anisotropic adjoint source, and an angular tally
+MCNP's FMESH can't make); tet meshes for the body (the flows by direction are a grid's);
+the phantom solve on a cluster (its bodies' solves come first, here); the lateral
+coupling of §17 for a body comparable in size to the field's gradients.

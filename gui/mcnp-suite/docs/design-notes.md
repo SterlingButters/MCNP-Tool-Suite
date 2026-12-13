@@ -2909,3 +2909,49 @@ Left untested, on purpose: *Select all* of the other six Tallies tables (one fun
 made per table, tested on Binning), PIKMT's deck copy (needs photon production tables),
 the libraries' Cancel (one `jobs.cancel`, tested in the jobs tests), and the Results /
 weight-window views' camera, export and trace controls (mcnpviz's; tested there).
+
+## Phantoms: two geometries (2026-12-13, branch `phantom`)
+
+The user's idea ("phantom attenuator biasing"): converge, in a run without a shield, the
+parts of the field that would contribute most to a response behind or inside one that
+could be anywhere, buildup included. Validated first in `ordinates/examples/phantom_shield`
+(math §17, §17.1). Then wired in on a branch, with these decisions:
+
+- **A phantom is its own deck** (user: "the phantom should be its own deck … the ambient
+  solution is to be applied to the phantom deck in some way at the end anyhow"), in the
+  project folder's `phantoms/` library. Its target is an F4 of its deck and the response
+  its DE / DF, so Tallies and Responses edit them as for any deck.
+- **Several phantoms** (user: "multiple phantoms could be cool … in a library"). The DX
+  tab aims at any number at once (one FW-CADIS region tally each).
+- **Version control** (user's question): each phantom has its own History (it is a deck
+  file: `vehicle.mcnph`), because a vehicle is reused by many ambient decks. Each solve
+  records the phantom's file, the SHA of the text it solved, and its History revision
+  (`r3` / `r3 + changes`), shown in the result.
+- **Several inputs open at once** (user: "supporting viewing multiple inputs at once,
+  including READ pointers and the external file that is the phantom"): open documents
+  (`ui/documents.py`). Every deck opened is a document; the active one is the editor's
+  and every tab works on it (unchanged rule); the others are tabs either side of its name,
+  their unsaved edits kept. The project browser no longer asks before switching (nothing
+  is dropped); closing a document with unsaved changes asks. READ files are chips that
+  open as documents. All moves go through `dispatch` (still the editor's only writer).
+- **The DX mesh fits per document**: the box was fitted the first time the tab opened in
+  the server's life (a module global, so a second page, or a second deck, kept the first
+  deck's box); now per page and per document (`ds-fitted`, `ds-geom-seen` stores).
+- **Geometry tab acts on the active document**, ambient or phantom — so loading CAD or a
+  deck into a phantom is the existing Open CAD or MCNP deck, unchanged. New: **Add a
+  body** (macrobodies, cut out of what they overlap by sampling, like the lattice tool's
+  box) and **Phantoms** (the library: open, New phantom from a template).
+- **The problem is defined in the DX tab** (user): a Phantom mode with its own section
+  (phantoms and targets, where they could be, the phantom's mesh and directions) and its
+  assumptions listed there; Tallies hidden in that mode.
+- **Not done**: a fixed orientation; tet meshes for the phantom; the phantom solve on a
+  cluster; an FMESH + DE/DF card so MCNP itself maps the would-be response; the
+  two-stage step (the ambient field as the phantom deck's source).
+
+Tests: `ordinates/tests/test_phantom.py` (flows by direction add up to the leakage; an
+empty body scores its target volume from every direction; a pure absorber along an axis;
+an isotropic field gives 4π Ā — exactly for the plain adjoint, by the sweep's discrete
+reciprocity; windows over a region), `tests/test_phantom_dx.py`, `tests/test_bodies.py`,
+`tests/test_documents.py`, browser `tests/gui/test_phantom.py` (a phantom made in the
+Geometry tab; READ chips; a Phantom solve end to end) and the project browser test
+rewritten for documents.

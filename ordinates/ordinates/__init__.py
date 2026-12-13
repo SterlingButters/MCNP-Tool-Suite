@@ -12,7 +12,7 @@ from .cadis import Cadis, cadis, coarsen, fw_cadis_source, on_grid
 from . import mcnpio, ace, collapse
 from .collapse import neutron_groups, photon_groups, lethargy_groups
 from .library import Library, Material, escape_cross_section, mean_chord
-from . import options, accel, tally, secondary, parallel
+from . import options, accel, tally, secondary, parallel, phantom
 from .tally import (Source, Tally, point_source, volume_source, boundary_source, box,
                     density_source,
                     cell_flux, mesh_flux, surface_current, surface_flux, point_flux,
@@ -33,5 +33,5 @@ __all__ = ["quadrature", "Quadrature", "make_quadrature", "MGXS", "one_group", "
            "watt_spectrum", "maxwell_spectrum", "histogram_spectrum", "tabulated_spectrum",
            "Forward", "WeightWindows", "forward", "forward_extrapolated", "weight_windows",
            "Eigen", "eigenvalue",
-           "collapse_response", "secondary", "coarsen", "parallel"]
+           "collapse_response", "secondary", "coarsen", "parallel", "phantom"]
 __version__ = "0.1.0"

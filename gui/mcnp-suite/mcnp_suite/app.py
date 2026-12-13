@@ -30,7 +30,7 @@ from dash.exceptions import PreventUpdate
 from . import tabs
 from .tabs import geometry, outputs, parameterization, tallies, variance_reduction
 from .ui import help as help_texts
-from .ui import project_browser, theme_editor, themes
+from .ui import documents, project_browser, theme_editor, themes
 from .ui.editor import EDITOR, Editor
 from .ui.widgets import uploaded_text
 
@@ -64,7 +64,7 @@ def editor_pane():
         html.Div([
             project_browser.opener(),
             html.Div("MCNP", className="brand"),
-            html.Div(id="filename-label", className="filename"),
+            *documents.strip(),
             html.Div(className="spacer"),
             dcc.Upload(html.Button("Open"), id="open", accept=".i,.inp,.txt,.mcnp"),
             html.Button("Save", id="save"),
@@ -128,6 +128,7 @@ def layout():
         # the text as last opened / saved, for the unsaved-changes mark and guard
         dcc.Store(id="editor-file", data={"path": None,
                                           "saved": project_browser.text_hash(STARTER)}),
+        *documents.stores("untitled.i", project_browser.text_hash(STARTER)),
         dcc.Store(id="panel-tabs", data="Tallies"),       # the open tab, None = folded
         # each tab's view: the deck revision it is drawn from, set only while it is open
         *[dcc.Store(id=f"view-{p}") for p in PANEL_IDS],
@@ -216,9 +217,11 @@ OUTPUTS = dict(text=Output("editor", "value"), filename=Output("filename", "data
                message=Output("message", "children"), tally_on=Output("tally-on", "value"),
                focus=Output("study-focus", "data"), refresh=Output("tally-refresh", "data"),
                refresh_ta=Output("ta-refresh", "data"),
-               file=Output("editor-file", "data"))
+               file=Output("editor-file", "data"), docs=Output("docs", "data"))
 OPEN_INPUTS = dict(files_open=Input("files-open", "data"), upload=Input("open", "contents"),
-                   run_deck=Input("out-to-editor", "data"), card_edit=Input("card-edit", "data"))
+                   run_deck=Input("out-to-editor", "data"), card_edit=Input("card-edit", "data"),
+                   doc_pick=Input({"type": "doc-tab", "key": ALL}, "n_clicks"),
+                   doc_close=Input("doc-close-go", "data"))
 # edits made in a table, by the tab that draws it: refused when the table was drawn from
 # another revision of the deck than the one the edit would go to
 TABLES = {"tally-table": "Tallies", "iso-table": "Materials", "xs-libs": "Materials",
@@ -237,7 +240,8 @@ def _merged(part):
 @callback(output=OUTPUTS,
           inputs=dict(**OPEN_INPUTS, **_merged("EDIT_INPUTS")),
           state=dict(text=State("editor", "value"), upload_name=State("open", "filename"),
-                     preview=State("study-preview", "value"),
+                     preview=State("study-preview", "value"), docs=State("docs", "data"),
+                     efile=State("editor-file", "data"), cur_name=State("filename", "data"),
                      views={t: State(f"view-{t}", "data") for t in set(TABLES.values())},
                      **_merged("EDIT_STATE")),
           prevent_initial_call=True)
@@ -247,7 +251,8 @@ def dispatch(**v):
     text = v["text"] or ""
     trig = ctx.triggered_id
     prop = ctx.triggered[0]["prop_id"] if ctx.triggered else ""
-    if trig in TABLES and v["views"][TABLES[trig]] != revision(text, v["preview"]):
+    if isinstance(trig, str) and trig in TABLES \
+            and v["views"][TABLES[trig]] != revision(text, v["preview"]):
         # (its redraw is on its way, and puts the table back as the deck has it)
         return {k: no_update for k in OUTPUTS} | {
             "message": "⚠ Nothing changed: the table was still being redrawn from the deck. "
@@ -274,22 +279,32 @@ def _read_folder(path):
 
 
 def _opened(trig, v):
-    """A deck from the project browser, the Open button, or a run in Outputs."""
+    """A deck from the project browser, the Open button, or a run in Outputs (each a
+    document, ``ui.documents``), or a document tab clicked or closed."""
+    cur = (v["docs"], v["text"] or "", v["efile"], v["cur_name"])
+    h = project_browser.text_hash
     if trig == "files-open" and v["files_open"]:
         f = v["files_open"]
-        return {"text": f["text"], "filename": os.path.basename(f["path"]),
-                "message": f.get("message") or f"Opened {f['path']}",
-                "file": {"path": f["path"], "saved": project_browser.text_hash(f["text"])}}
+        return documents.opened(*cur, text=f["text"], name=os.path.basename(f["path"]),
+                                path=f["path"], saved=h(f["text"]),
+                                switch=bool(f.get("switch")),
+                                message=f.get("message") or f"Opened {f['path']}")
     if trig == "open" and v["upload"]:
         new, name = uploaded_text(v["upload"]), v["upload_name"]
-        return {"text": new, "filename": name or "untitled.i",
-                "message": f"Opened {name} (a copy: Save downloads it)",
-                "file": {"path": None, "saved": project_browser.text_hash(new)}}
+        return documents.opened(*cur, text=new, name=name or "untitled.i", path=None,
+                                saved=h(new),
+                                message=f"Opened {name} (a copy: Save downloads it)")
     if trig == "out-to-editor" and v["run_deck"]:
         r = v["run_deck"]
-        return {"text": r["text"], "filename": r["name"],
-                "message": f"Opened {r['origin']} in the editor",
-                "file": {"path": r.get("path"), "saved": project_browser.text_hash(r["text"])}}
+        return documents.opened(*cur, text=r["text"], name=r["name"], path=r.get("path"),
+                                saved=h(r["text"]),
+                                message=f"Opened {r['origin']} in the editor")
+    if isinstance(trig, dict) and trig.get("type") == "doc-tab":
+        if not ctx.triggered or not ctx.triggered[0].get("value"):
+            return {}                                  # (tabs redrawn, not clicked)
+        return documents.picked(*cur, trig["key"]) or {}
+    if trig == "doc-close-go" and v["doc_close"]:
+        return documents.closed(*cur, v["doc_close"]["key"], STARTER) or {}
     return None
 
 

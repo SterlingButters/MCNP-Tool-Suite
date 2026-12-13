@@ -108,6 +108,17 @@ cent per direction (worst +13 % at 1 cm cells, first order) and the folded respo
 Missing in the API: per-direction leakage of a solution, a volume first-collision source,
 angular flux at a point by rays.
 
+In the API now (2026-12-13, branch `phantom`): `Problem(directions=True)` /
+`Solution.directional` (flows by direction from the final sweeps),
+`ordinates.phantom` (`response_function` with the target's uncollided part traced and a
+first-collision source from up to 64 target points, `ResponseFunction.isotropic / along`,
+`region_tally`, `windows`, `map_estimate`), `mesh_flux(cells=...)` (a region of the
+mesh; FW-CADIS makes each of its cells a tally), and the Phantom mode in `options`.
+Math §17.2. Found on the way: the step-characteristic sweep is discretely reciprocal
+(forward with isotropic inflow = 4π Ā from the plain adjoint, to the solver tolerance).
+The suite's Phantom mode: phantoms are decks of a `phantoms/` library, built as bodies on
+their own fitted mesh (`runs.deterministic.build_body`).
+
 ## Open items
 
 1. **Suite hookup**: deck → grid materials, materials → `Library`, SDEF → `Source`,
